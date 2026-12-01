@@ -76,62 +76,45 @@ static void ldPreDispatchHook(void)
 
 // -----------------------------------------------------------------------------
 //
-// preExpandCheckCsrEntityTypes - reject empty-string `type` in CSR
-// information[].entities[] BEFORE corLdExpandTree runs.
+// preExpandCheckSelectorTypes - reject an empty-string `type` in an array of entity
+// selectors (a Subscription's or a Query's entities[], a CSR's information[].entities[])
+// BEFORE corLdExpandTree runs.
 //
-// JSON-LD @vocab expansion turns "" into the vocab prefix IRI, which
-// then sails past the post-expansion validator's empty-string check.
-// Catching this here, on the raw tree, avoids that whole loop.
+// JSON-LD @vocab expansion turns "" into the vocab prefix IRI, which then sails past
+// the post-expansion validators' empty-string checks. Catching it here, on the raw
+// tree, avoids that whole loop. An EntitySelector's type is mandatory and a type
+// selection, never empty (§ 5.2.6.6.3); a CSR's may also be an array of names.
 //
-// On reject: ldError raised + corNgsild.contextError set; caller
-// returns immediately. Returns true if a rejection was raised.
+// On reject: ldError raised; the caller sets corNgsild.contextError and returns.
+// Returns true if a rejection was raised.
 //
-static bool preExpandCheckCsrEntityTypes(CorNode* bodyP)
+static bool preExpandCheckSelectorTypes(CorNode* entitiesP, const char* title)
 {
-  if (bodyP == NULL || bodyP->type != CorObject)
+  if (entitiesP == NULL || entitiesP->type != CorArray)
     return false;
 
-  CorNode* infoP = corTreeLookup(bodyP, "information");
-  if (infoP == NULL || infoP->type != CorArray)
-    return false;
-
-  for (CorNode* infoElP = infoP->value.head; infoElP != NULL; infoElP = infoElP->next)
+  for (CorNode* entP = entitiesP->value.head; entP != NULL; entP = entP->next)
   {
-    if (infoElP->type != CorObject)
+    if (entP->type != CorObject)
       continue;
 
-    CorNode* entitiesP = corTreeLookup(infoElP, "entities");
-    if (entitiesP == NULL || entitiesP->type != CorArray)
+    CorNode* typeP = corTreeLookup(entP, "type");
+    if (typeP == NULL)
       continue;
 
-    for (CorNode* entP = entitiesP->value.head; entP != NULL; entP = entP->next)
+    if ((typeP->type == CorString) && (typeP->value.s[0] == 0))
     {
-      if (entP->type != CorObject)
-        continue;
-
-      CorNode* typeP = corTreeLookup(entP, "type");
-      if (typeP == NULL)
-        continue;
-
-      if (typeP->type == CorString)
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, title, "'entities[].type' must not be empty");
+      return true;
+    }
+    else if (typeP->type == CorArray)
+    {
+      for (CorNode* elemP = typeP->value.head; elemP != NULL; elemP = elemP->next)
       {
-        if (typeP->value.s[0] == 0)
+        if (elemP->type == CorString && elemP->value.s[0] == 0)
         {
-          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
-                  "'entities[].type' must not be empty");
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, title, "'entities[].type' array items must be non-empty strings");
           return true;
-        }
-      }
-      else if (typeP->type == CorArray)
-      {
-        for (CorNode* elemP = typeP->value.head; elemP != NULL; elemP = elemP->next)
-        {
-          if (elemP->type == CorString && elemP->value.s[0] == 0)
-          {
-            ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
-                    "'entities[].type' array items must be non-empty strings");
-            return true;
-          }
         }
       }
     }
@@ -806,15 +789,32 @@ static void ldParseHook(void)
     }
   }
 
-  // Pre-expansion empty-string check for CSR entities[].type — @vocab
-  // expansion would otherwise launder "" into a bare-prefix IRI and slip
-  // past the post-expansion validator.
-  if (recordTypeValue != NULL && strcmp(recordTypeValue, "ContextSourceRegistration") == 0)
+  // Pre-expansion empty-string check for the entity selectors' type - @vocab expansion would
+  // otherwise launder "" into a bare-prefix IRI and slip past the post-expansion validators.
+  // The selectors are a Subscription's or a Query's top-level 'entities' (an entity's own
+  // 'entities' attribute is no selector list), and a CSR's information[].entities.
+  CorNode* queryTypeP = ((recordLabel == NULL) && (corRest.in.requestTree != NULL) && (corRest.in.requestTree->type == CorObject))? corTreeLookup(corRest.in.requestTree, "type") : NULL;
+  bool     isQuery    = (queryTypeP != NULL) && (queryTypeP->type == CorString) && (strcmp(queryTypeP->value.s, "Query") == 0);
+
+  if ((recordLabel != NULL) || isQuery)
   {
-    if (preExpandCheckCsrEntityTypes(corRest.in.requestTree))
+    const char* title = (recordLabel == NULL)? "Invalid Query" : (strcmp(recordLabel, "Subscription") == 0)? "Invalid Subscription" : "Invalid Registration";
+
+    if (preExpandCheckSelectorTypes(corTreeLookup(corRest.in.requestTree, "entities"), title))
     {
       corNgsild.contextError = true;
       return;
+    }
+
+    CorNode* infoP = (recordTypeValue != NULL && strcmp(recordTypeValue, "ContextSourceRegistration") == 0)? corTreeLookup(corRest.in.requestTree, "information") : NULL;
+
+    for (CorNode* infoElP = (infoP != NULL && infoP->type == CorArray)? infoP->value.head : NULL; infoElP != NULL; infoElP = infoElP->next)
+    {
+      if ((infoElP->type == CorObject) && preExpandCheckSelectorTypes(corTreeLookup(infoElP, "entities"), title))
+      {
+        corNgsild.contextError = true;
+        return;
+      }
     }
   }
 
@@ -954,7 +954,7 @@ static void ldParseHook(void)
   if (atCtx != NULL && (atCtx->type == CorArray || atCtx->type == CorObject))
     corNgsild.userContextBody = atCtx;
 
-  // § 4.17 — for Subscription bodies, an entities[].type may carry a
+  // § 4.17 — for Subscription and Query bodies, an entities[].type may carry a
   // type-selection expression like "(Building|Tower)". JSON-LD's
   // @vocab fallback would otherwise rewrite it to
   // "<vocab>(Building|Tower)" — a polluted IRI that no §4.17 parser
@@ -968,7 +968,7 @@ static void ldParseHook(void)
     CorNode* typeP;
   } typeExprNodesV[16];
   int typeExprNodeN = 0;
-  if (recordTypeValue != NULL && strcmp(recordTypeValue, "Subscription") == 0)
+  if ((recordTypeValue != NULL && strcmp(recordTypeValue, "Subscription") == 0) || isQuery)
   {
     CorNode* entitiesP = corTreeLookup(corRest.in.requestTree, "entities");
     if (entitiesP != NULL && entitiesP->type == CorArray)
@@ -991,7 +991,7 @@ static void ldParseHook(void)
         // expansion, which would otherwise rewrite them to a polluted IRI.
         bool hasOp = (strcmp(tP->value.s, "*") == 0);
         for (const char* p = tP->value.s; *p != 0 && !hasOp; p++)
-          if (*p == '(' || *p == ')' || *p == '|' || *p == '&' || *p == ',') hasOp = true;
+          if (*p == '(' || *p == ')' || *p == '|' || *p == '&' || *p == ',' || *p == ';') hasOp = true;
         if (!hasOp) continue;
         typeExprNodesV[typeExprNodeN].parentP = selP;
         typeExprNodesV[typeExprNodeN].prevP   = prev;

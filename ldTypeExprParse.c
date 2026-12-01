@@ -177,10 +177,40 @@ LdTypeExpr* ldTypeExprParse(const char* value, CorAlloc* kaP)
   }
 
   //
+  // The brackets, against the grammar (§ 7.2.2): an AND group is wrapped in ONE pair, which opens
+  // at the start of an OR element and closes at its end - nothing nested, nothing unbalanced.
+  // The splitting below relies on it: an unclosed '(' kept it from ever seeing the terminating zero.
+  //
+  int depth = 0;
+
+  for (char* p = buf; *p != 0; p++)
+  {
+    bool bad = false;
+
+    if (*p == '(')
+      bad = (depth++ != 0) || ((p != buf) && (p[-1] != '|') && (p[-1] != ','));
+    else if (*p == ')')
+      bad = (--depth != 0) || ((p[1] != 0) && (p[1] != '|') && (p[1] != ','));
+
+    if (bad)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid type parameter", "misplaced parenthesis in type selection expression: %s", value);
+      if (kaP == NULL) free(bufOrig);
+      return NULL;
+    }
+  }
+
+  if (depth != 0)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid type parameter", "unclosed parenthesis in type selection expression: %s", value);
+    if (kaP == NULL) free(bufOrig);
+    return NULL;
+  }
+
+  //
   // First pass: count OR groups by scanning for '|' and ',' outside parens
   //
   int groupCount = 1;
-  int depth      = 0;
 
   for (char* p = buf; *p != 0; p++)
   {
@@ -231,7 +261,14 @@ LdTypeExpr* ldTypeExprParse(const char* value, CorAlloc* kaP)
       }
 
       if (parseGroup(groupStr, &expr->groupV[gix], kaP) == false)
+      {
+        if (kaP == NULL)
+        {
+          ldTypeExprFree(expr);   // calloc'd: the groups not reached yet are empty
+          free(bufOrig);
+        }
         return NULL;
+      }
 
       if (expr->groupV[gix].count > 1)
         expr->isSimple = false;
