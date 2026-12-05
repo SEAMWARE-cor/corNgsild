@@ -247,7 +247,7 @@ static CorNode* ldFindEmbeddedAtContext(CorNode* nodeP)
 
 // -----------------------------------------------------------------------------
 //
-// checkRawInputTree - raw-tree (pre-expansion) NGSI-LD structural checks
+// ldRawInputCheck - raw-tree (pre-expansion) NGSI-LD structural checks
 //
 // Runs on the raw request tree BEFORE term expansion, because JSON-LD expansion
 // silently DROPS empty objects and null-valued members (just as it drops them
@@ -274,6 +274,9 @@ static CorNode* ldFindEmbeddedAtContext(CorNode* nodeP)
 // pruning (an all-missing-@context batch must still yield a 207, not a false
 // "empty array"). The duplicate-member check always applies.
 //
+// Exported for coraine-import, which runs it on each record of its stream before the expansion, as the
+// request hook does on a body - an import refuses what the API refuses.
+//
 // -----------------------------------------------------------------------------
 //
 // jsonTypedCoreTerm - is this member a core term typed @json? Its value is JSON, verbatim - an empty
@@ -289,7 +292,7 @@ static bool jsonTypedCoreTerm(const char* name)
 
 
 //
-// rawInputProblem - checkRawInputTree's walk, quiet: RAW_OK, or what is wrong (*dupNameP: the duplicate member)
+// rawInputProblem - ldRawInputCheck's walk, quiet: RAW_OK, or what is wrong (*dupNameP: the duplicate member)
 //
 // A member whose subtree is wrong is looked at once more - only then, the walk is the hot path of every
 // write: a core term typed @json (jsonTypedCoreTerm) holds JSON, verbatim, and is taken as it is.
@@ -360,7 +363,7 @@ static int rawInputProblem(CorNode* nodeP, bool checkEmpty, const char** dupName
 
 
 
-static bool checkRawInputTree(CorNode* nodeP, bool checkEmpty)
+bool ldRawInputCheck(CorNode* nodeP, bool checkEmpty)
 {
   const char* dupName = NULL;
   int         problem = rawInputProblem(nodeP, checkEmpty, &dupName);
@@ -597,7 +600,7 @@ static void ldParseHook(void)
     uint64_t snapshotOps = LdOpCreateSnapshot | LdOpCloneSnapshot | LdOpUpdateSnapshot |
                            LdOpRetrieveSnapshot | LdOpDeleteSnapshot | LdOpPurgeSnapshots;
     bool     checkEmpty  = ((ldOp & snapshotOps) == 0);
-    if (checkRawInputTree(corRest.in.requestTree, checkEmpty) == false)
+    if (ldRawInputCheck(corRest.in.requestTree, checkEmpty) == false)
       return;
   }
 
