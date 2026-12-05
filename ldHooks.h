@@ -53,7 +53,7 @@ extern bool ldAcceptPrecondition(void);
 // -----------------------------------------------------------------------------
 //
 // ldRawInputCheck - the raw tree's structural checks, before expansion: no duplicate member, and (checkEmpty)
-// no empty {} / [] outside a JsonProperty's json and an @context
+// no empty array outside a JsonProperty's json and an @context (an empty object is for the field's own checks)
 //
 // The request hook runs it on every body; coraine-import on every record of its stream, so the two refuse
 // the same data. Returns false with the 400 set (ldError).
