@@ -247,32 +247,30 @@ static CorNode* ldFindEmbeddedAtContext(CorNode* nodeP)
 
 // -----------------------------------------------------------------------------
 //
-// checkRawInputTree - raw-tree (pre-expansion) NGSI-LD structural checks
+// ldRawInputCheck - raw-tree (pre-expansion) structural checks
 //
-// Runs on the raw request tree BEFORE term expansion, because JSON-LD expansion
-// silently DROPS empty objects and null-valued members (just as it drops them
-// like JSON null) — so an empty {} / [] is invisible afterwards and cannot be
-// reported. Two rules, both § 8.2.3 (NGSI-LD strictness on top of JSON-LD):
+// Runs on the raw request tree BEFORE term expansion, and knows no NGSI-LD: what a member means is for the
+// checks after it, which know where it is. Two rules:
 //
 //  - Duplicate member names. JSON (RFC 8259 § 4) only says names SHOULD be
 //    unique; NGSI-LD makes it a MUST via the 0..1 / 1..1 cardinalities of its
 //    data-type definitions (§ 5.2.6).
-//  - Empty object {} or empty array []. Valid JSON, but no NGSI-LD input shape
-//    is an empty structure — an entity needs id/type, a batch needs ≥1 entry, a
-//    value carries content. (The spec enumerates "Empty array not allowed"
-//    per field; this is the single underlying rule.)
+//  - Empty array []. Valid JSON, but no value in NGSI-LD: as JSON null is none (ETSI, on its way into
+//    the specification). An empty OBJECT {} is admitted - JSON-LD takes it - and the checks that know
+//    the field decide: an entity without id, a notification without endpoint, a selector without
+//    id/idPattern/type are refused there, each with its own reason.
 //
 // Does not descend into a JsonProperty's `json` value (opaque raw JSON — JSON
-// semantics apply, an empty {} / [] there is legitimate) nor into a `@context`.
+// semantics apply, an empty [] there is legitimate) nor into a `@context`.
 //
-// checkEmpty gates the empty-{}/[] rule: it applies to data-bearing write bodies
+// checkEmpty gates the empty-[] rule: it applies to data-bearing write bodies
 // (entities, fragments, batch arrays, subscriptions, registrations, temporal),
-// not to action endpoints (snapshot create/clone) whose options body may be {}.
-// An object counts as empty when it has no member OTHER than the JSON-LD
-// scaffolding (@context / @graph) — i.e. empty "after removing @context and
-// @graph" — so this runs on the raw tree before the batch @context element
-// pruning (an all-missing-@context batch must still yield a 207, not a false
-// "empty array"). The duplicate-member check always applies.
+// not to action endpoints (snapshot create/clone, ...). It runs on the raw tree before the batch
+// @context element pruning, so an all-missing-@context batch still yields a 207, not a false
+// "empty array". The duplicate-member check always applies.
+//
+// Exported for coraine-import, which runs it on each record of its stream before the expansion, as the
+// request hook does on a body - an import refuses what the API refuses.
 //
 // -----------------------------------------------------------------------------
 //
@@ -289,32 +287,19 @@ static bool jsonTypedCoreTerm(const char* name)
 
 
 //
-// rawInputProblem - checkRawInputTree's walk, quiet: RAW_OK, or what is wrong (*dupNameP: the duplicate member)
+// rawInputProblem - ldRawInputCheck's walk, quiet: RAW_OK, or what is wrong (*dupNameP: the duplicate member)
 //
 // A member whose subtree is wrong is looked at once more - only then, the walk is the hot path of every
 // write: a core term typed @json (jsonTypedCoreTerm) holds JSON, verbatim, and is taken as it is.
 //
 #define RAW_OK            0
-#define RAW_EMPTY_OBJECT  1
 #define RAW_EMPTY_ARRAY   2
 #define RAW_DUPLICATE     3
 
 static int rawInputProblem(CorNode* nodeP, bool checkEmpty, const char** dupNameP)
 {
-  if (checkEmpty && (nodeP->type == CorObject || nodeP->type == CorArray))
-  {
-    bool empty = true;
-    for (CorNode* cP = nodeP->value.head; cP != NULL; cP = cP->next)
-    {
-      if ((nodeP->type == CorObject) && (cP->name != NULL) &&
-          ((strcmp(cP->name, "@context") == 0) || (strcmp(cP->name, "@graph") == 0)))
-        continue;  // JSON-LD scaffolding, not content
-      empty = false;
-      break;
-    }
-    if (empty)
-      return (nodeP->type == CorArray) ? RAW_EMPTY_ARRAY : RAW_EMPTY_OBJECT;
-  }
+  if ((checkEmpty == true) && (nodeP->type == CorArray) && (nodeP->value.head == NULL))
+    return RAW_EMPTY_ARRAY;
 
   if (nodeP->type == CorObject)
   {
@@ -360,13 +345,13 @@ static int rawInputProblem(CorNode* nodeP, bool checkEmpty, const char** dupName
 
 
 
-static bool checkRawInputTree(CorNode* nodeP, bool checkEmpty)
+bool ldRawInputCheck(CorNode* nodeP, bool checkEmpty)
 {
   const char* dupName = NULL;
   int         problem = rawInputProblem(nodeP, checkEmpty, &dupName);
 
-  if ((problem == RAW_EMPTY_OBJECT) || (problem == RAW_EMPTY_ARRAY))
-    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Empty Structure", "an empty %s is not valid NGSI-LD input", (problem == RAW_EMPTY_ARRAY) ? "array" : "object");
+  if (problem == RAW_EMPTY_ARRAY)
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Empty Structure", "an empty array is not valid NGSI-LD input");
   else if (problem == RAW_DUPLICATE)
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Duplicate Member", "Duplicate member '%s' in a JSON object", dupName);
 
@@ -588,16 +573,15 @@ static void ldParseHook(void)
     }
   }
 
-  // Raw-tree structural checks (duplicate members; empty {} / []) on the original
+  // Raw-tree structural checks (duplicate members; empty []) on the original
   // client tree — BEFORE the batch @context element pruning below, so an
   // all-missing-@context batch still yields 207 rather than a false "empty array".
-  // The empty-{}/[] rule is gated to data-bearing bodies: snapshot action
-  // endpoints (create / clone) may legitimately carry an empty options object.
+  // The empty-[] rule is gated to data-bearing bodies, not the snapshot action endpoints.
   {
     uint64_t snapshotOps = LdOpCreateSnapshot | LdOpCloneSnapshot | LdOpUpdateSnapshot |
                            LdOpRetrieveSnapshot | LdOpDeleteSnapshot | LdOpPurgeSnapshots;
     bool     checkEmpty  = ((ldOp & snapshotOps) == 0);
-    if (checkRawInputTree(corRest.in.requestTree, checkEmpty) == false)
+    if (ldRawInputCheck(corRest.in.requestTree, checkEmpty) == false)
       return;
   }
 
