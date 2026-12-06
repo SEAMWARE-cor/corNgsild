@@ -73,6 +73,7 @@
 #include "corNgsild/ldThrottleDirty.h"                  // ldThrottleDirtyUpsert/Drain/EntriesFree
 #include "corNgsild/ldPeriodicLoop.h"                   // ldPeriodicLoopRegister
 #include "corNgsild/ldTermId.h"                         // ldTermId, CorTerm*
+#include "corNgsild/ldTermClass.h"                      // ldTermClass, LD_TC_ENTITY_MEMBER
 #include "corNgsild/ldIdGenerate.h"                     // ldIdGenerate
 #include "corNgsild/ldSubscriptionNotify.h"             // Own interface
 
@@ -757,10 +758,12 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     {
       CorNode* nextP = childP->next;
 
-      if (childP->name != NULL &&
-          ldTermId(childP) != CorTermId &&
-          ldTermId(childP) != CorTermType &&
-          ldTermId(childP) != CorTermScope)
+      //
+      // notification.attributes picks Attributes - the Entity's own members (id, type, scope, and with
+      // sysAttrs its createdAt, modifiedAt, expiresAt - § 5.2.6.7.3 sysAttrs: "the system generated attributes
+      // createdAt and modifiedAt ... are included") are no Attributes and stay
+      //
+      if ((childP->name != NULL) && ((ldTermClass[ldTermId(childP)] & LD_TC_ENTITY_MEMBER) == 0))
       {
         bool keep = false;
         for (int i = 0; itemP->notifAttrsV[i] != NULL; i++)
