@@ -307,11 +307,7 @@ static bool geoJsonGeomForced(LdSubCacheItem* itemP, const char* geomIri)
 
 // -----------------------------------------------------------------------------
 //
-// buildNotifDataEntry - clone + transform one entity for a notification's data[]
-//
-// Applies, in order: datasetId filter, ldEntityToApi, strip sys attrs,
-// notification.attributes filter, notification.format. Returns a fresh
-// CorNode suitable for direct insertion into the notification's data[].
+// nsToIsoLocal - nanoseconds since the epoch as ISO 8601, milliseconds
 //
 static void nsToIsoLocal(uint64_t epochNs, char* buf, int bufSize)
 {
@@ -320,6 +316,137 @@ static void nsToIsoLocal(uint64_t epochNs, char* buf, int bufSize)
 }
 
 
+
+// -----------------------------------------------------------------------------
+//
+// previousKeyOf - the showChanges member for an Attribute of type typeStr: previousValue, previousObject, ...
+//
+// Type names differ in their first character but for 'L' (LanguageProperty, ListProperty, ListRelationship),
+// which typeStr[1] and typeStr[4] settle
+//
+static const char* previousKeyOf(const char* typeStr)
+{
+  switch (typeStr[0])
+  {
+  case 'R': return "previousObject";
+  case 'V': return "previousVocab";
+  case 'J': return "previousJson";
+  case 'L':
+    if      (typeStr[1] == 'a') return "previousLanguageMap";  // LanguageProperty
+    else if (typeStr[4] == 'P') return "previousValueList";    // ListProperty
+    else if (typeStr[4] == 'R') return "previousObjectList";   // ListRelationship
+    break;
+  }
+
+  return "previousValue";
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// deletedInstanceMarker - an Entity deletion's marker for one instance of an Attribute (instP, storage form,
+// named by its dsKey): { type, <value|object|...>: "urn:ngsi-ld:null", [datasetId], [createdAt, modifiedAt,
+// deletedAt with sysAttrs], [previous<X> with showChanges] } - a LanguageProperty's languageMap is
+// {"@none": "urn:ngsi-ld:null"} (TS 104-175 clause 10.5.7, for every deleted Attribute, an Entity
+// deletion's included; ETSI 046_37's fixture with the bare marker contradicts the clause and 046_34_04).
+// The node is unnamed.
+//
+static CorNode* deletedInstanceMarker(LdSubCacheItem* itemP, CorNode* instP, const char* deletedIso)
+{
+  const char* typeStr = "Property";
+  CorNode*    tNodeP  = corTreeLookup(instP, "type");
+
+  if ((tNodeP != NULL) && (tNodeP->type == CorString))
+    typeStr = tNodeP->value.s;
+
+  CorNode* markerP = corTreeObject(corRest.kallocP, NULL);
+  corTreeChildAdd(markerP, corTreeString(corRest.kallocP, "type", typeStr));
+
+  const char* primaryKey = "value";
+  switch (typeStr[0])
+  {
+  case 'R': primaryKey = "object"; break;
+  case 'V': primaryKey = "vocab";  break;
+  case 'J': primaryKey = "json";   break;
+  case 'L':
+    if      (typeStr[1] == 'a') primaryKey = "languageMap";  // LanguageProperty
+    else if (typeStr[4] == 'P') primaryKey = "valueList";    // ListProperty
+    else if (typeStr[4] == 'R') primaryKey = "objectList";   // ListRelationship
+    break;
+  }
+
+  if (strcmp(primaryKey, "languageMap") == 0)
+  {
+    CorNode* lmapP = corTreeObject(corRest.kallocP, "languageMap");
+    corTreeChildAdd(lmapP, corTreeString(corRest.kallocP, "@none", LD_VOCAB_NGSILD_NULL));
+    corTreeChildAdd(markerP, lmapP);
+  }
+  else
+    corTreeChildAdd(markerP, corTreeString(corRest.kallocP, primaryKey, LD_VOCAB_NGSILD_NULL));
+
+  if ((instP->name != NULL) && (strcmp(instP->name, "@none") != 0))
+    corTreeChildAdd(markerP, corTreeString(corRest.kallocP, LD_VOCAB_DATASET_ID, instP->name));
+
+  if (itemP->sysAttrs)
+  {
+    //
+    // Storage holds createdAt/modifiedAt as CorInt nanoseconds; an Entity deletion's body skips
+    // ldEntityToApi, so they become ISO 8601 here
+    //
+    CorNode* createdP  = corTreeLookup(instP, LD_VOCAB_CREATED_AT);
+    CorNode* modifiedP = corTreeLookup(instP, LD_VOCAB_MODIFIED_AT);
+    char     iso[48];
+
+    if ((createdP != NULL) && (createdP->type == CorInt))
+    {
+      nsToIsoLocal((uint64_t) createdP->value.i, iso, sizeof(iso));
+      corTreeChildAdd(markerP, corTreeString(corRest.kallocP, LD_VOCAB_CREATED_AT, iso));
+    }
+    else if (createdP != NULL)
+      corTreeChildAdd(markerP, corTreeClone(corRest.kallocP, createdP));
+
+    if ((modifiedP != NULL) && (modifiedP->type == CorInt))
+    {
+      nsToIsoLocal((uint64_t) modifiedP->value.i, iso, sizeof(iso));
+      corTreeChildAdd(markerP, corTreeString(corRest.kallocP, LD_VOCAB_MODIFIED_AT, iso));
+    }
+    else if (modifiedP != NULL)
+      corTreeChildAdd(markerP, corTreeClone(corRest.kallocP, modifiedP));
+
+    if (deletedIso[0] != 0)
+      corTreeChildAdd(markerP, corTreeString(corRest.kallocP, "deletedAt", deletedIso));
+  }
+
+  //
+  // showChanges (§ 5.8.6 / § 5.2.14.1): the instance's value before the deletion. Storage keeps every primary
+  // key as "value"; the previous<X> name comes from the type. Not in the simplified format
+  //
+  if (itemP->showChanges && (itemP->format != LdFormatSimplified))
+  {
+    CorNode* preValP = corTreeLookup(instP, "value");
+
+    if (preValP != NULL)
+    {
+      CorNode* prevP = corTreeClone(corRest.kallocP, preValP);
+      ldNodeRename(prevP, (char*) previousKeyOf(typeStr));
+      corTreeChildAdd(markerP, prevP);
+    }
+  }
+
+  return markerP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// buildNotifDataEntry - clone + transform one entity for a notification's data[]
+//
+// Applies, in order: datasetId filter, ldEntityToApi, strip sys attrs,
+// notification.attributes filter, notification.format. Returns a fresh
+// CorNode suitable for direct insertion into the notification's data[].
+//
 static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
                                    LdNotifyPendingEntry* penP)
 {
@@ -406,104 +533,37 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
           if (!watched) continue;
         }
 
-        // Pull the type from any instance (all share the same type).
-        const char* typeStr = "Property";
-        CorNode* anyInstP = attrP->value.head;
-        if (anyInstP != NULL && anyInstP->type == CorObject)
-        {
-          CorNode* tNodeP = corTreeLookup(anyInstP, "type");
-          if (tNodeP != NULL && tNodeP->type == CorString)
-            typeStr = tNodeP->value.s;
-        }
-
-        CorNode* nullAttr = corTreeObject(corRest.kallocP, attrP->name);
-        corTreeChildAdd(nullAttr, corTreeString(corRest.kallocP, "type", typeStr));
-        // A LanguageProperty's languageMap is {"@none": "urn:ngsi-ld:null"}, not the bare marker -
-        // TS 104-175 clause 10.5.7, for every deleted attribute, an entity deletion's included.
-        // (This branch used to send the bare string, to match ETSI 046_37's fixture - which
-        // contradicts both the clause and 046_34_04; the fixture is wrong.)
         //
-        // Type names disambiguate on first char except 'L' (Language vs
-        // List(Property|Relationship)) — typeStr[1]/[4] settle that.
-        const char* primaryKey = "value";
-        switch (typeStr[0])
+        // One marker per instance, each with its datasetId when it has one (TS 104-175 clause 10.5.7: a
+        // deleted instance's datasetId is provided) and, with showChanges, its own previous value. One
+        // instance: the Attribute is its marker; more: an array of them, as a multi-instance Attribute is.
+        //
+        int nInstances = 0;
+        for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
         {
-        case 'R': primaryKey = "object"; break;
-        case 'V': primaryKey = "vocab";  break;
-        case 'J': primaryKey = "json";   break;
-        case 'L':
-          if      (typeStr[1] == 'a') primaryKey = "languageMap";  // LanguageProperty
-          else if (typeStr[4] == 'P') primaryKey = "valueList";    // ListProperty
-          else if (typeStr[4] == 'R') primaryKey = "objectList";   // ListRelationship
-          break;
+          if (instP->type == CorObject)
+            nInstances++;
         }
-        if (strcmp(primaryKey, "languageMap") == 0)
-        {
-          CorNode* lmapP = corTreeObject(corRest.kallocP, "languageMap");
-          corTreeChildAdd(lmapP, corTreeString(corRest.kallocP, "@none", LD_VOCAB_NGSILD_NULL));
-          corTreeChildAdd(nullAttr, lmapP);
-        }
-        else
-          corTreeChildAdd(nullAttr, corTreeString(corRest.kallocP, primaryKey, LD_VOCAB_NGSILD_NULL));
+        if (nInstances == 0)
+          continue;
 
-        if (itemP->sysAttrs && anyInstP != NULL && anyInstP->type == CorObject)
+        CorNode* arrayP = (nInstances > 1) ? corTreeArray(corRest.kallocP, attrP->name) : NULL;
+        for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
         {
-          // Per-attribute sysAttrs: pull createdAt/modifiedAt from the
-          // pre-delete instance (storage form is CorInt nanoseconds — convert
-          // to ISO 8601 here since the entity-delete branch bypasses
-          // ldEntityToApi). Attach a fresh deletedAt mirroring the
-          // entity-level one.
-          CorNode* aCreated = corTreeLookup(anyInstP, LD_VOCAB_CREATED_AT);
-          CorNode* aModified = corTreeLookup(anyInstP, LD_VOCAB_MODIFIED_AT);
-          if (aCreated != NULL && aCreated->type == CorInt)
-          {
-            char iso[48];
-            nsToIsoLocal((uint64_t) aCreated->value.i, iso, sizeof(iso));
-            corTreeChildAdd(nullAttr, corTreeString(corRest.kallocP, LD_VOCAB_CREATED_AT, iso));
-          }
-          else if (aCreated != NULL)
-            corTreeChildAdd(nullAttr, corTreeClone(corRest.kallocP, aCreated));
-          if (aModified != NULL && aModified->type == CorInt)
-          {
-            char iso[48];
-            nsToIsoLocal((uint64_t) aModified->value.i, iso, sizeof(iso));
-            corTreeChildAdd(nullAttr, corTreeString(corRest.kallocP, LD_VOCAB_MODIFIED_AT, iso));
-          }
-          else if (aModified != NULL)
-            corTreeChildAdd(nullAttr, corTreeClone(corRest.kallocP, aModified));
-          if (deletedIso[0] != 0)
-            corTreeChildAdd(nullAttr, corTreeString(corRest.kallocP, "deletedAt", deletedIso));
-        }
+          if (instP->type != CorObject)
+            continue;
 
-        // showChanges (§ 5.8.6 / § 5.2.14.1): on entity-delete, every
-        // attribute carries previous<X> sourced from the pre-delete
-        // instance's `value`. Storage normalises typed primary keys to
-        // "value", so the previousX label comes from typeStr.
-        if (itemP->showChanges && anyInstP != NULL && anyInstP->type == CorObject &&
-            (itemP->format != LdFormatSimplified))
-        {
-          CorNode* preVal = corTreeLookup(anyInstP, "value");
-          if (preVal != NULL)
+          CorNode* markerP = deletedInstanceMarker(itemP, instP, deletedIso);
+          if (arrayP != NULL)
+            corTreeChildAdd(arrayP, markerP);
+          else
           {
-            const char* prevKey = "previousValue";
-            switch (typeStr[0])
-            {
-            case 'R': prevKey = "previousObject"; break;
-            case 'V': prevKey = "previousVocab";  break;
-            case 'J': prevKey = "previousJson";   break;
-            case 'L':
-              if      (typeStr[1] == 'a') prevKey = "previousLanguageMap";  // LanguageProperty
-              else if (typeStr[4] == 'P') prevKey = "previousValueList";    // ListProperty
-              else if (typeStr[4] == 'R') prevKey = "previousObjectList";   // ListRelationship
-              break;
-            }
-            CorNode* prev = corTreeClone(corRest.kallocP, preVal);
-            ldNodeRename(prev, (char*) prevKey);
-            corTreeChildAdd(nullAttr, prev);
+            ldNodeRename(markerP, attrP->name);
+            corTreeChildAdd(out, markerP);
           }
         }
-
-        corTreeChildAdd(out, nullAttr);
+        if (arrayP != NULL)
+          corTreeChildAdd(out, arrayP);
       }
     }
 
@@ -681,72 +741,149 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     }
   }
 
+  //
+  // showChanges (§ 5.8.6 / § 5.2.14.1): every instance a change wrote gets its value from before the change -
+  // previousValue, previousObject, ... - in the default and concise formats (not in the simplified one).
+  // Which instances: those a deletion removed (the change's "datasetIds", deleteAll's being all of them),
+  // otherwise those ldInstanceWritten says the change wrote. They are picked here, while the Attributes
+  // are dataset-keyed, and put on the instances after ldEntityToApi, where a multi-instance Attribute is an
+  // array whose instances carry their datasetId
+  //
+  typedef struct ShowChange
+  {
+    const char* attr;
+    const char* dsKey;
+    CorNode*    typeP;
+    CorNode*    prevP;
+  } ShowChange;
+
+  ShowChange* showV = NULL;
+  int         showN = 0;
+
+  if (itemP->showChanges && (reportP != NULL) && (reportP->changes != NULL) && (itemP->format != LdFormatSimplified))
+  {
+    int showMax = 0;
+    for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next)
+    {
+      CorNode* preValueP = corTreeLookup(chP, "preValue");
+      if ((preValueP != NULL) && (preValueP->type == CorObject))
+      {
+        for (CorNode* instP = preValueP->value.head; instP != NULL; instP = instP->next)
+          showMax++;
+      }
+    }
+
+    if (showMax > 0)
+      showV = (ShowChange*) corAlloc(&corRest.kalloc, showMax * sizeof(ShowChange));
+
+    for (CorNode* chP = reportP->changes->value.head; (chP != NULL) && (showV != NULL); chP = chP->next)
+    {
+      CorNode* attrNameP = corTreeLookup(chP, "attr");
+      CorNode* preValueP = corTreeLookup(chP, "preValue");
+      CorNode* reasonP   = corTreeLookup(chP, "reason");
+
+      if ((attrNameP == NULL) || (attrNameP->type != CorString))  continue;
+      if ((preValueP == NULL) || (preValueP->type != CorObject))  continue;
+
+      CorNode* dsKeysP = NULL;
+      if ((reasonP != NULL) && (reasonP->type == CorString) && (strcmp(reasonP->value.s, "attributeDeleted") == 0))
+      {
+        dsKeysP = corTreeLookup(chP, "datasetIds");
+        if ((dsKeysP != NULL) && ((dsKeysP->type != CorArray) || (dsKeysP->value.head == NULL)))
+          dsKeysP = NULL;
+      }
+
+      CorNode* postAttrP = corTreeLookup(entityP, attrNameP->value.s);   // the entity as stored, dataset-keyed
+
+      for (CorNode* instP = preValueP->value.head; instP != NULL; instP = instP->next)
+      {
+        if ((instP->type != CorObject) || (instP->name == NULL))
+          continue;
+
+        bool written = false;
+        if (dsKeysP != NULL)
+        {
+          for (CorNode* keyP = dsKeysP->value.head; keyP != NULL; keyP = keyP->next)
+          {
+            if ((keyP->type == CorString) && (strcmp(keyP->value.s, instP->name) == 0))
+            {
+              written = true;
+              break;
+            }
+          }
+        }
+        else
+          written = ldInstanceWritten(preValueP, postAttrP, instP->name);
+
+        if (written == false)
+          continue;
+
+        CorNode* preValP = corTreeLookup(instP, "value");
+        if (preValP == NULL)
+          continue;
+
+        CorNode*    typeP   = corTreeLookup(instP, "type");
+        const char* typeStr = ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : "Property";
+        CorNode*    prevP   = corTreeClone(corRest.kallocP, preValP);
+
+        ldNodeRename(prevP, (char*) previousKeyOf(typeStr));
+
+        showV[showN].attr  = attrNameP->value.s;
+        showV[showN].dsKey = instP->name;
+        showV[showN].typeP = typeP;
+        showV[showN].prevP = prevP;
+        showN++;
+      }
+    }
+  }
+
   ldEntityToApi(entityClone, &corRest.kalloc);
   if (!itemP->sysAttrs)
     ldStripSysAttrs(entityClone);
 
-  //
-  // showChanges (§ 5.8.6 / § 5.2.14.1): for each report change that
-  // carries a preValue, add previousValue / previousObject /
-  // previousLanguageMap inside the corresponding attr wrapper in
-  // entityClone. showChanges is forbidden with keyValues/simplified
-  // per spec, so we only emit it when format is default/concise.
-  //
-  if (itemP->showChanges && reportP != NULL && reportP->changes != NULL &&
-      (itemP->format != LdFormatSimplified))
+  for (int ix = 0; ix < showN; ix++)
   {
-    for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next)
+    CorNode* attrOutP = corTreeLookup(entityClone, showV[ix].attr);
+    CorNode* instOutP = NULL;
+    bool     isNone   = (strcmp(showV[ix].dsKey, "@none") == 0);
+
+    if (attrOutP == NULL)
     {
-      CorNode* attrNameP = corTreeLookup(chP, "attr");
-      CorNode* preValueP = corTreeLookup(chP, "preValue");
-      if (attrNameP == NULL || attrNameP->type != CorString) continue;
-      if (preValueP == NULL) continue;
+      //
+      // The Attribute is not in the entity (gone, and no deletion marker for it): a wrapper of its own,
+      // its type and the previous value
+      //
+      attrOutP = corTreeObject(corRest.kallocP, showV[ix].attr);
+      corTreeChildAdd(entityClone, attrOutP);
+      if (showV[ix].typeP != NULL)
+        corTreeChildAdd(attrOutP, corTreeClone(corRest.kallocP, showV[ix].typeP));
+      instOutP = attrOutP;
+    }
+    else
+    {
+      //
+      // One instance: the Attribute is it; more: the array's element with the same datasetId - the
+      // default instance has none
+      //
+      CorNode* firstP = attrOutP;
+      CorNode* candP  = (attrOutP->type == CorArray) ? attrOutP->value.head : attrOutP;
 
-      // preValue is the pre-change dataset-keyed wrapper
-      // ({"@none":{type:..,value:..}, ...}). Storage form keeps the raw
-      // value under "value" regardless of attr type — pick the right
-      // previousX key based on the per-instance "type".
-      CorNode* preInst = corTreeLookup(preValueP, "@none");
-      if (preInst == NULL && preValueP->type == CorObject)
-        preInst = preValueP->value.head;
-      if (preInst == NULL || preInst->type != CorObject) continue;
-
-      CorNode* preVal = corTreeLookup(preInst, "value");
-      CorNode* preType = corTreeLookup(preInst, "type");
-      if (preVal == NULL) continue;
-
-      const char* prevKey = "previousValue";
-      if (preType != NULL && preType->type == CorString && preType->value.s != NULL)
+      for (; candP != NULL; candP = (firstP->type == CorArray) ? candP->next : NULL)
       {
-        const char* t = preType->value.s;
-        switch (t[0])
+        if (candP->type != CorObject)
+          continue;
+
+        CorNode* dsIdP = corTreeLookup(candP, LD_VOCAB_DATASET_ID);
+        if (isNone ? (dsIdP == NULL) : ((dsIdP != NULL) && (dsIdP->type == CorString) && (strcmp(dsIdP->value.s, showV[ix].dsKey) == 0)))
         {
-        case 'R': prevKey = "previousObject"; break;
-        case 'V': prevKey = "previousVocab";  break;
-        case 'J': prevKey = "previousJson";   break;
-        case 'L':
-          if      (t[1] == 'a') prevKey = "previousLanguageMap";  // LanguageProperty
-          else if (t[4] == 'P') prevKey = "previousValueList";    // ListProperty
-          else if (t[4] == 'R') prevKey = "previousObjectList";   // ListRelationship
+          instOutP = candP;
           break;
         }
       }
-
-      CorNode* attrOutP = corTreeLookup(entityClone, attrNameP->value.s);
-      if (attrOutP == NULL)
-      {
-        // attribute was deleted from entity — add a minimal wrapper
-        // carrying only the previousX marker so showChanges sees it.
-        attrOutP = corTreeObject(corRest.kallocP, attrNameP->value.s);
-        corTreeChildAdd(entityClone, attrOutP);
-        if (preType != NULL) corTreeChildAdd(attrOutP, corTreeClone(corRest.kallocP, preType));
-      }
-      if (attrOutP->type != CorObject) continue;
-
-      CorNode* c = corTreeClone(corRest.kallocP, preVal);
-      ldNodeRename(c, (char*) prevKey);
-      corTreeChildAdd(attrOutP, c);
     }
+
+    if ((instOutP != NULL) && (corTreeLookup(instOutP, showV[ix].prevP->name) == NULL))
+      corTreeChildAdd(instOutP, showV[ix].prevP);
   }
 
   const char* geomIri = geoJsonGeomIri(itemP);    // GeoJSON: the geometry's GeoProperty, kept through the projection
