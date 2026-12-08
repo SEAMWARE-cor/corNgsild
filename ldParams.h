@@ -69,7 +69,7 @@
 #define LD_PARAM_JOIN                  (1ULL << 46)  // § 4.5.23 — flat | inline | @none
 #define LD_PARAM_JOIN_LEVEL            (1ULL << 47)  // § 4.5.23 — depth limit for linked-entity walk
 #define LD_PARAM_CONTAINED_BY          (1ULL << 48)  // § 5.7.1.4 — visited-set seed for cycle prevention in linked-entity retrieval
-// bit 49 was LD_PARAM_PAGE (non-spec ?page= shim) — removed; pagination is limit+offset
+#define LD_PARAM_COORDS                (1ULL << 49)  // not NGSI-LD - NGSIv2's geo-query coordinates (lat,lon pairs), for an API plugin serving NGSIv2 (stored, never parsed here)
 #define LD_PARAM_FIRST_N               (1ULL << 50)  // § 6.4.7.3 — temporal pagination, ascending order limit
 #define LD_PARAM_OFFSET_N              (1ULL << 51)  // § 6.4.7.3 — temporal pagination offset (with firstN/lastN)
 #define LD_PARAM_ORDER_FROM            (1ULL << 52)  // § 7.6.2.2 — sort-by-distance reference coordinates
@@ -78,7 +78,6 @@
 #define LD_PARAM_LANG_PROPERTIES       (1ULL << 55)  // not NGSI-LD - attributes that are LanguageProperties: a q [..] under them is a language tag, not a term (spec-doubts #134)
 #define LD_PARAM_ENTITY_MAP_LIFETIME   (1ULL << 56)  // TS 104-176 table 7.2.3.1-1 - suggested lifetime of the EntityMap ?entityMap=true makes
 #define LD_PARAM_MQ                    (1ULL << 57)  // not NGSI-LD - NGSIv2's metadata query, for an API plugin serving NGSIv2 (stored, never parsed here)
-#define LD_PARAM_COORDS                (1ULL << 58)  // not NGSI-LD - NGSIv2's geo-query coordinates (lat,lon pairs), for an API plugin serving NGSIv2 (stored, never parsed here)
 
 
 
