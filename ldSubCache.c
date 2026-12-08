@@ -39,6 +39,7 @@
 #include "corNgsild/ldSubscriptionNotify.h"              // ldTriggerFromString
 #include "corNgsild/ldConformanceDowngrade.h"            // ldConformanceParse
 #include "corNgsild/ldQParse.h"                         // ldQParse
+#include "corNgsild/ldGeopropertyAny.h"                  // ldGeopropertyAny
 #include "corNgsild/ldSubCache.h"                       // Own interface
 
 
@@ -500,15 +501,20 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 
     if (geopropP != NULL && geopropP->type == CorString)
     {
-      // The value may be a short name (e.g. "location") — expand it
-      if (corLdAlreadyExpanded(geopropP->value.s))
+      // The value may be a short name (e.g. "location") — expand it; "*" (any GeoProperty) is kept as it is
+      if ((ldGeopropertyAny(geopropP->value.s) == true) || (corLdAlreadyExpanded(geopropP->value.s)))
         itemP->geoProperty = geopropP->value.s;
       else
         itemP->geoProperty = corLdExpand(NULL, geopropP->value.s, &cacheP->alloc, NULL, NULL);
     }
     else
     {
-      itemP->geoProperty = "https://uri.etsi.org/ngsi-ld/location";  // default
+      //
+      // The default, spelled the way the store spells it (as ldPernotCache and GET /entities do): through the
+      // core context, which rewrites its own terms to their short names. The literal IRI this used to be
+      // matches no stored attribute, so a geoQ without geoproperty notified nothing.
+      //
+      itemP->geoProperty = corLdExpand(NULL, "location", &cacheP->alloc, NULL, NULL);
     }
   }
 

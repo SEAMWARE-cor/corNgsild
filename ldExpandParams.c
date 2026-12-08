@@ -19,6 +19,7 @@
 #include "corNgsild/LdQ.h"                              // LdQNode
 
 #include "corNgsild/ldQExpandValues.h"                 // ldQExpandValues
+#include "corNgsild/ldGeopropertyAny.h"                 // ldGeopropertyAny
 #include "corNgsild/ldExpandParams.h"                   // Own interface
 
 
@@ -157,7 +158,8 @@ void ldExpandParams(CorAlloc* kaP)
     }
   }
 
-  corNgsild.geoproperty      = expandString(corNgsild.geoproperty, kaP);
+  if (ldGeopropertyAny(corNgsild.geoproperty) == false)   // "*" (any GeoProperty) is no name: never expanded
+    corNgsild.geoproperty    = expandString(corNgsild.geoproperty, kaP);
   corNgsild.geometryProperty = expandString(corNgsild.geometryProperty, kaP);
 
   if (ldExpandParamsQ(kaP) == false)

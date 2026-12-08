@@ -31,6 +31,7 @@
 #include "corNgsild/ldQParse.h"                         // ldQParse
 #include "corNgsild/LdScopeExpr.h"                      // ldScopeExprParseStored
 #include "corNgsild/LdGeoRel.h"                         // ldGeoRelParse
+#include "corNgsild/ldGeopropertyAny.h"                 // ldGeopropertyAny
 #include "corNgsild/ldNotifyStream.h"                   // ldNotifyIsEventStream
 
 
@@ -282,7 +283,7 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
     }
 
     if (geopropP != NULL && geopropP->type == CorString)
-      itemP->geoProperty = corLdAlreadyExpanded(geopropP->value.s)
+      itemP->geoProperty = ((ldGeopropertyAny(geopropP->value.s) == true) || corLdAlreadyExpanded(geopropP->value.s))   // "*": any GeoProperty
                            ? geopropP->value.s
                            : corLdExpand(NULL, geopropP->value.s, &itemP->alloc, NULL, NULL);
     else
