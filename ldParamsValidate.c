@@ -156,7 +156,7 @@ bool ldParamsValidate(void)
   {
     bool hasGeorel      = (corRest.in.uriParamMask & LD_PARAM_GEOREL)      != 0;
     bool hasGeometry    = (corRest.in.uriParamMask & LD_PARAM_GEOMETRY)    != 0;
-    bool hasCoordinates = (corRest.in.uriParamMask & (LD_PARAM_COORDINATES | LD_PARAM_COORDS)) != 0;   // coords: NGSIv2's coordinates (an API plugin's)
+    bool hasCoordinates = ((corRest.in.uriParamMask & LD_PARAM_COORDINATES) != 0) || (corNgsild.coords != NULL);   // coords: NGSIv2's (an API plugin's)
     bool hasGeoproperty = (corRest.in.uriParamMask & LD_PARAM_GEOPROPERTY) != 0;
 
     if (hasGeorel || hasGeometry || hasCoordinates)

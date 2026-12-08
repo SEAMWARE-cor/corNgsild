@@ -143,19 +143,20 @@ static const char* linkValueEncode(const char* value)
 // -----------------------------------------------------------------------------
 //
 // linkQueryString - the request's URL parameters as "key=value&key=value&...&", but the ones of skipMask
+//                   (NGSI-LD's) and extSkipMask (corRest's extension field: a broker's own)
 //
 // Each value encoded again (they arrive decoded: q=speed%3E20 is "speed>20", and a raw '>' ends the
 // link's URI-reference). Sized from the parameters: a fixed buffer cut a long query, and its link
 // with it. *lenP: its length.
 //
-static char* linkQueryString(uint64_t skipMask, int* lenP)
+static char* linkQueryString(uint64_t skipMask, uint64_t extSkipMask, int* lenP)
 {
   int          pSize  = 1;
   const char** valueV = (const char**) corAlloc(&corRest.kalloc, sizeof(char*) * (corRest.in.uriParamCount + 1));
 
   for (int i = 0; i < corRest.in.uriParamCount; i++)
   {
-    if (corRest.in.uriParamV[i].bit & skipMask)       // tested by bit, not name
+    if ((corRest.in.uriParamV[i].bit & skipMask) || (corRest.in.uriParamV[i].extBit & extSkipMask))       // tested by bit, not name
       continue;
 
     valueV[i] = linkValueEncodeAs((corRest.in.uriParamV[i].value != NULL) ? corRest.in.uriParamV[i].value : "", false);
@@ -169,7 +170,7 @@ static char* linkQueryString(uint64_t skipMask, int* lenP)
 
   for (int i = 0; i < corRest.in.uriParamCount; i++)
   {
-    if (corRest.in.uriParamV[i].bit & skipMask)
+    if ((corRest.in.uriParamV[i].bit & skipMask) || (corRest.in.uriParamV[i].extBit & extSkipMask))
       continue;
 
     pLen += snprintf(params + pLen, pSize - pLen, "%s=%s&", corRest.in.uriParamV[i].key, valueV[i]);
@@ -230,7 +231,7 @@ void ldPaginationLinkHeaderAt(bool hasMore, int nextOffset)
     return;
 
   int   pLen   = 0;
-  char* params = linkQueryString(LD_PARAM_LIMIT | LD_PARAM_OFFSET, &pLen);
+  char* params = linkQueryString(LD_PARAM_LIMIT | LD_PARAM_OFFSET, 0, &pLen);
 
   // The Link header: two link-values, each the path, the parameters and ~100 bytes more
   const char* mediaType = ldPaginationMediaType();
@@ -272,18 +273,18 @@ void ldPaginationLinkHeaderAt(bool hasMore, int nextOffset)
 //
 // ldPaginationSeekLinkHeader - the Link header of a page that is a position in the result's order
 //
-// next / prev name the position instead of an offset: the request's parameters (but limit and the
-// ones of skipMask - offset and the position parameters themselves), `limit`, and
+// next / prev name the position instead of an offset: the request's parameters (but limit, offset and the
+// position parameters themselves - extSkipMask, a broker's own, in corRest's extension field), `limit`, and
 // <nextParam>=<nextCursor> / <prevParam>=<prevCursor>. A NULL cursor: no such link. The cursor is
 // the caller's (an opaque string to the client); it is encoded here as every other value.
 //
-void ldPaginationSeekLinkHeader(uint64_t skipMask, const char* nextParam, const char* nextCursor, const char* prevParam, const char* prevCursor)
+void ldPaginationSeekLinkHeader(uint64_t extSkipMask, const char* nextParam, const char* nextCursor, const char* prevParam, const char* prevCursor)
 {
   if ((nextCursor == NULL) && (prevCursor == NULL))
     return;
 
   int         pLen      = 0;
-  char*       params    = linkQueryString(skipMask | LD_PARAM_LIMIT | LD_PARAM_OFFSET, &pLen);
+  char*       params    = linkQueryString(LD_PARAM_LIMIT | LD_PARAM_OFFSET, extSkipMask, &pLen);
   const char* mediaType = ldPaginationMediaType();
   const char* nextV     = (nextCursor != NULL) ? linkValueEncodeAs(nextCursor, false) : "";
   const char* prevV     = (prevCursor != NULL) ? linkValueEncodeAs(prevCursor, false) : "";
