@@ -582,14 +582,15 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "mq") == 0)
   {
-    // Not NGSI-LD: NGSIv2's metadata query, for an API plugin that serves NGSIv2. Its grammar is NGSIv2's, so it is
-    // kept as sent and the plugin translates it.
+    // Not NGSI-LD: NGSIv2's metadata query, for an API plugin that serves NGSIv2 (which registers it, in corRest's
+    // extension field). Its grammar is NGSIv2's, so it is kept as sent and the plugin translates it.
     corNgsild.mq = (char*) value;
   }
   else if (strcmp(name, "coords") == 0)
   {
     // Not NGSI-LD: NGSIv2's geo-query coordinates (lat,lon pairs, ';'-separated), for an API plugin that serves
-    // NGSIv2. Kept as sent; the plugin translates them to NGSI-LD's coordinates.
+    // NGSIv2 (which registers it, in corRest's extension field). Kept as sent; the plugin translates them to NGSI-LD's
+    // coordinates.
     corNgsild.coords = (char*) value;
   }
   else if (strcmp(name, "csf") == 0)

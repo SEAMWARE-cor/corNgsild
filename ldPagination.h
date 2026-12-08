@@ -56,10 +56,10 @@ extern void ldPaginationLinkHeaderAt(bool hasMore, int nextOffset);
 //
 // ldPaginationSeekLinkHeader - the Link header of a page that is a position in the result's order
 //
-// next / prev carry the request's parameters (but limit, offset and skipMask's), limit, and
+// next / prev carry the request's parameters (but limit, offset and extSkipMask's - the extension field's), limit, and
 // <nextParam>=<nextCursor> / <prevParam>=<prevCursor> - a NULL cursor: no such link.
 //
-extern void ldPaginationSeekLinkHeader(uint64_t skipMask, const char* nextParam, const char* nextCursor, const char* prevParam, const char* prevCursor);
+extern void ldPaginationSeekLinkHeader(uint64_t extSkipMask, const char* nextParam, const char* nextCursor, const char* prevParam, const char* prevCursor);
 
 
 
