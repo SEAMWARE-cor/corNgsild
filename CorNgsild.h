@@ -73,6 +73,7 @@ typedef struct CorNgsild
 
   char*     q;
   LdQNode*  qExpr;             // parsed q expression tree (or NULL)
+  char*     mq;                // not NGSI-LD - NGSIv2's metadata query (LD_PARAM_MQ), as the client sent it
 
   // § 5.2.23 csf — the Context Source Filter. q-shaped, but matched against the
   // Context Source REGISTRATIONS, never against the queried Entities.
