@@ -63,6 +63,7 @@ CorRestParam ldParamRegistryV[] =
   { "datasetId",             LD_PARAM_DATASETID },
   { "goal",                  LD_PARAM_GOAL      },
   { "mq",                    LD_PARAM_MQ        },
+  { "coords",                LD_PARAM_COORDS    },
   { "expandValues",          LD_PARAM_EXPAND_VALUES },
   { "langProperties",        LD_PARAM_LANG_PROPERTIES },
   { "jsonKeys",              LD_PARAM_JSON_KEYS },
