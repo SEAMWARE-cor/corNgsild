@@ -156,7 +156,7 @@ bool ldParamsValidate(void)
   {
     bool hasGeorel      = (corRest.in.uriParamMask & LD_PARAM_GEOREL)      != 0;
     bool hasGeometry    = (corRest.in.uriParamMask & LD_PARAM_GEOMETRY)    != 0;
-    bool hasCoordinates = (corRest.in.uriParamMask & LD_PARAM_COORDINATES) != 0;
+    bool hasCoordinates = (corRest.in.uriParamMask & (LD_PARAM_COORDINATES | LD_PARAM_COORDS)) != 0;   // coords: NGSIv2's coordinates (an API plugin's)
     bool hasGeoproperty = (corRest.in.uriParamMask & LD_PARAM_GEOPROPERTY) != 0;
 
     if (hasGeorel || hasGeometry || hasCoordinates)
@@ -187,7 +187,10 @@ bool ldParamsValidate(void)
   // checks we apply to entity GeoProperty values, so an invalid query
   // polygon surfaces as 400 BadRequestData here instead of as a 500 from
   // the DB layer (mongo's 2dsphere is strict about edge crossings).
-  if (corNgsild.geometry != NULL && corNgsild.coordinates != NULL)
+  // NGSIv2's coords (not NGSI-LD): geometry is NGSIv2's too - the API plugin translates the pair and checks the result
+  // with ldCheckGeoQuery itself.
+  //
+  if (corNgsild.geometry != NULL && corNgsild.coordinates != NULL && corNgsild.coords == NULL)
   {
     if (!ldCheckGeoQuery(corNgsild.geometry, corNgsild.coordinates, "coordinates"))
       return true;
