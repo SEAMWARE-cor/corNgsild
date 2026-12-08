@@ -77,6 +77,7 @@
 #define LD_PARAM_GOAL                  (1ULL << 54)  // not NGSI-LD - a DDS goal's id: ?goal=X is ?datasetId=urn:goal:X
 #define LD_PARAM_LANG_PROPERTIES       (1ULL << 55)  // not NGSI-LD - attributes that are LanguageProperties: a q [..] under them is a language tag, not a term (spec-doubts #134)
 #define LD_PARAM_ENTITY_MAP_LIFETIME   (1ULL << 56)  // TS 104-176 table 7.2.3.1-1 - suggested lifetime of the EntityMap ?entityMap=true makes
+#define LD_PARAM_MQ                    (1ULL << 57)  // not NGSI-LD - NGSIv2's metadata query, for an API plugin serving NGSIv2 (stored, never parsed here)
 
 
 
