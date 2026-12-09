@@ -24,6 +24,7 @@
 #include "corNgsild/LdQ.h"                               // LdQNode
 #include "corNgsild/LdScopeExpr.h"                        // LdScopeExpr
 #include "corNgsild/LdTypeExpr.h"                         // LdTypeExpr
+#include "corNgsild/LdEntitySelector.h"                   // LdEntitySelector
 #include "corNgsild/ldCsrSubNotify.h"                     // CsrSubPending (per-conn deferred cache)
 #include "corNgsild/ldSubscriptionNotify.h"              // LdNotifyPendingEntry (per-conn deferred cache)
 #include "corNgsild/LdSubCache.h"                         // LdSubCache (notify pending cache pointer)
@@ -329,6 +330,13 @@ typedef struct CorNgsild
   // the entities AS THEY WERE at timeAtNs - read from the history instead of the current state. Set by
   // the broker's timepoint service routines before they run the Core API's retrieve / query.
   bool                         timepoint;
+
+  // A POST Query of several EntitySelectors (§ 5.2.6.6.3): an entity matches when one of them matches it
+  // (ldQueryBodyToParams). One selector is the URL's id, idPattern and type, never here. With selectors, the
+  // URL-form type is all their types in OR (none for a "*"): the set each selector narrows - what a Context Source
+  // is asked for, and which entity lists a store walks.
+  LdEntitySelector*            selectorV;
+  int                          selectorCount;
 
 } CorNgsild;
 

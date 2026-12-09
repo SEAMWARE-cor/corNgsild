@@ -10,10 +10,9 @@
 //
 // Scalars are passed through to ldParamHook as strings. Arrays of
 // strings are comma-joined. GeoQuery is exploded into its URL-param
-// constituents (georel/geometry/coordinates/geoproperty). entities[]
-// EntitySelectors are merged into a single ?id= / ?type= / ?idPattern=
-// projection — same limitation as the URL form (per-selector
-// correlation collapses).
+// constituents (georel/geometry/coordinates/geoproperty). entities[]:
+// one EntitySelector is the URL's ?id= / ?idPattern= / ?type=; several
+// are kept as selectors, each matched on its own (collectFromEntities).
 //
 
 #include <stddef.h>                                    // NULL
@@ -34,6 +33,10 @@
 #include "corNgsild/ldTermId.h"                          // ldTermId, CorTerm*
 #include "corNgsild/ldExpandParams.h"                  // ldExpandParams
 #include "corNgsild/ldNameList.h"                        // ldNameListCsv
+#include "corNgsild/ldRegexValid.h"                      // ldRegexValid
+#include "corNgsild/LdTypeExpr.h"                        // ldTypeExprParse
+#include "corNgsild/LdEntitySelector.h"                  // LdEntitySelector
+#include "corNgsild/ldEntityMatch.h"                      // ldEntitySelectorsCompile, ldEntitySelectorsRelease
 #include "corNgsild/ldQueryBody.h"                       // Own interface
 
 
@@ -76,79 +79,233 @@ static const char* arrayJoin(CorNode* arrP)
 
 // -----------------------------------------------------------------------------
 //
-// collectFromEntities - pull id/idPattern/type out of EntitySelector[].
+// selectorIds - a selector's id (String or String[], § 5.2.6.6.3) as a comma separated list; NULL: none
 //
-// Multiple selectors merge: all ids joined, all types joined, first
-// idPattern wins. Per-selector correlation is lost (same as URL form).
+static const char* selectorIds(CorNode* selP)
+{
+  CorNode* idP = corTreeLookup(selP, "id");
+
+  if (idP == NULL)
+    return NULL;
+
+  if (idP->type == CorString)
+    return idP->value.s;
+
+  return arrayJoin(idP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorIdV - a selector's ids, NULL-terminated; NULL: none
+//
+static char** selectorIdV(CorNode* selP)
+{
+  CorNode* idP = corTreeLookup(selP, "id");
+
+  if (idP == NULL)
+    return NULL;
+
+  int n = (idP->type == CorString) ? 1 : 0;
+
+  if (idP->type == CorArray)
+  {
+    for (CorNode* elemP = idP->value.head; elemP != NULL; elemP = elemP->next)
+      ++n;
+  }
+
+  char** idV = (char**) corAlloc(&corRest.kalloc, (n + 1) * sizeof(char*));
+
+  if (idP->type == CorString)
+    idV[0] = idP->value.s;
+  else
+  {
+    n = 0;
+    for (CorNode* elemP = idP->value.head; elemP != NULL; elemP = elemP->next)
+      idV[n++] = elemP->value.s;
+  }
+
+  idV[n] = NULL;
+  return idV;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorString - a string member of a selector; NULL: none
+//
+static const char* selectorString(CorNode* selP, const char* name)
+{
+  CorNode* nodeP = corTreeLookup(selP, name);
+
+  return ((nodeP != NULL) && (nodeP->type == CorString)) ? nodeP->value.s : NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorType - a selector's type selection; "*" (any type) for none - the payload check makes it mandatory, a
+// query body taken without it (an EntityMap's) has none
+//
+static const char* selectorType(CorNode* selP)
+{
+  const char* type = selectorString(selP, "type");
+
+  return (type != NULL) ? type : "*";
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// collectFromEntities - the Query's EntitySelectors (§ 5.2.6.6.3), checked by ldQueryBodyCheck
+//
+// An entity matches a selector when it has one of the selector's ids - or, with no id, an id its idPattern matches:
+// id takes precedence over idPattern - and a type its type selection names.
+//
+// - One selector is the URL's id, idPattern and type.
+// - Selectors with types only are the URL's type: their type selections in OR.
+// - Other selectors are kept as such (corNgsild.selectorV) - an entity matches when one of them does - and their
+//   types in OR are the URL's type: the set they narrow. A "*" (any type) in any of them: no type.
+//
+// A "*" is any type, implying local scope (§ 5.2.6.6.3): local=true.
 //
 static void collectFromEntities(CorNode* entsArr)
 {
   if (entsArr == NULL || entsArr->type != CorArray)
     return;
 
-  int idLen = 0, typeLen = 0, idCount = 0, typeCount = 0;
-  const char* firstIdPattern = NULL;
+  int  n         = 0;
+  int  typesLen  = 0;
+  bool anyType   = false;
+  bool typesOnly = true;
 
   for (CorNode* selP = entsArr->value.head; selP != NULL; selP = selP->next)
   {
-    if (selP->type != CorObject) continue;
+    const char* type = selectorType(selP);
 
-    CorNode* idP       = corTreeLookup(selP, "id");
-    CorNode* typeP     = corTreeLookup(selP, "type");
-    CorNode* patternP  = corTreeLookup(selP, "idPattern");
+    if ((corTreeLookup(selP, "id") != NULL) || (corTreeLookup(selP, "idPattern") != NULL))
+      typesOnly = false;
 
-    if (idP != NULL && idP->type == CorString)
-    {
-      idLen += strlen(idP->value.s) + 1;
-      idCount++;
-    }
-    if (typeP != NULL && typeP->type == CorString)
-    {
-      typeLen += strlen(typeP->value.s) + 1;
-      typeCount++;
-    }
-    if (firstIdPattern == NULL && patternP != NULL && patternP->type == CorString)
-      firstIdPattern = patternP->value.s;
+    if (strcmp(type, "*") == 0)
+      anyType = true;
+
+    typesLen += strlen(type) + 1;
+    ++n;
   }
 
-  if (idCount > 0)
+  if (n == 0)
+    return;
+
+  if (n == 1)
   {
-    char* buf = (char*) corAlloc(&corRest.kalloc, idLen + 1);
-    int pos = 0;
+    CorNode*    selP      = entsArr->value.head;
+    const char* ids       = selectorIds(selP);
+    const char* idPattern = selectorString(selP, "idPattern");
+    const char* type      = selectorType(selP);
+
+    if (ids != NULL)
+      ldParamHook("id", ids);
+    else if (idPattern != NULL)
+      ldParamHook("idPattern", idPattern);
+
+    if (strcmp(type, "*") != 0)
+      ldParamHook("type", type);
+    else
+      ldParamHook("local", "true");    // "*": any type, implying local scope (§ 5.2.6.6.3)
+
+    return;
+  }
+
+  //
+  // The types in OR: "T1,T2" - each a type selection of its own, "(A;B),C" as the URL's type has it (§ 4.17)
+  //
+  if (anyType == false)
+  {
+    char* types = (char*) corAlloc(&corRest.kalloc, typesLen + 1);
+    int   pos   = 0;
+
     for (CorNode* selP = entsArr->value.head; selP != NULL; selP = selP->next)
     {
-      if (selP->type != CorObject) continue;
-      CorNode* idP = corTreeLookup(selP, "id");
-      if (idP == NULL || idP->type != CorString) continue;
-      if (pos > 0) buf[pos++] = ',';
-      int len = strlen(idP->value.s);
-      memcpy(buf + pos, idP->value.s, len);
+      const char* type = selectorType(selP);
+      int         len  = strlen(type);
+
+      if (pos > 0)
+        types[pos++] = ',';
+
+      memcpy(&types[pos], type, len);
       pos += len;
     }
-    buf[pos] = 0;
-    ldParamHook("id", buf);
-  }
 
-  if (typeCount > 0)
+    types[pos] = 0;
+    ldParamHook("type", types);
+  }
+  else
+    ldParamHook("local", "true");      // "*": any type, implying local scope (§ 5.2.6.6.3)
+
+  if (typesOnly == true)
+    return;
+
+  LdEntitySelector* selV = (LdEntitySelector*) corAlloc(&corRest.kalloc, n * sizeof(LdEntitySelector));
+  int               ix   = 0;
+
+  for (CorNode* selP = entsArr->value.head; selP != NULL; selP = selP->next)
   {
-    char* buf = (char*) corAlloc(&corRest.kalloc, typeLen + 1);
-    int pos = 0;
-    for (CorNode* selP = entsArr->value.head; selP != NULL; selP = selP->next)
+    const char*       type = selectorType(selP);
+    LdEntitySelector* sP   = &selV[ix++];
+
+    memset(sP, 0, sizeof(LdEntitySelector));
+
+    sP->idV = selectorIdV(selP);
+
+    if (sP->idV == NULL)
     {
-      if (selP->type != CorObject) continue;
-      CorNode* typeP = corTreeLookup(selP, "type");
-      if (typeP == NULL || typeP->type != CorString) continue;
-      if (pos > 0) buf[pos++] = ',';
-      int len = strlen(typeP->value.s);
-      memcpy(buf + pos, typeP->value.s, len);
-      pos += len;
+      char errBuf[160];
+
+      sP->idPattern = (char*) selectorString(selP, "idPattern");
+
+      if ((sP->idPattern != NULL) && (ldRegexValid(sP->idPattern, errBuf, sizeof(errBuf)) == false))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid idPattern", "'idPattern' is not a valid regex: %s", errBuf);
+        return;
+      }
     }
-    buf[pos] = 0;
-    ldParamHook("type", buf);
+
+    if (strcmp(type, "*") != 0)
+    {
+      sP->typeExpr = ldTypeExprParse(type, &corRest.kalloc);     // expanded with the request's @context
+
+      if (sP->typeExpr == NULL)                                  // the 400 is raised
+        return;
+    }
   }
 
-  if (firstIdPattern != NULL)
-    ldParamHook("idPattern", firstIdPattern);
+  //
+  // The idPatterns compiled once for the request: the stores and the broker match with them; released with the
+  // request (ldEntitySelectorsRequestRelease)
+  //
+  ldEntitySelectorsCompile(selV, n);
+
+  corNgsild.selectorV     = selV;
+  corNgsild.selectorCount = n;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntitySelectorsRequestRelease - see ldQueryBody.h
+//
+void ldEntitySelectorsRequestRelease(void)
+{
+  if (corNgsild.selectorV != NULL)
+    ldEntitySelectorsRelease(corNgsild.selectorV, corNgsild.selectorCount);
+
+  corNgsild.selectorV     = NULL;
+  corNgsild.selectorCount = 0;
 }
 
 

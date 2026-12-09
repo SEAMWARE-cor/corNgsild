@@ -25,4 +25,13 @@
 
 extern bool ldQueryBodyToParams(CorNode* bodyP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntitySelectorsRequestRelease - the request's EntitySelectors (corNgsild.selectorV) released: at the start of
+// the next dispatch, and by the broker after the response
+//
+extern void ldEntitySelectorsRequestRelease(void);
+
 #endif  // CORNGSILD_LDQUERYBODY_H_

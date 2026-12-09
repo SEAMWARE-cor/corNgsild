@@ -85,6 +85,99 @@ bool ldEntityMatchType(CorNode* typeP, LdTypeExpr* expr)
 
 // -----------------------------------------------------------------------------
 //
+// ldEntitySelectorsCompile - see ldEntityMatch.h
+//
+bool ldEntitySelectorsCompile(LdEntitySelector* selV, int n)
+{
+  bool ok = true;
+
+  for (int ix = 0; ix < n; ix++)
+  {
+    selV[ix].idReOk = false;
+
+    if (selV[ix].idPattern == NULL)
+      continue;
+
+    if (regcomp(&selV[ix].idRe, selV[ix].idPattern, REG_EXTENDED | REG_NOSUB) == 0)
+      selV[ix].idReOk = true;
+    else
+      ok = false;
+  }
+
+  return ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntitySelectorsRelease - see ldEntityMatch.h
+//
+void ldEntitySelectorsRelease(LdEntitySelector* selV, int n)
+{
+  for (int ix = 0; ix < n; ix++)
+  {
+    if (selV[ix].idReOk == true)
+      regfree(&selV[ix].idRe);
+
+    selV[ix].idReOk = false;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// selectorMatch - does an entity match one selector?
+//
+static bool selectorMatch(const char* entityId, CorNode* typeP, LdEntitySelector* selP)
+{
+  if (selP->idV != NULL)
+  {
+    bool found = false;
+
+    for (int ix = 0; (selP->idV[ix] != NULL) && (found == false); ix++)
+      found = (strcmp(selP->idV[ix], entityId) == 0);
+
+    if (found == false)
+      return false;
+  }
+  else if (selP->idPattern != NULL)
+  {
+    if ((selP->idReOk == false) || (regexec(&selP->idRe, entityId, 0, NULL, 0) != 0))
+      return false;
+  }
+
+  if ((selP->typeExpr != NULL) && (ldEntityMatchType(typeP, selP->typeExpr) == false))
+    return false;
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntityMatchSelectors - see ldEntityMatch.h
+//
+bool ldEntityMatchSelectors(const char* entityId, CorNode* typeP, LdEntitySelector* selV, int n)
+{
+  if (entityId == NULL)
+    return false;
+
+  for (int ix = 0; ix < n; ix++)
+  {
+    if (selectorMatch(entityId, typeP, &selV[ix]) == true)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // entityScopeMatchesPattern -
 //
 static bool entityScopeMatchesPattern(CorNode* scopeP, const char* pattern)

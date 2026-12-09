@@ -19,6 +19,7 @@
 #include "corNgsild/LdQ.h"                             // LdQNode
 #include "corNgsild/LdScopeExpr.h"                     // LdScopeExpr
 #include "corNgsild/LdTypeExpr.h"                      // LdTypeExpr
+#include "corNgsild/LdEntitySelector.h"                // LdEntitySelector
 
 
 
@@ -35,6 +36,32 @@ extern bool ldEntityMatchType(CorNode* typeP, LdTypeExpr* expr);
 // ldEntityMatchScope - check if entity scope matches a scopeQ expression
 //
 extern bool ldEntityMatchScope(CorNode* scopeP, LdScopeExpr* expr);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntitySelectorsCompile - the idPatterns of n selectors compiled, for ldEntityMatchSelectors; false: one did not
+// compile (ldEntitySelectorsRelease releases the ones that did)
+//
+extern bool ldEntitySelectorsCompile(LdEntitySelector* selV, int n);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntitySelectorsRelease - the compiled idPatterns of n selectors released
+//
+extern void ldEntitySelectorsRelease(LdEntitySelector* selV, int n);
+
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntityMatchSelectors - does an entity (its id, its type node) match one of n selectors (compiled)?
+//
+extern bool ldEntityMatchSelectors(const char* entityId, CorNode* typeP, LdEntitySelector* selV, int n);
 
 
 

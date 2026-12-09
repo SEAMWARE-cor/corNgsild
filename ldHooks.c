@@ -48,6 +48,7 @@
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
 #include "corNgsild/LdSnapshotCache.h"                // ldSnapshotRequestRelease
 #include "corNgsild/ldEntityMap.h"                    // ldEntityMapRequestRelease
+#include "corNgsild/ldQueryBody.h"                    // ldEntitySelectorsRequestRelease
 #include "corNgsild/ldHooks.h"                            // Own interface
 
 
@@ -67,6 +68,7 @@ static void ldPreDispatchHook(void)
 {
   ldSnapshotRequestRelease();   // normally done post-response - never leave a pin behind
   ldEntityMapRequestRelease();
+  ldEntitySelectorsRequestRelease();
   memset(&corNgsild, 0, sizeof(corNgsild));
   ldCsrSubPendingDiscard();
   corNgsild.limit = 20;

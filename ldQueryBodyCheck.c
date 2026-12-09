@@ -239,17 +239,36 @@ static bool entitiesCheck(CorNode* entitiesP)
 
     LdField selV[] =
     {
-      { "id",        (1 << CorString), 0,           NULL },
-      { "idPattern", (1 << CorString), 0,           NULL },
-      { "type",      (1 << CorString), PC_MANDATORY, NULL }
+      { "id",        (1 << CorString) | (1 << CorArray), 0,            NULL },
+      { "idPattern", (1 << CorString),                   0,            NULL },
+      { "type",      (1 << CorString),                   PC_MANDATORY, NULL }
     };
 
     if (ldFieldsExtract(entityP, selV, 3, true) == false)
       return false;
 
-    // § 5.2.7: the selector 'id' is an Entity id — must be a URI.
-    if (selV[0].nodeP != NULL && ldCheckUri(selV[0].nodeP->value.s) == false)
+    //
+    // § 5.2.6.6.3: the selector's id is one Entity id or several - URIs
+    //
+    CorNode* idP = selV[0].nodeP;
+
+    if ((idP != NULL) && (idP->type == CorString) && (ldCheckUri(idP->value.s) == false))
       return false;
+
+    if ((idP != NULL) && (idP->type == CorArray))
+    {
+      for (CorNode* elemP = idP->value.head; elemP != NULL; elemP = elemP->next)
+      {
+        if (elemP->type != CorString)
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Entity id", "an EntitySelector's id is a URI or an array of URIs");
+          return false;
+        }
+
+        if (ldCheckUri(elemP->value.s) == false)
+          return false;
+      }
+    }
   }
 
   return true;
