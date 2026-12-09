@@ -344,6 +344,9 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
     CorNode* tsP = corTreeLookup(entityP, term->attr);
     if (term->op == LdQExists)    return (tsP != NULL);
     if (term->op == LdQNotExists) return (tsP == NULL);
+    if ((tsP != NULL) && (tsP->type == CorInt) && (term->valueType == LdQDateRange))
+      return qLeafCompare(term, tsP);
+
     bool asTime = (term->valueType == LdQDateTime) || (term->quotedTime == true);   // a quoted DateTime too
     if (tsP == NULL || tsP->type != CorInt || asTime == false)
       return false;
@@ -724,6 +727,24 @@ static bool qLeafCompare(LdQTerm* term, CorNode* valueP)
       case LdQLess:      return entityNs <  queryNs;
       case LdQGreaterEq: return entityNs >= queryNs;
       case LdQLessEq:    return entityNs <= queryNs;
+      default:           return false;
+      }
+    }
+
+  case LdQDateRange:
+    //
+    // On a time (createdAt, modifiedAt, observedAt, expiresAt: int64 ns, as LdQDateTime above): within the
+    // range, its ends included. Anything else holds no time this compares with.
+    //
+    if (valueP->type != CorInt) return (term->op == LdQUnequal);
+    {
+      long long entityNs = valueP->value.i;
+      bool      inside   = (entityNs >= term->value.dateRange.loNs) && (entityNs <= term->value.dateRange.hiNs);
+
+      switch (term->op)
+      {
+      case LdQEqual:     return inside;
+      case LdQUnequal:   return !inside;
       default:           return false;
       }
     }

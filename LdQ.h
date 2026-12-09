@@ -69,7 +69,7 @@ typedef struct LdQValue
     long long  ns;     // LdQDateTime (nanoseconds since epoch)
 
     struct { double lo; double hi; }                          numRange;   // LdQRange (numeric)
-    struct { char*  lo; char*  hi; }                          dateRange;  // LdQRange (date)
+    struct { char*  lo; char*  hi; long long loNs; long long hiNs; } dateRange;  // LdQDateRange: as given, and as times
     //
     // LdQValueList. itemTypeV[] carries ONE type per value, because § 7.2.3.4
     // condition 2 - "the target value is identical or equivalent to any of the
