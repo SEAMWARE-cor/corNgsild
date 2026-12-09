@@ -20,6 +20,7 @@
 #include "corJsonld/corLdCompact.h"                      // corLdCompact
 #include "corJsonld/corLdInit.h"                         // corLdCoreContext
 
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalForm
 #include "corNgsild/CorNgsild.h"                         // corNgsild (response @context, format, aggrMethodsV)
 #include "corNgsild/ldIsEntityKeyword.h"                 // ldIsEntityKeyword
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
@@ -91,6 +92,7 @@ static const char* valuesKeyForType(const char* attrType)
   if (strcmp(attrType, "ListProperty")     == 0)   return "valueLists";
   if (strcmp(attrType, "JsonProperty")     == 0)   return "jsons";
   if (strcmp(attrType, "VocabProperty")    == 0)   return "vocabs";
+  if (strcmp(attrType, "TemporalProperty") == 0)   return "dateTimeValues";   // or dateValues, timeValues - its form (transformAttr)
   return "values";
 }
 
@@ -141,6 +143,23 @@ static bool firstElementWrapped(const char* attrType)
   if (strcmp(attrType, "JsonProperty")     == 0) return true;
   if (strcmp(attrType, "VocabProperty")    == 0) return true;
   return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// temporalKeyOf - the value key of a TemporalProperty's instance: dateTimeValue, dateValue or timeValue
+//
+static const char* temporalKeyOf(CorNode* instP)
+{
+  for (CorNode* childP = instP->value.head; childP != NULL; childP = childP->next)
+  {
+    if (ldTemporalForm(childP) != LdTemporalNone)
+      return childP->name;
+  }
+
+  return "dateTimeValue";
 }
 
 
@@ -240,6 +259,19 @@ static void transformAttr(CorNode* attrP, const char* timeProp, CorAlloc* allocP
   const char* valuesKey = valuesKeyForType(attrType);
   const char* firstKey  = firstElementKey(attrType);
   bool        wrapped   = firstElementWrapped(attrType);
+  bool        temporal  = (strcmp(attrType, "TemporalProperty") == 0);
+
+  //
+  // A user-defined TemporalProperty: dateTimeValues, dateValues or timeValues - its first instance's form - and each pair wrapped as
+  // { dateTimeValue | dateValue | timeValue : value }, the key its own instance's (a PATCH may change the form)
+  //
+  if (temporal)
+  {
+    const char* key = temporalKeyOf(firstP);
+
+    valuesKey = (strcmp(key, "dateValue") == 0) ? "dateValues" : (strcmp(key, "timeValue") == 0) ? "timeValues" : "dateTimeValues";
+    wrapped   = true;
+  }
 
   // Group instances by datasetId, lazily — buckets are created only as
   // instances are seen, so an upstream datasetId filter that excludes
@@ -275,7 +307,7 @@ static void transformAttr(CorNode* attrP, const char* timeProp, CorAlloc* allocP
       valuesArrV[slot]  = corTreeArray(allocP, valuesKey);
     }
 
-    addPair(valuesArrV[slot], instP, firstKey, wrapped, timeProp, allocP);
+    addPair(valuesArrV[slot], instP, temporal ? temporalKeyOf(instP) : firstKey, wrapped, timeProp, allocP);
   }
 
   if (dsCount == 0)

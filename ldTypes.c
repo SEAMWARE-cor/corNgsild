@@ -11,6 +11,7 @@
 
 
 #include "corNgsild/LdVocab.h"                            // LD_VOCAB_HAS_*
+#include "corNgsild/CorNgsild.h"                          // ldTemporalProperty
 #include "corNgsild/ldTypes.h"                            // Own interface
 #include "corNgsild/ldTraceLevels.h"                      // LdTTypes
 
@@ -32,6 +33,7 @@ const char* ldValueKeyForType(LdAttrType attrType)
   case LdAttrListProperty:     return LD_VOCAB_HAS_VALUE_LIST;
   case LdAttrListRelationship: return LD_VOCAB_HAS_OBJECT_LIST;
   case LdAttrJsonProperty:     return LD_VOCAB_HAS_JSON;
+  case LdAttrTemporalProperty: return "dateTimeValue";            // the instance's @form picks dateValue or timeValue - ldTemporalValueKey
   default:                     return NULL;
   }
 }
@@ -55,6 +57,7 @@ const char* ldAttrTypeToString(LdAttrType attrType)
   case LdAttrListProperty:     return "ListProperty";
   case LdAttrListRelationship: return "ListRelationship";
   case LdAttrJsonProperty:     return "JsonProperty";
+  case LdAttrTemporalProperty: return "TemporalProperty";
   }
 
   return "Unknown";
@@ -82,6 +85,7 @@ LdAttrType ldAttrTypeFromString(const char* str)
   if (strcmp(str, "ListProperty")     == 0)  return LdAttrListProperty;
   if (strcmp(str, "ListRelationship") == 0)  return LdAttrListRelationship;
   if (strcmp(str, "JsonProperty")     == 0)  return LdAttrJsonProperty;
+  if (ldTemporalProperty && (strcmp(str, "TemporalProperty") == 0))  return LdAttrTemporalProperty;
 
   //
   // Expanded URIs (after JSON-LD expansion of @type values)
@@ -94,6 +98,7 @@ LdAttrType ldAttrTypeFromString(const char* str)
   if (strcmp(str, "https://uri.etsi.org/ngsi-ld/ListProperty")     == 0)  return LdAttrListProperty;
   if (strcmp(str, "https://uri.etsi.org/ngsi-ld/ListRelationship") == 0)  return LdAttrListRelationship;
   if (strcmp(str, "https://uri.etsi.org/ngsi-ld/JsonProperty")     == 0)  return LdAttrJsonProperty;
+  if (ldTemporalProperty && (strcmp(str, "https://uri.etsi.org/ngsi-ld/TemporalProperty") == 0))  return LdAttrTemporalProperty;
 
   return LdAttrNone;
 }

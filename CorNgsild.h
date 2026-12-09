@@ -430,6 +430,15 @@ extern bool ldOrderDistributed;
 
 // -----------------------------------------------------------------------------
 //
+// ldTemporalProperty - the user-defined TemporalProperty is on (default FALSE): set by ldTemporalTermsAdd, which
+// coraine calls when built with COR_FEATURE_TEMPORAL_PROPERTY. Off, "TemporalProperty" is no attribute type.
+//
+extern bool ldTemporalProperty;
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldDistributed - global flag, default FALSE. Set via --distributed / -dist.
 //
 // Distributed operations cost a registration-cache lookup on EVERY entity

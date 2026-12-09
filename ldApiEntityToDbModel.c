@@ -19,6 +19,7 @@
 #include "corRest/corRest.h"                             // corRest
 
 #include "corJsonld/corLdExpand.h"                          // KJF_ATTR_TERM
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalForm, ldTemporalValueParse, ldTemporalFormName
 #include "corNgsild/ldServiceDescription.h"            // ldServiceDescriptionIs
 #include "corNgsild/LdVocab.h"                            // LD_VOCAB_*
 #include "corNgsild/LdAttrType.h"                         // LdAttrType, LdAttrGeoProperty
@@ -161,6 +162,43 @@ static void normalizeValueKey(CorNode* attrP)
 
 // -----------------------------------------------------------------------------
 //
+// temporalValueToDb - a TemporalProperty's dateTime / date / time: its int64 under "value", its form in "@form"
+//
+// A time is stored as a 64-bit integer - nanoseconds since the epoch, or since midnight for a time of day - so a
+// q or an orderBy compares integers, as for observedAt. "@form" ("Date", "Time"; no member for a DateTime) says
+// which key, and how, the value is rendered back (ldEntityToApi). The value was checked (ldCheckAttribute); the
+// delete marker of a merge stays the string it is.
+//
+static void temporalValueToDb(CorNode* attrP, CorAlloc* faP)
+{
+  for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
+  {
+    LdTemporalForm form = ldTemporalForm(childP);
+    int64_t        ns;
+
+    if (form == LdTemporalNone)
+      continue;
+
+    if ((childP->type != CorString) || (ldTemporalValueParse(form, childP->value.s, &ns) == false))
+      return;
+
+    childP->type    = CorInt;
+    childP->value.i = ns;
+    ldNodeRename(childP, "value");
+
+    const char* formName = ldTemporalFormName(form);
+
+    if (formName != NULL)
+      corTreeChildAdd(attrP, corTreeString(faP, "@form", formName));
+
+    return;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // timestampSet - add createdAt/modifiedAt to an CorObject node
 //
 static void timestampSet(CorNode* objP, uint64_t createdAt, uint64_t modifiedAt, CorAlloc* faP)
@@ -251,6 +289,10 @@ static void attrToDbModel(CorNode* attrP, uint64_t ts, CorAlloc* faP)
     if (hasValueP != NULL)
       ldGeoValueUnexpand(hasValueP);
   }
+
+  // A TemporalProperty's time: an int64 under "value"
+  if (ldAttrTypeDetect(attrP) == LdAttrTemporalProperty)
+    temporalValueToDb(attrP, faP);
 
   // Normalize value key: rename any HAS_* expanded IRI to "value" for uniform DB queries
   normalizeValueKey(attrP);

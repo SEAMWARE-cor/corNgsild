@@ -16,6 +16,7 @@
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 
+#include "corNgsild/ldTemporalValue.h"                    // LdTemporalForm, ldTemporalFormFromStore
 #include "corNgsild/ldAttrTypeDetect.h"                 // ldAttrTypeDetect
 #include "corNgsild/LdQ.h"                              // LdQNode, LdQTerm
 #include "corNgsild/LdVocab.h"                         // LD_VOCAB_*
@@ -329,6 +330,56 @@ static bool qLeafCompare(LdQTerm* term, CorNode* valueP);
 
 // -----------------------------------------------------------------------------
 //
+// temporalFormAt - the form of the addressed instance's time when it is a user-defined TemporalProperty, as a store
+// keeps it (an int64 "value", its "@form"); LdTemporalNone: not one
+//
+static LdTemporalForm temporalFormAt(CorNode* containerP, const char* attrName, int ix)
+{
+  CorNode* instP = attrInstanceAt(containerP, attrName, ix);
+
+  if ((instP == NULL) || (instP->type != CorObject) || (ldAttrTypeDetect(instP) != LdAttrTemporalProperty))
+    return LdTemporalNone;
+
+  return ldTemporalFormFromStore(corTreeLookup(instP, "@form"));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// temporalCompare - a term against a TemporalProperty's time
+//
+// A time compares only with a time: a DateTime or a Date (unquoted, or a quoted DateTime) with a DateTime or a Date,
+// both instants; an unquoted Time with a Time, both times of day. Any other pair is a type mismatch (§ 7.2.3.3):
+// only != matches.
+//
+static bool temporalCompare(LdQTerm* term, CorNode* valueP, LdTemporalForm form)
+{
+  bool termInstant = (term->valueType == LdQDateTime) || (term->valueType == LdQDateRange) || (term->quotedTime == true);
+
+  if (form == LdTemporalTime)
+  {
+    if (term->timeOfDay == false)
+      return (term->op == LdQUnequal);
+
+    LdQTerm asTime = *term;
+
+    asTime.valueType = LdQDateTime;
+    asTime.value.ns  = term->timeOfDayNs;
+    asTime.timeOfDay = false;
+    return qLeafCompare(&asTime, valueP);
+  }
+
+  if (termInstant == false)
+    return (term->op == LdQUnequal);
+
+  return qLeafCompare(term, valueP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // matchTerm - evaluate a single LdQTerm against an entity
 //
 static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
@@ -469,6 +520,17 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
     return true;
   if (term->op == LdQNotExists)
     return false;  // the attribute/path resolved, so not-exists is false
+
+  //
+  // A user-defined TemporalProperty's value is a time (an int64): it compares with times only
+  //
+  if ((valueP->type == CorInt) && (term->valuePathN == 0) && (term->memberLeaf == false))
+  {
+    LdTemporalForm form = temporalFormAt(containerP, leafName, (containerP == entityP) ? instIx : 0);
+
+    if (form != LdTemporalNone)
+      return temporalCompare(term, valueP, form);
+  }
 
   return qLeafCompare(term, valueP);
 }

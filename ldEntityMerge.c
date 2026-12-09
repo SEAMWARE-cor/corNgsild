@@ -21,7 +21,8 @@
 //                   consumed within the same request.
 //
 
-#include <stdbool.h>                                  // bool
+#include <stdbool.h>                                     // bool
+#include <stdint.h>                                      // int64_t
 #include <string.h>                                   // strcmp
 
 #include "corAlloc/CorAlloc.h"                        // CorAlloc
@@ -35,6 +36,7 @@
 #include "corJsonld/corLdExpand.h"                      // corLdExpand
 #include "corJsonld/corLdInit.h"                        // corLdCoreContext
 
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalFormFromStore, ldTemporalValueParse, ldTemporalFormName
 #include "corNgsild/LdVocab.h"                         // LD_VOCAB_*
 #include "corNgsild/LdAttrType.h"                      // LdAttrType, LdAttr*
 #include "corNgsild/ldAttrTypeDetect.h"                // ldAttrTypeDetect
@@ -358,6 +360,30 @@ static CorNode* buildInstanceFromScalar(const char* attrName,
 
     corTreeChildAdd(inst, corTreeString(targetAllocP, "type", "VocabProperty"));
     corTreeChildAdd(inst, corTreeString(targetAllocP, "value", (char*) ((vocabIri != NULL) ? vocabIri : fragScalar->value.s)));
+    break;
+  }
+
+  case LdAttrTemporalProperty:
+  {
+    //
+    // A user-defined TemporalProperty's simplified value is its time, as text: of the form the target holds
+    // (its "@form" - a DateTime, a Date, a Time), stored as the int64 it is (ldApiEntityToDbModel). Not a time of
+    // that form: a Property, and the merge an Attribute type change.
+    //
+    CorNode*       formP = corTreeLookup(targetInstance, "@form");
+    LdTemporalForm form  = ldTemporalFormFromStore(formP);
+    int64_t        ns;
+
+    if ((fragScalar->type != CorString) || (ldTemporalValueParse(form, fragScalar->value.s, &ns) == false))
+    {
+      typeChangeToProperty(attrName, targetType);
+      return NULL;
+    }
+
+    corTreeChildAdd(inst, corTreeString(targetAllocP, "type", "TemporalProperty"));
+    corTreeChildAdd(inst, corTreeInteger(targetAllocP, "value", ns));
+    if (ldTemporalFormName(form) != NULL)
+      corTreeChildAdd(inst, corTreeString(targetAllocP, "@form", ldTemporalFormName(form)));
     break;
   }
 

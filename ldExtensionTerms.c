@@ -6,10 +6,12 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
+#include <stdbool.h>                                     // bool
 #include <stddef.h>                                      // NULL
 
 #include "corAlloc/CorAlloc.h"                           // CorAlloc
 #include "corJsonld/corLdInit.h"                         // CorLdCoreTerm, corLdCoreTermsAdd
+#include "corNgsild/CorNgsild.h"                         // ldTemporalProperty
 #include "corNgsild/ldExtensionTerms.h"                  // Own interface
 
 
@@ -24,7 +26,7 @@
 static const CorLdCoreTerm extensionTermV[] =
 {
   { "langProperties",  NULL },   // spec-doubts #134 - a q [..] under these attributes is a language tag
-  { NULL,              NULL }
+  { NULL,                     NULL       }
 };
 
 
@@ -36,4 +38,41 @@ static const CorLdCoreTerm extensionTermV[] =
 int ldExtensionTermsAdd(CorAlloc* kaP)
 {
   return (corLdCoreTermsAdd(extensionTermV, kaP) < 0) ? -1 : 0;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// temporalTermV - the user-defined TemporalProperty's value keys, each coerced to its type, and their plurals
+//
+static const CorLdCoreTerm temporalTermV[] =
+{
+  { "dateTimeValue",          "DateTime" },
+  { "dateValue",              "Date"     },
+  { "timeValue",              "Time"     },
+  { "dateTimeValues",         NULL       },
+  { "dateValues",             NULL       },
+  { "timeValues",             NULL       },
+  { "previousDateTimeValue",  "DateTime" },   // showChanges
+  { "previousDateValue",      "Date"     },
+  { "previousTimeValue",      "Time"     },
+  { NULL,                     NULL       }
+};
+
+bool ldTemporalProperty = false;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldTemporalTermsAdd -
+//
+int ldTemporalTermsAdd(CorAlloc* kaP)
+{
+  if (corLdCoreTermsAdd(temporalTermV, kaP) < 0)
+    return -1;
+
+  ldTemporalProperty = true;
+  return 0;
 }

@@ -99,6 +99,7 @@ LIB_SOURCES   = corNgsild.c \
                 ldObjectList.c \
                 ldIdGenerate.c \
                 ldCoreTermIds.c \
+                ldTemporalValue.c \
                 ldLanguageKey.c \
                 ldTermId.c \
                 ldTermClass.c \

@@ -119,6 +119,13 @@ typedef struct LdQTerm
   //
   bool          quotedTime;
   long long     quotedNs;
+  //
+  // An unquoted Time (hh:mm:ss[.f][Z|+-hh:mm], § 7.2.3.2's `time`): a string (valueType LdQString), as it has always
+  // been compared - and, against a user-defined TemporalProperty holding a time, a time of day: nanoseconds since
+  // midnight UTC (timeOfDayNs). Comparison operators only.
+  //
+  bool          timeOfDay;
+  long long     timeOfDayNs;
 } LdQTerm;
 
 

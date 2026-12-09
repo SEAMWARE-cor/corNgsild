@@ -26,6 +26,7 @@
 #include "corTree/corTreeLookup.h"                      // corTreeLookup
 
 #include "corJsonld/corLdExpand.h"                          // KJF_CORE_TERM
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalForm
 #include "corNgsild/ldServiceDescription.h"           // ldServiceDescriptionIs, ldServiceDescriptionCheck
 #include "corNgsild/ldAttrMember.h"                         // ldAttrMemberOf
 #include "corNgsild/ldError.h"                            // ldError
@@ -76,6 +77,7 @@ static bool hasValueKey(CorNode* objP)
     if (ldTermId(childP) == CorTermValueList)    return true;
     if (ldTermId(childP) == CorTermObjectList)   return true;
     if (ldTermId(childP) == CorTermJson)         return true;
+    if (ldTemporalForm(childP) != LdTemporalNone) return true;
   }
   return false;
 }

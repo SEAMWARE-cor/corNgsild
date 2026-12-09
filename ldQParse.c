@@ -31,6 +31,7 @@
 #include "corNgsild/LdProblem.h"                          // LD_ERROR_BAD_REQUEST_DATA
 #include "corNgsild/CorNgsild.h"                          // corNgsild
 #include "corNgsild/ldError.h"                            // ldError
+#include "corNgsild/ldTemporalValue.h"                     // ldTemporalValueParse, LdTemporalTime
 #include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds
 #include "corNgsild/ldCheckUri.h"                         // ldUriValid
 #include "corNgsild/ldRegexValid.h"                       // ldRegexValid
@@ -972,6 +973,17 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
       else if (type == LdQBool)     nodeP->term.value.b  = (strcmp(tok, "true") == 0);
       else if (type == LdQDateTime) nodeP->term.value.ns = (long long) ldIsoToNanoseconds(tok);
       else                          nodeP->term.value.s  = tok;
+
+      //
+      // An unquoted Time: a string, and a time of day too - LdQTerm::timeOfDay
+      //
+      int64_t dayNs;
+
+      if ((type == LdQString) && looksLikeTime(tok) && ldTemporalValueParse(LdTemporalTime, tok, &dayNs))
+      {
+        nodeP->term.timeOfDay   = true;
+        nodeP->term.timeOfDayNs = (long long) dayNs;
+      }
     }
   }
 

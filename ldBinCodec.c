@@ -116,7 +116,7 @@ static const char* termName(uint16_t termId)
 
 // -----------------------------------------------------------------------------
 //
-// attrTypeName - the 8 attribute types, by LdAttrType - which is the kind on the wire
+// attrTypeName - the 9 attribute types (TemporalProperty last), by LdAttrType - which is the kind on the wire
 //
 static const char* attrTypeName[] =
 {
@@ -128,7 +128,8 @@ static const char* attrTypeName[] =
   "VocabProperty",
   "ListProperty",
   "ListRelationship",
-  "JsonProperty"
+  "JsonProperty",
+  "TemporalProperty"
 };
 
 
@@ -147,13 +148,13 @@ static uint8_t objectKind(CorNode* objectP, CorNode** foldedP)
   *foldedP = NULL;
 
   // Already in the node (CorNode.kind - a store keeps it there): nothing to fold
-  if ((objectP->kind >= LdAttrProperty) && (objectP->kind <= LdAttrJsonProperty))
+  if ((objectP->kind >= LdAttrProperty) && (objectP->kind <= LdAttrTemporalProperty))
     return objectP->kind;
 
   if ((firstP == NULL) || (firstP->type != CorString) || (strcmp(firstP->name, "type") != 0))
     return 0;
 
-  for (int kind = LdAttrProperty; kind <= LdAttrJsonProperty; kind++)
+  for (int kind = LdAttrProperty; kind <= LdAttrTemporalProperty; kind++)
   {
     if (strcmp(firstP->value.s, attrTypeName[kind]) == 0)
     {
@@ -173,7 +174,7 @@ static uint8_t objectKind(CorNode* objectP, CorNode** foldedP)
 //
 static void objectKindExpand(CorNode* objectP, uint8_t kind, CorAlloc* kaP)
 {
-  if ((kind < LdAttrProperty) || (kind > LdAttrJsonProperty))
+  if ((kind < LdAttrProperty) || (kind > LdAttrTemporalProperty))
     return;
 
   CorNode* typeP = corTreeString(kaP, "type", attrTypeName[kind]);

@@ -12,6 +12,7 @@
 #include "corBase/corLibLog.h"                         // COR_LIB_*
 #include "corTree/CorNode.h"                            // CorNode
 
+#include "corNgsild/CorNgsild.h"                          // ldTemporalProperty
 #include "corNgsild/LdVocab.h"                            // LD_VOCAB_*
 #include "corNgsild/ldTypes.h"                            // ldAttrTypeFromString, ldAttrTypeToString
 #include "corNgsild/ldAttrTypeDetect.h"                   // Own interface
@@ -34,6 +35,7 @@
 //      - hasValueList   -> ListProperty
 //      - hasObjectList  -> ListRelationship
 //      - hasJSON        -> JsonProperty
+//      - dateTimeValue, dateValue, timeValue -> TemporalProperty (ldTemporalProperty)
 //
 // For GeoProperty, the type must be explicit (its value key is also hasValue,
 // same as Property). GeoProperty detection from value key alone is not possible
@@ -52,7 +54,7 @@ LdAttrType ldAttrTypeDetect(CorNode* attrP)
   // A store that keeps the type in the node (CorNode.kind - corDB, in RAM) has no "type" member: the
   // kind is the type. A detector that looked only at members took a GeoProperty for a Property.
   //
-  if ((attrP->kind >= LdAttrProperty) && (attrP->kind <= LdAttrJsonProperty))
+  if ((attrP->kind >= LdAttrProperty) && (attrP->kind <= LdAttrTemporalProperty))
     return (LdAttrType) attrP->kind;
 
   // Walk the children looking for "type" or value keys
@@ -84,6 +86,8 @@ LdAttrType ldAttrTypeDetect(CorNode* attrP)
     else if (ldTermId(childP) == CorTermValueList)    detected = LdAttrListProperty;
     else if (ldTermId(childP) == CorTermObjectList)   detected = LdAttrListRelationship;
     else if (ldTermId(childP) == CorTermJson)         detected = LdAttrJsonProperty;
+    else if (ldTemporalProperty && ((ldTermId(childP) == CorTermDateTimeValue) || (ldTermId(childP) == CorTermDateValue) || (ldTermId(childP) == CorTermTimeValue)))
+      detected = LdAttrTemporalProperty;
 
     if (detected != LdAttrNone)
     {

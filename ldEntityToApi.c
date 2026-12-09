@@ -19,6 +19,7 @@
 #include "corTree/CorNode.h"                            // CorNode
 #include "corTree/corTreeBuilder.h"                     // corTreeArray
 #include "corTree/corTreeChildReplace.h"                // corTreeChildReplace
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalFormFromStore, ldTemporalKeyName, ldTemporalValueRender
 #include "corNgsild/ldTermClass.h"                      // ldTermClass, LD_TC_*
 #include "corNgsild/LdVocab.h"                            // LD_VOCAB_DATASET_ID, LD_VOCAB_SCOPE
 #include "corNgsild/ldTypes.h"                            // ldAttrTypeFromString, ldValueKeyForType
@@ -142,24 +143,51 @@ static void timestampsToIsoStrings(CorNode* objP, CorAlloc* allocP)
 // based on the attribute's "type" field, so JSON-LD compaction produces the
 // right short names.
 //
-static void restoreValueKey(CorNode* instP, bool collapseSingletonArrays)
+static void restoreValueKey(CorNode* instP, bool collapseSingletonArrays, CorAlloc* allocP)
 {
   if (instP->type != CorObject)
     return;
 
-  CorNode* typeP = NULL;
+  CorNode* typeP  = NULL;
   CorNode* valueP = NULL;
+  CorNode* formP  = NULL;
 
   for (CorNode* childP = instP->value.head; childP != NULL; childP = childP->next)
   {
     if (ldTermId(childP) == CorTermType && childP->type == CorString)  typeP  = childP;
     if (ldTermId(childP) == CorTermValue)                              valueP = childP;
+    if ((childP->name[0] == '@') && (strcmp(childP->name, "@form") == 0)) formP  = childP;
   }
 
   if (typeP != NULL && valueP != NULL)
   {
     LdAttrType  aType      = ldAttrTypeFromString(typeP->value.s);
     const char* correctKey = ldValueKeyForType(aType);
+
+    //
+    // A TemporalProperty's time, an int64 in the store (ldApiEntityToDbModel): back under its key, as text
+    //
+    if (aType == LdAttrTemporalProperty)
+    {
+      LdTemporalForm form = ldTemporalFormFromStore(formP);
+
+      correctKey = ldTemporalKeyName(form);
+
+      if (valueP->type == CorInt)
+      {
+        char* text = (char*) corAlloc(allocP, 40);
+
+        if (text != NULL)
+        {
+          ldTemporalValueRender(form, valueP->value.i, text);
+          valueP->type    = CorString;
+          valueP->value.s = text;
+        }
+      }
+    }
+
+    if (formP != NULL)
+      corTreeChildRemove(instP, formP);
 
     if (correctKey != NULL)
       ldNodeRename(valueP, (char*) correctKey);
@@ -212,7 +240,7 @@ static void restoreValueKey(CorNode* instP, bool collapseSingletonArrays)
     {
       if (ldTermId(gcP) == CorTermType && gcP->type == CorString && ldAttrTypeFromString(gcP->value.s) != LdAttrNone)
       {
-        restoreValueKey(childP, collapseSingletonArrays);
+        restoreValueKey(childP, collapseSingletonArrays, allocP);
         break;
       }
     }
@@ -282,7 +310,7 @@ void ldEntityToApi(CorNode* entityP, CorAlloc* faP)
     if (childP->type == CorArray)
     {
       for (CorNode* instP = childP->value.head; instP != NULL; instP = instP->next)
-        restoreValueKey(instP, false);  // temporal: keep raw array values for aggregation
+        restoreValueKey(instP, false, faP);  // temporal: keep raw array values for aggregation
       childP = nextP;
       continue;
     }
@@ -308,7 +336,7 @@ void ldEntityToApi(CorNode* entityP, CorAlloc* faP)
       }
 
       // Restore normalized "value" key to correct expanded IRI
-      restoreValueKey(instP, true);
+      restoreValueKey(instP, true, faP);
 
       // If the key is not "@none", add datasetId back to the instance
       if (instP->name != NULL && strcmp(instP->name, "@none") != 0)
@@ -336,7 +364,7 @@ void ldEntityToApi(CorNode* entityP, CorAlloc* faP)
         CorNode* instNextP = instP->next;
 
         // Restore normalized "value" key to correct expanded IRI
-        restoreValueKey(instP, true);
+        restoreValueKey(instP, true, faP);
 
         // Add datasetId back for named instances (not @none)
         if (instP->type == CorObject && instP->name != NULL && strcmp(instP->name, "@none") != 0)

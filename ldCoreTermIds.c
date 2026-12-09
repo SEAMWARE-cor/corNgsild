@@ -278,6 +278,15 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermExecutionEndedAt]               = "executionEndedAt",
   [CorTermExecutionTimeout]               = "executionTimeout",
   [CorTermServiceTemplateId]              = "serviceTemplateId",
+  [CorTermDateTimeValue]                  = "dateTimeValue",
+  [CorTermDateValue]                      = "dateValue",
+  [CorTermTimeValue]                      = "timeValue",
+  [CorTermDateTimeValues]                 = "dateTimeValues",
+  [CorTermDateValues]                     = "dateValues",
+  [CorTermTimeValues]                     = "timeValues",
+  [CorTermPreviousDateTimeValue]          = "previousDateTimeValue",
+  [CorTermPreviousDateValue]              = "previousDateValue",
+  [CorTermPreviousTimeValue]              = "previousTimeValue",
 };
 
 

@@ -8,6 +8,7 @@
 // 
 //
 #include <stdbool.h>                                     // bool
+#include <stdint.h>                                      // int64_t
 #include <string.h>                                      // strcmp
 
 #include "corBase/corLibLog.h"                         // COR_LIB_*
@@ -31,6 +32,7 @@
 #include "corNgsild/ldError.h"                            // ldError
 #include "corNgsild/ldInit.h"                             // ldTypedValueCheck
 #include "corNgsild/ldCheckGeo.h"                         // ldCheckGeo
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalForm, ldTemporalValueParse
 #include "corNgsild/ldLanguageKey.h"                      // ldLanguageTag
 #include "corNgsild/CorNgsild.h"                          // corNgsild
 #include "corNgsild/ldCheckAttribute.h"                   // Own interface
@@ -88,6 +90,7 @@ static const char* valueKeyForType(LdAttrType attrType)
   case LdAttrListProperty:     return LD_VOCAB_HAS_VALUE_LIST;
   case LdAttrListRelationship: return LD_VOCAB_HAS_OBJECT_LIST;
   case LdAttrJsonProperty:     return LD_VOCAB_HAS_JSON;
+  case LdAttrTemporalProperty: return "dateTimeValue";          // or dateValue, timeValue - the key is the value's type
   default:                     return NULL;
   }
 }
@@ -369,7 +372,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
     if (isValueKey(childP) == true)
     {
       ++valueKeyCount;
-      if (strcmp(childP->name, expectedKey) == 0)
+      if ((strcmp(childP->name, expectedKey) == 0) || ((attrType == LdAttrTemporalProperty) && (ldTemporalForm(childP) != LdTemporalNone)))
         valueNodeP = childP;
       else if (wrongValueKeyP == NULL)
         wrongValueKeyP = childP;  // a value-key of the wrong kind for this type (e.g. "value" on a Relationship)
@@ -417,7 +420,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
   if (valueNodeP->type == CorString && strcmp(valueNodeP->value.s, "urn:ngsi-ld:null") == 0)
   {
     if (!nullAllowed && (attrType == LdAttrProperty || attrType == LdAttrRelationship || attrType == LdAttrVocabProperty ||
-                         attrType == LdAttrListProperty || attrType == LdAttrListRelationship))
+                         attrType == LdAttrListProperty || attrType == LdAttrListRelationship || attrType == LdAttrTemporalProperty))
     {
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Value", "'urn:ngsi-ld:null' is not allowed as the value of attribute '%s'", attrP->name);
       return false;
@@ -528,6 +531,22 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
   case LdAttrListRelationship:
     if (checkObjectList(valueNodeP) == false)
       return false;
+    break;
+
+  case LdAttrTemporalProperty:
+    {
+      LdTemporalForm form = ldTemporalForm(valueNodeP);
+      int64_t        ns;
+
+      if ((valueNodeP->type != CorString) || (ldTemporalValueParse(form, valueNodeP->value.s, &ns) == false))
+      {
+        static const char* expectV[] = { NULL, "a DateTime (YYYY-MM-DDThh:mm:ss[.f][Z|+-hh:mm])", "a Date (YYYY-MM-DD)", "a Time (hh:mm:ss[.f][Z|+-hh:mm])" };
+
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid TemporalProperty", "TemporalProperty '%s': '%s' must be %s",
+                attrP->name, valueNodeP->name, expectV[form]);
+        return false;
+      }
+    }
     break;
 
   case LdAttrProperty:

@@ -65,7 +65,7 @@ static void withInheritedTimes(CorNode* nodeP, long long entityCreatedAt)
   for (CorNode* mP = nodeP->value.head; mP != NULL; mP = mP->next)
     withInheritedTimes(mP, entityCreatedAt);
 
-  if ((nodeP->kind >= LdAttrProperty) && (nodeP->kind <= LdAttrJsonProperty))
+  if ((nodeP->kind >= LdAttrProperty) && (nodeP->kind <= LdAttrTemporalProperty))
   {
     CorNode* typeP = corTreeString(corRest.kallocP, "type", ldAttrTypeToString((LdAttrType) nodeP->kind));
 
