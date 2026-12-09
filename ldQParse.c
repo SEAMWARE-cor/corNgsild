@@ -466,9 +466,9 @@ static bool parseValueList(const char* raw, int rawLen, LdQTerm* term, CorAlloc*
       if (p < end)
         p++;  // skip closing quote
 
-      itemTypeV[ix] = LdQString;   // quoted: a string - and a time too when it is a full DateTime (quotedTimeV)
+      itemTypeV[ix] = LdQString;   // quoted: a string - and a time too when it is a Date or a DateTime (quotedTimeV)
 
-      if ((itemLen > 10) && (itemStart[10] == 'T'))
+      if ((itemLen == 10) || ((itemLen > 10) && (itemStart[10] == 'T')))
       {
         char text[64];
 
@@ -869,13 +869,23 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
     nodeP->term.value.s   = s;
 
     //
-    // A quoted DateTime: a string, and a time too - LdQTerm::quotedTime. A full DateTime only (a 'T' after the
-    // date): a Date or a Time is compared as a string, quoted or not.
+    // A quoted Date or DateTime: a string, and a time too - LdQTerm::quotedTime - as the unquoted one is a time. A
+    // quoted Time: a string, and a time of day too - LdQTerm::timeOfDay - as the unquoted one is. A string that only
+    // starts like a date (2026-12-01x) is a string.
     //
-    if ((nodeP->term.op != LdQPattern) && (nodeP->term.op != LdQNotPattern) && (sLen > 10) && (s[10] == 'T') && looksLikeDateTime(s))
+    int64_t dayNs;
+
+    if ((nodeP->term.op == LdQPattern) || (nodeP->term.op == LdQNotPattern))
+      ;
+    else if (((sLen == 10) || ((sLen > 10) && (s[10] == 'T'))) && looksLikeDateTime(s))
     {
       nodeP->term.quotedTime = true;
       nodeP->term.quotedNs   = (long long) ldIsoToNanoseconds(s);
+    }
+    else if (looksLikeTime(s) && ldTemporalValueParse(LdTemporalTime, s, &dayNs))
+    {
+      nodeP->term.timeOfDay   = true;
+      nodeP->term.timeOfDayNs = (long long) dayNs;
     }
   }
   else if (strncmp(p, "true", 4) == 0 && (p[4] == 0 || p[4] == ';' || p[4] == '|' || p[4] == ')' || p[4] == '}'))
