@@ -168,13 +168,16 @@ static CorNode* getAttrValueByPath(CorNode* entityP, char** segV, int segN)
   const char* first = segV[0];
 
   // Reserved entity members are first-class fields on the entity (not
-  // wrapped). Only valid as a single-segment path.
+  // wrapped). Only valid as a single-segment path. createdAt, modifiedAt and
+  // expiresAt are coraine's beyond § 5.2.6.7.5's id/type/scope (NGSIv2's builtin
+  // attributes dateCreated/dateModified/dateExpires order by them).
   if (segN == 1 &&
       (strcmp(first, "id")         == 0 ||
        strcmp(first, "type")       == 0 ||
        strcmp(first, "scope")      == 0 ||
        strcmp(first, "createdAt")  == 0 ||
-       strcmp(first, "modifiedAt") == 0))
+       strcmp(first, "modifiedAt") == 0 ||
+       strcmp(first, "expiresAt")  == 0))
   {
     return corTreeLookup(entityP, first);
   }
