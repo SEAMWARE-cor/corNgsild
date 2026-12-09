@@ -58,6 +58,8 @@
 #define LD_AM_ENTITY                 (1u << 26)
 #define LD_AM_ENTITY_LIST            (1u << 27)
 #define LD_AM_LANG                   (1u << 28)
+#define LD_AM_TEMPORAL_VALUE         (1u << 29)   // a TemporalProperty's dateTimeValue, dateValue or timeValue
+#define LD_AM_PREVIOUS_TEMPORAL      (1u << 30)   // its previousDateTimeValue, previousDateValue or previousTimeValue
 
 
 
@@ -99,8 +101,8 @@ extern const uint32_t ldAttrMemberBit[CorTermLast];
 // ldAttrKeep / ldAttrDrop - per source and Attribute type: the members kept, and the
 // members silently removed. A member in neither is forbidden (400).
 //
-extern const uint32_t ldAttrKeep[LdSourceCount][LdAttrJsonProperty + 1];
-extern const uint32_t ldAttrDrop[LdSourceCount][LdAttrJsonProperty + 1];
+extern const uint32_t ldAttrKeep[LdSourceCount][LdAttrTemporalProperty + 1];
+extern const uint32_t ldAttrDrop[LdSourceCount][LdAttrTemporalProperty + 1];
 
 
 

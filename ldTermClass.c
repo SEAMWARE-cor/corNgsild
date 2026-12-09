@@ -33,6 +33,9 @@ const unsigned char ldTermClass[CorTermLast] =
   [CorTermValueList]    = LD_TC_VALUE_KEY,
   [CorTermObjectList]   = LD_TC_VALUE_KEY,
   [CorTermJson]         = LD_TC_VALUE_KEY,
+  [CorTermDateTimeValue] = LD_TC_VALUE_KEY,
+  [CorTermDateValue]    = LD_TC_VALUE_KEY,
+  [CorTermTimeValue]    = LD_TC_VALUE_KEY,
 
   [CorTermObservedAt]   = LD_TC_SUBATTR_ONLY,
   [CorTermUnitCode]     = LD_TC_SUBATTR_ONLY,

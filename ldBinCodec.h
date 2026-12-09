@@ -21,7 +21,7 @@
 // ldBinCodec - the callbacks
 //
 // - a name or a string value that is EXACTLY a core term's name travels as its CorTerm id
-// - an attribute whose first member is "type": "<one of the 8 attribute types>" is one node: its
+// - an attribute whose first member is "type": "<one of the 9 attribute types>" is one node: its
 //   kind is the LdAttrType, and the member is not written; decoding puts it back, first
 //
 extern const CorBinCodec ldBinCodec;

@@ -26,7 +26,8 @@ typedef enum LdAttrType
   LdAttrVocabProperty,
   LdAttrListProperty,
   LdAttrListRelationship,
-  LdAttrJsonProperty
+  LdAttrJsonProperty,
+  LdAttrTemporalProperty      // a user-defined time: dateTimeValue, dateValue or timeValue - last, the kind is on corDB's disk
 } LdAttrType;
 
 #endif

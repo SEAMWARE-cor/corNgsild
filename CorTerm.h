@@ -299,6 +299,19 @@ typedef enum CorTerm
   CorTermExecutionTimeout,                 // executionTimeout
   CorTermServiceTemplateId,                // serviceTemplateId
 
+  // coraine's user-defined TemporalProperty (KZ 2026-12-09, agreed in ETSI TC DATA, to enter the API spec) -
+  // not in the core context yet: corLdCoreTermsAdd makes them core terms at startup (ldTemporalTermsAdd,
+  // coraine's COR_FEATURE_TEMPORAL_PROPERTY). Last: the ids are on corDB's disk.
+  CorTermDateTimeValue,                    // dateTimeValue  - a TemporalProperty's DateTime value
+  CorTermDateValue,                        // dateValue      - a TemporalProperty's Date value
+  CorTermTimeValue,                        // timeValue      - a TemporalProperty's Time value
+  CorTermDateTimeValues,                   // dateTimeValues - the temporal API's temporalValues form
+  CorTermDateValues,                       // dateValues
+  CorTermTimeValues,                       // timeValues
+  CorTermPreviousDateTimeValue,            // previousDateTimeValue - showChanges
+  CorTermPreviousDateValue,                // previousDateValue
+  CorTermPreviousTimeValue,                // previousTimeValue
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

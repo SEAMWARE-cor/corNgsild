@@ -16,6 +16,7 @@
 #include "corTree/corTreeBuilder.h"                      // corTreeChildAdd, corTreeChildRemove, corTreeObject
 #include "corTree/corTreeLookup.h"                       // corTreeLookup
 
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalForm
 #include "corNgsild/ldAttrMember.h"                      // ldAttrMemberOf
 #include "corNgsild/ldTermClass.h"                       // ldTermClass, LD_TC_*
 #include "corNgsild/LdAttrType.h"                         // LdAttrType
@@ -57,6 +58,7 @@ static bool attrTypeCanBeInferred(LdAttrType attrType)
   case LdAttrListProperty:     return true;    // from hasValueList
   case LdAttrListRelationship: return true;    // from hasObjectList
   case LdAttrJsonProperty:     return true;    // from hasJSON
+  case LdAttrTemporalProperty: return true;    // from dateTimeValue, dateValue, timeValue
   case LdAttrGeoProperty:      return true;    // from a GeoJSON geometry in hasValue
   default:                     return false;
   }
@@ -222,6 +224,7 @@ CorNode* ldAttrValueNode(CorNode* attrP)
     if (ldTermId(childP) == CorTermValueList)    return childP;
     if (ldTermId(childP) == CorTermObjectList)   return childP;
     if (ldTermId(childP) == CorTermJson)         return childP;
+    if (ldTemporalForm(childP) != LdTemporalNone) return childP;
   }
 
   return NULL;
@@ -282,7 +285,8 @@ bool ldToSimplified(CorNode* entityP, CorAlloc* faP)
 
         if ((ldTermId(valueP) == CorTermLanguageMap) ||
             (ldTermId(valueP) == CorTermVocab) ||
-            (ldTermId(valueP) == CorTermJson))
+            (ldTermId(valueP) == CorTermJson) ||
+            (ldTemporalForm(valueP) != LdTemporalNone))
         {
           // Same carve-out as the single-instance path below: these three keep
           // their { languageMap | vocab | json : ... } wrapper in simplified form.
@@ -342,10 +346,12 @@ bool ldToSimplified(CorNode* entityP, CorAlloc* faP)
       {
         if ((ldTermId(valueP) == CorTermLanguageMap) ||
             (ldTermId(valueP) == CorTermVocab) ||
-            (ldTermId(valueP) == CorTermJson))
+            (ldTermId(valueP) == CorTermJson) ||
+            (ldTemporalForm(valueP) != LdTemporalNone))
         {
           // § 5.2.6.4: LanguageProperty / VocabProperty / JsonProperty keep the
-          // { languageMap | vocab | json : value } wrapper in simplified form.
+          // { languageMap | vocab | json : value } wrapper in simplified form - and a TemporalProperty its
+          // { dateTimeValue | dateValue | timeValue : value }: a bare string would be a Property's.
           // Drop "type" and any sub-attrs, keeping just the value node.
           valueP->next              = NULL;
           childP->value.head = valueP;

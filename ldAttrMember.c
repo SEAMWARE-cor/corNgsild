@@ -53,6 +53,12 @@ const uint32_t ldAttrMemberBit[CorTermLast] =
   [CorTermEntity]               = LD_AM_ENTITY,
   [CorTermEntityList]           = LD_AM_ENTITY_LIST,
   [CorTermLang]                 = LD_AM_LANG,
+  [CorTermDateTimeValue]        = LD_AM_TEMPORAL_VALUE,
+  [CorTermDateValue]            = LD_AM_TEMPORAL_VALUE,
+  [CorTermTimeValue]            = LD_AM_TEMPORAL_VALUE,
+  [CorTermPreviousDateTimeValue]     = LD_AM_PREVIOUS_TEMPORAL,
+  [CorTermPreviousDateValue]         = LD_AM_PREVIOUS_TEMPORAL,
+  [CorTermPreviousTimeValue]         = LD_AM_PREVIOUS_TEMPORAL,
 };
 
 
@@ -72,7 +78,8 @@ const uint32_t ldAttrMemberBit[CorTermLast] =
 #define IN_LIST        (IN_COMMON | LD_AM_VALUE_LIST   | LD_AM_UNIT_CODE | LD_AM_VALUE_TYPE)
 #define IN_LIST_REL    (IN_COMMON | LD_AM_OBJECT_LIST  | LD_AM_OBJECT_TYPE)
 #define IN_JSON        (IN_COMMON | LD_AM_JSON         | LD_AM_VALUE_TYPE)
-#define IN_ANY         (IN_PROPERTY | IN_REL | IN_GEO | IN_LANG | IN_VOCAB | IN_LIST | IN_LIST_REL | IN_JSON)
+#define IN_TEMPORAL    (IN_COMMON | LD_AM_TEMPORAL_VALUE)          // its key is its value type: no valueType, no unitCode
+#define IN_ANY         (IN_PROPERTY | IN_REL | IN_GEO | IN_LANG | IN_VOCAB | IN_LIST | IN_LIST_REL | IN_JSON | IN_TEMPORAL)
 
 #define ALL_MEMBERS    0xFFFFFFFFu
 
@@ -85,12 +92,12 @@ const uint32_t ldAttrMemberBit[CorTermLast] =
 //
 // ldAttrKeep - indexed [LdMemberSource][LdAttrType] (LdAttrNone: type still unknown - any type's)
 //
-const uint32_t ldAttrKeep[LdSourceCount][LdAttrJsonProperty + 1] =
+const uint32_t ldAttrKeep[LdSourceCount][LdAttrTemporalProperty + 1] =
 {
-  [LdSourceEntityRequest]   = { IN_ANY, IN_PROPERTY, IN_REL, IN_GEO, IN_LANG, IN_VOCAB, IN_LIST, IN_LIST_REL, IN_JSON },
-  [LdSourceTemporalRequest] = { IN_ANY, IN_PROPERTY, IN_REL, IN_GEO, IN_LANG, IN_VOCAB, IN_LIST, IN_LIST_REL, IN_JSON },
-  [LdSourceContextSource]   = { ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS },
-  [LdSourceDb]              = { ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS },
+  [LdSourceEntityRequest]   = { IN_ANY, IN_PROPERTY, IN_REL, IN_GEO, IN_LANG, IN_VOCAB, IN_LIST, IN_LIST_REL, IN_JSON, IN_TEMPORAL },
+  [LdSourceTemporalRequest] = { IN_ANY, IN_PROPERTY, IN_REL, IN_GEO, IN_LANG, IN_VOCAB, IN_LIST, IN_LIST_REL, IN_JSON, IN_TEMPORAL },
+  [LdSourceContextSource]   = { ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS },
+  [LdSourceDb]              = { ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS, ALL_MEMBERS },
 };
 
 
@@ -99,10 +106,10 @@ const uint32_t ldAttrKeep[LdSourceCount][LdAttrJsonProperty + 1] =
 //
 // ldAttrDrop - indexed [LdMemberSource][LdAttrType]
 //
-const uint32_t ldAttrDrop[LdSourceCount][LdAttrJsonProperty + 1] =
+const uint32_t ldAttrDrop[LdSourceCount][LdAttrTemporalProperty + 1] =
 {
-  [LdSourceEntityRequest]   = { DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY   },
-  [LdSourceTemporalRequest] = { DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL },
+  [LdSourceEntityRequest]   = { DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY,   DROP_ENTITY   },
+  [LdSourceTemporalRequest] = { DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL, DROP_TEMPORAL },
 };
 
 

@@ -43,6 +43,7 @@
 #include "corJsonld/corLdCompactTree.h"                  // corLdCompactTree, corLdCompactTreeWith
 #include "corJsonld/corLdDownload.h"                     // corLdContextFromUrl
 
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalFormFromStore, ldTemporalValueRender, ldTemporalPreviousKeyName
 #include "corNgsild/ldInstanceWritten.h"                // ldInstanceWritten
 #include "corNgsild/ldTraceLevels.h"                    // LdTNotif*
 #include "corNgsild/ldUrlPathShown.h"                   // ldUrlPathShown
@@ -345,6 +346,30 @@ static const char* previousKeyOf(const char* typeStr)
 
 // -----------------------------------------------------------------------------
 //
+// temporalPrevious - a user-defined TemporalProperty's previous time (an int64, as stored): its text, under the key
+// of its form - previousDateTime, previousDate, previousTime
+//
+static void temporalPrevious(CorNode* instP, const char* typeStr, CorNode* prevP)
+{
+  if ((strcmp(typeStr, "TemporalProperty") != 0) || (prevP->type != CorInt))
+    return;
+
+  LdTemporalForm form = ldTemporalFormFromStore(corTreeLookup(instP, "@form"));
+  char*          text = (char*) corAlloc(corRest.kallocP, 40);
+
+  if (text == NULL)
+    return;
+
+  ldTemporalValueRender(form, prevP->value.i, text);
+  prevP->type    = CorString;
+  prevP->value.s = text;
+  ldNodeRename(prevP, (char*) ldTemporalPreviousKeyName(form));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // deletedInstanceMarker - an Entity deletion's marker for one instance of an Attribute (instP, storage form,
 // named by its dsKey): { type, <value|object|...>: "urn:ngsi-ld:null", [datasetId], [createdAt, modifiedAt,
 // deletedAt with sysAttrs], [previous<X> with showChanges] } - a LanguageProperty's languageMap is
@@ -369,6 +394,7 @@ static CorNode* deletedInstanceMarker(LdSubCacheItem* itemP, CorNode* instP, con
   case 'R': primaryKey = "object"; break;
   case 'V': primaryKey = "vocab";  break;
   case 'J': primaryKey = "json";   break;
+  case 'T': primaryKey = ldTemporalKeyName(ldTemporalFormFromStore(corTreeLookup(instP, "@form"))); break;   // TemporalProperty
   case 'L':
     if      (typeStr[1] == 'a') primaryKey = "languageMap";  // LanguageProperty
     else if (typeStr[4] == 'P') primaryKey = "valueList";    // ListProperty
@@ -430,6 +456,7 @@ static CorNode* deletedInstanceMarker(LdSubCacheItem* itemP, CorNode* instP, con
     {
       CorNode* prevP = corTreeClone(corRest.kallocP, preValP);
       ldNodeRename(prevP, (char*) previousKeyOf(typeStr));
+      temporalPrevious(instP, typeStr, prevP);
       corTreeChildAdd(markerP, prevP);
     }
   }
@@ -827,6 +854,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
         CorNode*    prevP   = corTreeClone(corRest.kallocP, preValP);
 
         ldNodeRename(prevP, (char*) previousKeyOf(typeStr));
+        temporalPrevious(instP, typeStr, prevP);
 
         showV[showN].attr  = attrNameP->value.s;
         showV[showN].dsKey = instP->name;

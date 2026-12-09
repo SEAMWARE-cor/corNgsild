@@ -12,9 +12,12 @@
 
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeBuilder.h"                   // corTreeChildRemove
+#include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corNgsild/ldTermClass.h"                    // ldTermClass, LD_TC_*
 #include "corNgsild/ldTermId.h"                       // ldTermId
 #include "corNgsild/LdVocab.h"                          // LD_VOCAB_*
+#include "corNgsild/LdAttrType.h"                       // LdAttrNone
+#include "corNgsild/ldTypes.h"                          // ldAttrTypeFromString
 
 #include "corNgsild/ldStripSysAttrs.h"                  // Own interface
 
@@ -44,9 +47,13 @@ static bool isValueKey(CorNode* nodeP)
 
 // -----------------------------------------------------------------------------
 //
-// stripObject - remove createdAt/modifiedAt, recurse into sub-attributes only
+// stripObject - remove createdAt/modifiedAt, recurse into attributes and sub-attributes only
 //
-static void stripObject(CorNode* objectP)
+// inAttr: objectP is an attribute (or an instance of one) - a member named as a value key (value, json, vocab, ...)
+// is its value, whose own members are the user's and are not touched. In an entity a member of such a name is an
+// attribute like any other, and is stripped as one.
+//
+static void stripObject(CorNode* objectP, bool inAttr)
 {
   if (objectP == NULL || objectP->type != CorObject)
     return;
@@ -59,16 +66,32 @@ static void stripObject(CorNode* objectP)
 
     if (childP->name != NULL && isSysAttr(childP))
       corTreeChildRemove(objectP, childP);
-    else if (childP->type == CorObject && childP->name != NULL && !isValueKey(childP))
-      stripObject(childP);
+    else if (childP->type == CorObject && childP->name != NULL && ((inAttr == false) || !isValueKey(childP)))
+      stripObject(childP, true);
     else if (childP->type == CorArray)
     {
       for (CorNode* itemP = childP->value.head; itemP != NULL; itemP = itemP->next)
-        stripObject(itemP);
+        stripObject(itemP, true);
     }
 
     childP = nextP;
   }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// isAttribute - is a tree's top object an attribute (an attribute's body: no id, an attribute type) - not an entity
+//
+static bool isAttribute(CorNode* objectP)
+{
+  if ((objectP->type != CorObject) || (corTreeLookup(objectP, "id") != NULL))
+    return false;
+
+  CorNode* typeP = corTreeLookup(objectP, "type");
+
+  return (typeP != NULL) && (typeP->type == CorString) && (ldAttrTypeFromString(typeP->value.s) != LdAttrNone);
 }
 
 
@@ -84,11 +107,11 @@ void ldStripSysAttrs(CorNode* treeP)
 
   if (treeP->type == CorObject)
   {
-    stripObject(treeP);
+    stripObject(treeP, isAttribute(treeP));
   }
   else if (treeP->type == CorArray)
   {
     for (CorNode* itemP = treeP->value.head; itemP != NULL; itemP = itemP->next)
-      stripObject(itemP);
+      stripObject(itemP, false);
   }
 }
