@@ -262,6 +262,18 @@ static int compareValues(CorNode* a, CorNode* b)
   if (a == NULL || b == NULL)
     return 0;
 
+  //
+  // A number is a number: an integer beside a decimal (19 beside 23.5) compares by value - the switch below takes the
+  // two of one type
+  //
+  if ((a->type != b->type) && (ra == 0))
+  {
+    double da = (a->type == CorFloat) ? a->value.f : (double) a->value.i;
+    double db = (b->type == CorFloat) ? b->value.f : (double) b->value.i;
+
+    return (da < db) ? -1 : (da > db) ? 1 : 0;
+  }
+
   switch (a->type)
   {
     case CorInt:
