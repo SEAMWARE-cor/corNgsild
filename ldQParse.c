@@ -575,9 +575,11 @@ static bool parseRange(const char* raw, int rawLen, const char* dotdot, LdQTerm*
       return false;
     }
 
-    term->valueType          = LdQDateRange;
-    term->value.dateRange.lo = lo;
-    term->value.dateRange.hi = hi;
+    term->valueType            = LdQDateRange;
+    term->value.dateRange.lo   = lo;
+    term->value.dateRange.hi   = hi;
+    term->value.dateRange.loNs = ldIsoToNanoseconds(lo);
+    term->value.dateRange.hiNs = ldIsoToNanoseconds(hi);
   }
   else if ((qValueClassify(lo, &loNum) == LdQNumber) && (qValueClassify(hi, &hiNum) == LdQNumber))
   {
