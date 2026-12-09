@@ -1304,8 +1304,14 @@ static void filterDatasetId(CorNode* entityP, char** datasetIdV)
 // Returns true when the Accept header is acceptable (dispatch proceeds), false
 // after setting the 406 (dispatch is aborted by the caller).
 //
+// A service with the feature ownAccept negotiates the response media type in its routine (an API plugin's route
+// answering text/plain): the precondition passes it.
+//
 bool ldAcceptPrecondition(void)
 {
+  if ((corRest.serviceP != NULL) && (corRest.serviceP->options.features.ownAccept == 1))  // the routine negotiates it (an API plugin's text/plain)
+    return true;
+
   CorMimeType acceptType   = corAcceptParse(corRest.in.accept);
   uint64_t   ldOp         = (corRest.serviceP != NULL) ? corRest.serviceP->ldOp : 0;
   bool       entityReadOp = (ldOp & (LdOpRetrieveEntity | LdOpQueryEntities | LdOpBatchQuery)) != 0;
