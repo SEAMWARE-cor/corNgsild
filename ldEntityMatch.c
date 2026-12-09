@@ -442,12 +442,37 @@ static LdTemporalForm temporalFormAt(CorNode* containerP, const char* attrName, 
 //
 // temporalCompare - a term against a TemporalProperty's time
 //
-// A time compares only with a time: a DateTime or a Date (unquoted, or a quoted DateTime) with a DateTime or a Date,
-// both instants; an unquoted Time with a Time, both times of day. Any other pair is a type mismatch (§ 7.2.3.3):
-// only != matches.
+// A time compares only with a time: a DateTime or a Date (unquoted or quoted) with a DateTime or a Date, both
+// instants; a Time (unquoted or quoted) with a Time, both times of day. Any other pair is a type mismatch
+// (§ 7.2.3.3): only != matches. A list (== and != only) holds the time when one of its items is that time, each item
+// compared the same way.
 //
 static bool temporalCompare(LdQTerm* term, CorNode* valueP, LdTemporalForm form)
 {
+  if (term->valueType == LdQValueList)
+  {
+    bool hit = false;
+
+    for (int ix = 0; (ix < term->value.list.count) && (hit == false) && (valueP->type == CorInt); ix++)
+    {
+      const char*  item     = term->value.list.values[ix];
+      LdQValueType itemType = term->value.list.itemTypeV[ix];
+      int64_t      ns;
+
+      if (form == LdTemporalTime)
+      {
+        if ((itemType == LdQString) && (ldTemporalValueParse(LdTemporalTime, item, &ns) == true))
+          hit = (valueP->value.i == ns);
+      }
+      else if ((itemType == LdQDateTime) || ((term->value.list.quotedTimeV != NULL) && term->value.list.quotedTimeV[ix]))
+        hit = ((long long) valueP->value.i == (long long) ldIsoToNanoseconds(item));
+    }
+
+    if (term->op == LdQEqual)    return hit;
+    if (term->op == LdQUnequal)  return !hit;
+    return false;
+  }
+
   bool termInstant = (term->valueType == LdQDateTime) || (term->valueType == LdQDateRange) || (term->quotedTime == true);
 
   if (form == LdTemporalTime)

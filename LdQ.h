@@ -76,7 +76,7 @@ typedef struct LdQValue
     // list values" - puts no requirement on the values sharing a type, so
     // `q=a==1,"two"` is a legal list of two different kinds of Value.
     //
-    // quotedTimeV: per item, a QUOTED DateTime (an LdQString item) - as LdQTerm::quotedTime; NULL when none is
+    // quotedTimeV: per item, a QUOTED Date or DateTime (an LdQString item) - as LdQTerm::quotedTime; NULL when none is
     //
     struct { char** values; int count; LdQValueType* itemTypeV; bool* quotedTimeV; } list;
   };
@@ -111,16 +111,16 @@ typedef struct LdQTerm
   LdQValueType  valueType;
   LdQValue      value;
   //
-  // A QUOTED DateTime (valueType LdQString, value.s its text): q=observedAt>="2021-01-01T00:00:00Z". TS 104-175
-  // § 7.2.3 is unclear on quotes (its grammar has a bare dateTime; a ValueList holds quoted strings only), so
-  // coraine takes both forms: against a target that is a time (an integer - observedAt, createdAt, modifiedAt,
-  // a DateTime value) it compares as the unquoted one, by time (quotedNs); against a string, as a string.
+  // A QUOTED Date or DateTime (valueType LdQString, value.s its text): q=observedAt>="2021-01-01T00:00:00Z". TS
+  // 104-175 § 7.2.3 is unclear on quotes (its grammar has a bare dateTime; a ValueList holds quoted strings only),
+  // so coraine takes both forms: against a target that is a time (an integer - observedAt, createdAt, modifiedAt,
+  // a TemporalProperty) it compares as the unquoted one, by time (quotedNs); against a string, as a string.
   // Comparison operators only - never ~= / !~=.
   //
   bool          quotedTime;
   long long     quotedNs;
   //
-  // An unquoted Time (hh:mm:ss[.f][Z|+-hh:mm], § 7.2.3.2's `time`): a string (valueType LdQString), as it has always
+  // A Time, unquoted or quoted (hh:mm:ss[.f][Z|+-hh:mm], § 7.2.3.2's `time`): a string (valueType LdQString), as it has always
   // been compared - and, against a user-defined TemporalProperty holding a time, a time of day: nanoseconds since
   // midnight UTC (timeOfDayNs). Comparison operators only.
   //
