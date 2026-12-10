@@ -733,6 +733,9 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 #if COR_WITH_NGSIV2_FORMATS
     CorNode* onlyChangedP = corTreeLookup(notifP, "x-ngsiv2-onlyChangedAttrs");
     itemP->onlyChangedAttrs = (onlyChangedP != NULL) && (onlyChangedP->type == CorBoolean) && (onlyChangedP->value.b == true);
+
+    CorNode* coveredP = corTreeLookup(notifP, "x-ngsiv2-covered");
+    itemP->v2Covered = (coveredP != NULL) && (coveredP->type == CorBoolean) && (coveredP->value.b == true);
 #endif
 
     //

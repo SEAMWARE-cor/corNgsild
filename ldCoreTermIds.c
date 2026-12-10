@@ -291,6 +291,7 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermV2TypePattern]                  = "x-ngsiv2-typePattern",
   [CorTermV2NotifyOn]                     = "x-ngsiv2-notifyOn",
   [CorTermV2OnlyChangedAttrs]             = "x-ngsiv2-onlyChangedAttrs",
+  [CorTermV2Covered]                      = "x-ngsiv2-covered",
 };
 
 
