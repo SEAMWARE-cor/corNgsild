@@ -159,6 +159,7 @@ typedef struct LdSubCacheItem
   LdFormat                  format;         // notification format (§ 5.2.14) — LdFormatNone = normalized default
   bool                      sysAttrs;       // notification.sysAttrs (default false)
   bool                      showChanges;    // notification.showChanges (default false) — implies previousValue/Object/LanguageMap
+  bool                      onlyChangedAttrs;  // notification.x-ngsiv2-onlyChangedAttrs - only the attributes the update wrote
   char*                     geometryProperty; // notification.geometryProperty, expanded - the GeoProperty of a GeoJSON notification's geometry (NULL: location)
   CorNode*                  v2HttpCustom;   // notification.endpoint's x-ngsiv2-httpCustom (ldNotifyV2.h) - in subTree; NULL: none
 

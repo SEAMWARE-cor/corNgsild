@@ -1016,6 +1016,47 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     }
   }
 
+#if COR_WITH_NGSIV2_FORMATS
+  //
+  // notification.x-ngsiv2-onlyChangedAttrs - of what is left, only the Attributes the triggering update wrote (its
+  // change report); with an x-ngsiv2-notifyOn, only those whose change reached its level. A create, a delete and a
+  // notification without a report (a throttled one, the whole entity) are not filtered
+  //
+  if (itemP->onlyChangedAttrs && (op == LdNotifyEntityUpdate) && (reportP != NULL) && (reportP->changes != NULL))
+  {
+    CorNode* childP = entityClone->value.head;
+    while (childP != NULL)
+    {
+      CorNode* nextP = childP->next;
+
+      if ((childP->name != NULL) && ((ldTermClass[ldTermId(childP)] & LD_TC_ENTITY_MEMBER) == 0) &&
+          ((geomIri == NULL) || (strcmp(childP->name, geomIri) != 0)))
+      {
+        bool keep = false;
+        int  ix   = 0;
+
+        for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next, ix++)
+        {
+          if ((itemP->notifyOn != LdNotifyOnUpdate) && (penP->changeLevelV != NULL) && (penP->changeLevelV[ix] < (unsigned char) itemP->notifyOn))
+            continue;
+
+          CorNode* attrP = corTreeLookup(chP, "attr");
+          if ((attrP != NULL) && (attrP->type == CorString) && (strcmp(attrP->value.s, childP->name) == 0))
+          {
+            keep = true;
+            break;
+          }
+        }
+
+        if (keep == false)
+          corTreeChildRemove(entityClone, childP);
+      }
+
+      childP = nextP;
+    }
+  }
+#endif
+
   // notification.pick / notification.omit (§ 5.2.14, § 4.21) — entity-member
   // projection on the notification body. Applied before format conversion
   // so the chosen format operates on the already-reduced entity.
