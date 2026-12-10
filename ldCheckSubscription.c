@@ -713,7 +713,8 @@ static bool checkEntitiesArray(CorNode* entitiesP)
   {
     OBJECT_CHECK(entP, "Invalid Subscription", "'entities' items must be JSON objects");
 
-    bool  hasType      = false;
+    bool  hasType        = false;
+    bool  hasTypePattern = false;
 
     for (CorNode* fieldP = entP->value.head; fieldP != NULL; fieldP = fieldP->next)
     {
@@ -775,12 +776,42 @@ static bool checkEntitiesArray(CorNode* entitiesP)
           return false;
         }
       }
+#if COR_WITH_NGSIV2_FORMATS
+      else if (ldTermId(fieldP) == CorTermV2TypePattern)
+      {
+        //
+        // NGSIv2's typePattern: a regular expression on the type as the subscription's @context names it
+        // (ldEntityMatchTypePattern) - in place of 'type'
+        //
+        STRING_CHECK(fieldP, "Invalid Subscription", "'entities[].x-ngsiv2-typePattern' must be a string");
+        if (fieldP->value.s[0] == 0)
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'entities[].x-ngsiv2-typePattern' must not be empty");
+          return false;
+        }
+
+        char errBuf[160];
+        if (ldRegexValid(fieldP->value.s, errBuf, sizeof(errBuf)) == false)
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+                  "'entities[].x-ngsiv2-typePattern' is not a valid regular expression: %s", errBuf);
+          return false;
+        }
+        hasTypePattern = true;
+      }
+#endif
+    }
+
+    if (hasType && hasTypePattern)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'entities[]': 'type' and 'x-ngsiv2-typePattern' exclude each other");
+      return false;
     }
 
     // § 5.2.6.6.3 EntitySelector — 'type' has cardinality 1 (mandatory). An
     // entities item selecting only by 'id' and/or 'idPattern' (no 'type') is
-    // invalid input, even though id/idPattern are individually optional.
-    if (hasType == false)
+    // invalid input, even though id/idPattern are individually optional. x-ngsiv2-typePattern stands in for it.
+    if ((hasType == false) && (hasTypePattern == false))
     {
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
               "'entities[].type' is mandatory");

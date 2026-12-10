@@ -38,7 +38,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// LdSubIdPattern - compiled regex for entity ID pattern matching
+// LdSubIdPattern - a compiled regex: an idPattern, or an x-ngsiv2-typePattern
 //
 typedef struct LdSubIdPattern
 {
@@ -66,6 +66,9 @@ typedef struct LdSubEntitySelector
                                             // (A|B), A&B, !A operators.
   char*                       id;           // exact entity id (borrowed, NULL if absent)
   LdSubIdPattern*             idPatternList;// compiled idPattern regexes (NULL if absent)
+  LdSubIdPattern*             typePattern;  // x-ngsiv2-typePattern compiled (NULL: none; then type is NULL too) -
+                                            // matched against the entity's type as the subscription's @context
+                                            // names it (ldEntityMatchTypePattern)
   struct LdSubEntitySelector* next;
 } LdSubEntitySelector;
 

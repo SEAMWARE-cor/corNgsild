@@ -316,6 +316,10 @@ typedef enum CorTerm
   // typed @json at startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS): its template is kept verbatim
   CorTermV2HttpCustom,                     // x-ngsiv2-httpCustom
 
+  // An entities[] item's regular expression on the entity type, as NGSIv2 has it (ldEntityMatchTypePattern) - a core
+  // term at startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS)
+  CorTermV2TypePattern,                    // x-ngsiv2-typePattern
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

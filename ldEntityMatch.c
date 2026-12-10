@@ -15,6 +15,8 @@
 
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
+#include "corJsonld/corLdCompact.h"                   // corLdCompact
+#include "corJsonld/corLdDownload.h"                  // corLdContextFromUrl
 
 #include "corNgsild/ldTemporalValue.h"                    // LdTemporalForm, ldTemporalFormFromStore
 #include "corNgsild/ldAttrTypeDetect.h"                 // ldAttrTypeDetect
@@ -75,6 +77,34 @@ bool ldEntityMatchType(CorNode* typeP, LdTypeExpr* expr)
     }
 
     if (allMatch)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntityMatchTypePattern - see ldEntityMatch.h
+//
+bool ldEntityMatchTypePattern(regex_t* reP, CorNode* typeP, const char* contextUrl, CorAlloc* kaP)
+{
+  if (typeP == NULL)
+    return false;
+
+  CorLdContext* contextP = (contextUrl != NULL) ? corLdContextFromUrl(contextUrl, kaP) : NULL;
+
+  if (typeP->type == CorString)
+    return regexec(reP, corLdCompact(contextP, typeP->value.s, kaP), 0, NULL, 0) == 0;
+
+  if (typeP->type != CorArray)
+    return false;
+
+  for (CorNode* elemP = typeP->value.head; elemP != NULL; elemP = elemP->next)
+  {
+    if ((elemP->type == CorString) && (regexec(reP, corLdCompact(contextP, elemP->value.s, kaP), 0, NULL, 0) == 0))
       return true;
   }
 

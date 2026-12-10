@@ -12,7 +12,10 @@
 // Entity matching primitives — reusable by both entity queries and
 // subscription matching.
 //
+#include <regex.h>                                    // regex_t
 #include <stdbool.h>                                  // bool
+
+#include "corAlloc/CorAlloc.h"                        // CorAlloc
 
 #include "corTree/CorNode.h"                          // CorNode
 
@@ -28,6 +31,19 @@
 // ldEntityMatchType - check if entity type matches a type selection expression
 //
 extern bool ldEntityMatchType(CorNode* typeP, LdTypeExpr* expr);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntityMatchTypePattern - does one of an entity's types (typeP, expanded: a string or an array) match a regular
+// expression (an entities[] item's x-ngsiv2-typePattern, compiled REG_EXTENDED)?
+//
+// The expression sees the type as the client names it: compacted with the @context at contextUrl (a subscription's)
+// and the core context; NULL: the core context alone - the names NGSIv2 shows. Like idPattern, it is not anchored.
+// kaP holds a compact IRI built on the way (corLdCompact).
+//
+extern bool ldEntityMatchTypePattern(regex_t* reP, CorNode* typeP, const char* contextUrl, CorAlloc* kaP);
 
 
 

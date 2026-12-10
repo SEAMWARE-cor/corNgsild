@@ -103,8 +103,9 @@ make di         # debug + install
 Optional parts, each `1` (the default) or `0` - left out of the build:
 
 - `COR_WITH_EVENT_STREAM` - notifications on an event stream (`ldNotifyStream.h`)
-- `COR_WITH_NGSIV2_FORMATS` - notifications in NGSIv2's formats and NGSIv2's custom notifications (`ldNotifyV2.h`);
-  `0`: both are refused
+- `COR_WITH_NGSIV2_FORMATS` - what an NGSIv2 subscription has, on an NGSI-LD Subscription: notifications in NGSIv2's
+  formats and NGSIv2's custom notifications (`ldNotifyV2.h`), a regular expression on the entity type
+  (`entities[].x-ngsiv2-typePattern`, `ldEntityMatchTypePattern`); `0`: all three are refused
 
 `libcorNgsild.a` links statically into its consumers. Sibling repos must be present
 (the build references `../<lib>/lib<lib>.a`).

@@ -288,6 +288,7 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermPreviousDateValue]              = "previousDateValue",
   [CorTermPreviousTimeValue]              = "previousTimeValue",
   [CorTermV2HttpCustom]                   = "x-ngsiv2-httpCustom",
+  [CorTermV2TypePattern]                  = "x-ngsiv2-typePattern",
 };
 
 
