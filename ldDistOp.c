@@ -41,6 +41,7 @@
 #include "corNgsild/corNgsild.h"                         // LD_ERROR_CONFLICT
 #include "corNgsild/ldCsourceAlias.h"                   // ldViaHasAlias
 #include "corNgsild/ldRequestSubstitute.h"              // ldRequestSubstitute
+#include "corNgsild/ldHeaderIsTransport.h"               // ldHeaderIsTransport
 #include "corJsonld/CorLdContext.h"                      // CorLdContext (forwardCtxP->url for Link header)
 #include "corJsonld/corLdInit.h"                         // corLdCoreContext
 #include "corJsonld/corLdDownload.h"                     // corLdIsCoreContextUrl
@@ -354,8 +355,7 @@ static CorRestKeyValue* buildHeaders(CorRestVerb     verb,
 
       if (strcasecmp(k, "contentType")       == 0) continue;   // handled
       if (strcasecmp(k, "accept")            == 0) continue;   // handled
-      if (strcasecmp(k, "Content-Length")    == 0) continue;   // banned
-      if (strcasecmp(k, "Host")              == 0) continue;   // banned
+      if (ldHeaderIsTransport(k)             == true) continue;   // HTTP's own (§ 9.5.1: ignored)
       if (strcasecmp(k, "NGSILD-Tenant")     == 0) continue;   // banned
       if (strcasecmp(k, "jsonldContext")     == 0) continue;   // handled via Link + Content-Type (§ 6.3.19)
       if (strcasecmp(k, "ngsildConformance") == 0) continue;   // TODO

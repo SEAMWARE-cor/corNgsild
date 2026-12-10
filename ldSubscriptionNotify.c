@@ -53,6 +53,7 @@
 #include "corNgsild/CorNgsild.h"                        // corNgsild
 #include "corNgsild/ldTenantHeader.h"                   // ldTenantHeaderAdd, ldSnapshotHeaderAdd
 #include "corNgsild/ldReceiverInfoHeaders.h"           // ldReceiverInfoHeadersAdd
+#include "corNgsild/ldHeaderIsTransport.h"             // ldHeaderIsTransport
 #include "corNgsild/LdSubCache.h"                       // LdSubCache, LdSubCacheItem
 #include "corNgsild/ldSubCache.h"                       // ldSubCacheRdLock, ldSubCacheItemPin, ...
 #include "corNgsild/ldEntityToApi.h"                    // ldEntityToApi
@@ -1058,7 +1059,10 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
   if (v2BodyP != NULL)
   {
     for (int ix = 0; ix < v2BodyP->headerN; ix++)
-      corRestClientRequestHeader(&req, v2BodyP->headerNameV[ix], v2BodyP->headerValueV[ix]);
+    {
+      if (ldHeaderIsTransport(v2BodyP->headerNameV[ix]) == false)   // httpCustom.headers cannot set HTTP's own either
+        corRestClientRequestHeader(&req, v2BodyP->headerNameV[ix], v2BodyP->headerValueV[ix]);
+    }
   }
   else
   {
