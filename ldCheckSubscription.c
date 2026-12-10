@@ -49,6 +49,7 @@
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
 #include "corNgsild/ldNotifyTransport.h"                // ldNotifyIsHttp, ldNotifyTransportHas
 #include "corNgsild/ldNotifyStream.h"                   // ldNotifyIsEventStream, ldNotifyStreamOn
+#include "corNgsild/ldNotifyV2.h"                       // ldNotifyV2Hook
 
 
 
@@ -377,11 +378,31 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
       // anything outside normalized/concise/simplified (keyValues being the
       // synonym for simplified) parses to LdFormatNone. The parsed value is
       // handed to the caller via notifFormatP, so the cache add does not re-match it.
+      //
+      // NGSIv2's formats (x-ngsiv2-*, ldNotifyV2.h) are known only with the NGSIv2 API plugin loaded: it renders them.
+      //
       if (complete)
       {
-        LdFormat fmt = ldFormatFromString(childP->value.s, /*temporal*/false);
+        LdFormat fmt = ldNotificationFormatFromString(childP->value.s);
+
+        if (ldFormatIsV2(fmt) && (ldNotifyV2Hook == NULL))
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+                  "'notification.format' %s needs the NGSIv2 API plugin (--apiPlugins ngsiv2)", childP->value.s);
+          return false;
+        }
+
         if (fmt == LdFormatNone)
         {
+#if COR_WITH_NGSIV2_FORMATS
+          if (ldNotifyV2Hook != NULL)
+          {
+            ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+                    "'notification.format' must be one of normalized, concise, simplified, keyValues, x-ngsiv2-normalized, "
+                    "x-ngsiv2-simplifiedNormalized, x-ngsiv2-keyValues, x-ngsiv2-simplifiedKeyValues, x-ngsiv2-values");
+            return false;
+          }
+#endif
           ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
                   "'notification.format' must be one of normalized, concise, simplified, keyValues");
           return false;
@@ -559,6 +580,29 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
             "'notification.showChanges' cannot be true with the keyValues/simplified format");
     return false;
+  }
+
+  //
+  // NGSIv2's formats: NGSIv2 shows no previous values, and its notifications are application/json
+  //
+  if ((formatP != NULL) && (formatP->type == CorString) && (strncmp(formatP->value.s, "x-ngsiv2-", sizeof("x-ngsiv2-") - 1) == 0))
+  {
+    if ((showChangesP != NULL) && (showChangesP->type == CorBoolean) && (showChangesP->value.b == true))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.showChanges' cannot be true with an NGSIv2 format (%s)", formatP->value.s);
+      return false;
+    }
+
+    CorNode* acceptP = (endpointP != NULL) ? corTreeLookup(endpointP, "https://uri.etsi.org/ngsi-ld/accept") : NULL;
+
+    if ((acceptP == NULL) && (endpointP != NULL))
+      acceptP = corTreeLookup(endpointP, "accept");
+
+    if ((acceptP != NULL) && (acceptP->type == CorString) && (strcmp(acceptP->value.s, "application/json") != 0))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.accept' must be application/json with an NGSIv2 format (%s)", formatP->value.s);
+      return false;
+    }
   }
 
   // 'endpoint' is mandatory only in a COMPLETE document (Create or post-merge

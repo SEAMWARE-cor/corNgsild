@@ -686,7 +686,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
              itemP->subId ? itemP->subId : "?");
     // A subscription notification format is always an entity representation,
     // never a temporal one — temporal=false.
-    itemP->format = ldFormatFromString((formatP != NULL) ? formatP->value.s : NULL, /*temporal*/false);
+    itemP->format = ldNotificationFormatFromString((formatP != NULL) ? formatP->value.s : NULL);
   }
 
   if (notifP != NULL)

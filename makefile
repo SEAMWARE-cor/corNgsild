@@ -72,7 +72,19 @@ ifneq ($(COR_WITH_EVENT_STREAM),1)
   endif
 endif
 
-CFLAGS        = -Wall -Werror -Wundef -O2 -fPIC -DCOR_WITH_EVENT_STREAM=$(COR_WITH_EVENT_STREAM) $(DFLAGS) $(INCLUDE) $(ICU_CFLAGS) -MMD -MP $(EXTRA_CFLAGS)
+#
+# COR_WITH_NGSIV2_FORMATS - 1 | 0. A subscription's notifications in NGSIv2's formats (notification.format
+# x-ngsiv2-*, ldNotifyV2.h - rendered by the NGSIv2 API plugin). 0 leaves the code out: the formats are refused.
+#
+COR_WITH_NGSIV2_FORMATS ?= 1
+
+ifneq ($(COR_WITH_NGSIV2_FORMATS),1)
+  ifneq ($(COR_WITH_NGSIV2_FORMATS),0)
+    $(error COR_WITH_NGSIV2_FORMATS must be 1 or 0, not '$(COR_WITH_NGSIV2_FORMATS)')
+  endif
+endif
+
+CFLAGS        = -Wall -Werror -Wundef -O2 -fPIC -DCOR_WITH_EVENT_STREAM=$(COR_WITH_EVENT_STREAM) -DCOR_WITH_NGSIV2_FORMATS=$(COR_WITH_NGSIV2_FORMATS) $(DFLAGS) $(INCLUDE) $(ICU_CFLAGS) -MMD -MP $(EXTRA_CFLAGS)
 
 #
 # BUILD - which flavour of build this is, and where its objects live.

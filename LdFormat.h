@@ -24,7 +24,15 @@ typedef enum LdFormat
   LdFormatConcise,
   LdFormatSimplified,
   LdFormatTemporalValues,
-  LdFormatAggregatedValues
+  LdFormatAggregatedValues,
+
+  // A subscription's notification as NGSIv2 notifies (notification.format x-ngsiv2-<attrsFormat>): rendered by the
+  // NGSIv2 API plugin (ldNotifyV2Hook, ldNotifyV2.h), in NGSIv2's attrsFormat of the same name
+  LdFormatV2Normalized,
+  LdFormatV2SimplifiedNormalized,
+  LdFormatV2KeyValues,
+  LdFormatV2SimplifiedKeyValues,
+  LdFormatV2Values
 } LdFormat;
 
 #endif

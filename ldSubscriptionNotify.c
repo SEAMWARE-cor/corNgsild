@@ -23,6 +23,7 @@
 #include <string.h>                                    // strcmp, strlen, strcpy, strcat
 #include <time.h>                                      // time
 
+#include "corBase/corLibLog.h"                         // COR_LIB_W
 #include "corBase/corTimeIso.h"                          // corTimeIso
 #include "corBase/corHeaderIsCredential.h"               // corHeaderIsCredential
 #include "corAlloc/corAlloc.h"                         // corAlloc
@@ -76,6 +77,7 @@
 #include "corNgsild/ldTermId.h"                         // ldTermId, CorTerm*
 #include "corNgsild/ldTermClass.h"                      // ldTermClass, LD_TC_ENTITY_MEMBER
 #include "corNgsild/ldIdGenerate.h"                     // ldIdGenerate
+#include "corNgsild/ldNotifyV2.h"                       // ldNotifyV2Hook, LdNotifyBody
 #include "corNgsild/ldSubscriptionNotify.h"             // Own interface
 
 
@@ -979,10 +981,194 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 
 // -----------------------------------------------------------------------------
 //
+// notificationDeliver - one rendered notification, to the subscription's endpoint: an event stream, a transport
+// (mqtt://), or an HTTP POST - and the subscription's counters
+//
+// link      - the Link header of the @context (NULL: none); on HTTP sent only when the @context is not in the body
+// ctxInBody - the @context is in the body (ld+json, geo+json)
+// v2BodyP   - an NGSIv2 notification (ldNotifyV2.h): its own headers, none of NGSI-LD's; NULL for NGSI-LD's
+//
+static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const char* contentType, const char* link, bool ctxInBody, LdNotifyBody* v2BodyP)
+{
+#if COR_WITH_EVENT_STREAM
+  bool onStream = ldNotifyIsEventStream(itemP->endpointUri);
+
+  //
+  // An event stream - kept for its reader; counted when it is written on the stream
+  //
+  if (onStream)
+  {
+    ldNotifyStreamPut(itemP, false /*csrSub*/, body, corRest.requestStartTime);
+    return;
+  }
+#endif
+
+  //
+  // Anything but HTTP (§ 7 - mqtt[s]://...) - delivered by the transport the application installed for
+  // the scheme. The Subscription was refused at creation if there was none.
+  //
+  if (ldNotifyIsHttp(itemP->endpointUri) == false)
+  {
+    bool ok = ldNotifyTransportSend(itemP->endpointUri, body,
+                           contentType,
+                           link,
+                           itemP->receiverInfo,
+                           itemP->notifierInfo);
+
+    itemP->timesSent       += 1;
+    itemP->lastNotification = corRest.requestStartTime;
+    if (ok)
+      itemP->lastSuccess = corRest.requestStartTime;
+    else
+    {
+      itemP->timesFailed += 1;
+      itemP->lastFailure  = corRest.requestStartTime;
+    }
+    ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
+    return;
+  }
+
+  //
+  // Send HTTP POST
+  //
+  CorRestClientRequest  req;
+  CorRestClientResponse resp;
+
+  corRestClientRequestInit(&req, CorVerbPost, itemP->endpointUri, NULL);
+  corRestClientRequestHeader(&req, "Content-Type", contentType);
+
+  //
+  // An NGSIv2 notification carries the headers its renderer gave it, and none of NGSI-LD's
+  //
+  if (v2BodyP != NULL)
+  {
+    for (int ix = 0; ix < v2BodyP->headerN; ix++)
+      corRestClientRequestHeader(&req, v2BodyP->headerNameV[ix], v2BodyP->headerValueV[ix]);
+  }
+  else
+  {
+    // § 6.4.8 — the subscription's tenant: the request's for a change-driven notification, the
+    // visited tenant's for a throttle flush (set by the tick). See ldTenantHeaderAdd.
+    ldTenantHeaderAdd(&req, corNgsild.tenantName);
+    ldSnapshotHeaderAdd(&req, corNgsild.snapshotId);   // TS 104-176 § 6.4.9 - a subscription on a Snapshot
+  }
+
+  // Ngsild-Attribute-Format — non-default representation format of the
+  // notification data, as the lowercase NGSI-LD format value (concise /
+  // simplified). The default (normalized) carries no header, and the v2 synonym
+  // "keyValues" is normalised to "simplified". (A non-standard extension;
+  // pending addition to TS 104-176.)
+  if ((v2BodyP == NULL) && (itemP->format != LdFormatNone) && (itemP->format != LdFormatNormalized))
+    corRestClientRequestHeader(&req, "Ngsild-Attribute-Format", ldFormatToString(itemP->format));
+
+  // The Link header carries @context ONLY when it is not already in the body
+  // (§ 5.8.6 / § 6.3.5): plain json, or geo+json with Prefer body=json. For
+  // ld+json and default geo+json the @context is inline, so a Link would be a
+  // duplicate (046_14_01 asserts its absence).
+  if ((link != NULL) && !ctxInBody)
+    corRestClientRequestHeader(&req, "Link", link);
+
+  // § 5.2.15 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
+  ldReceiverInfoHeadersAdd(&req, itemP->receiverInfo, true);
+
+  corRestClientRequestBody(&req, body, strlen(body));
+  // § 5.2.15 endpoint.timeout — per-sub override; default 10s
+  int reqTmoMs = (itemP->timeoutMs > 0) ? itemP->timeoutMs : 10000;
+  corRestClientRequestTimeout(&req, 5000, reqTmoMs);
+
+  // Trace the outgoing notification (each aspect on its own level) - the endpoint's password, and a
+  // credential header's value (receiverInfo's Authorization, ...), as "***"
+  {
+    char        shown[1024];
+    const char* nq = (req.url != NULL) ? strchr(req.url, '?') : NULL;
+    COR_T(LdTNotifReq, "notification request: %s %s", corRestVerbToString(req.verb), ldUrlPathShown(req.url, shown, sizeof(shown)));
+    for (const char* p = (nq != NULL) ? nq + 1 : NULL; p != NULL && *p != 0; )
+    {
+      const char* amp = strchr(p, '&');
+      int         len = (amp != NULL) ? (int)(amp - p) : (int) strlen(p);
+      COR_T(LdTNotifReqParam, "notification request param: %.*s", len, p);
+      if (amp == NULL) break;
+      p = amp + 1;
+    }
+    for (int h = 0; h < req.headerCount; h++)
+      COR_T(LdTNotifHeader, "notification request header: %s: %s", req.headerV[h].key, corHeaderIsCredential(req.headerV[h].key) ? "***" : (req.headerV[h].value ? req.headerV[h].value : ""));
+    COR_T(LdTNotifBody, "notification request body (%zu bytes): %s", strlen(body), body);
+  }
+
+  corRestClientSend(&req, &resp);
+
+  COR_T(LdTNotifRes, "notification response: status %d", resp.statusCode);
+
+  //
+  // Update notification counters (use request timestamp, nanoseconds)
+  //
+  itemP->timesSent       += 1;
+  itemP->lastNotification = corRest.requestStartTime;
+
+  bool ok = (resp.statusCode >= 200 && resp.statusCode < 300);
+  if (ok)
+    itemP->lastSuccess = corRest.requestStartTime;
+  else
+  {
+    itemP->timesFailed += 1;
+    itemP->lastFailure  = corRest.requestStartTime;
+  }
+
+  corRestClientResponseCleanup(&resp);
+  corRestClientRequestCleanup(&req);     // the header vector, malloc'd when receiverInfo made it outgrow the inline one
+  ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
+}
+
+
+
+#if COR_WITH_NGSIV2_FORMATS
+// -----------------------------------------------------------------------------
+//
+// notificationV2Send - a notification in one of NGSIv2's formats: the bodies the NGSIv2 API plugin rendered, each
+// delivered as application/json with the headers the plugin gave it
+//
+// The plugin not loaded this run (a subscription made with it, stored): nothing can be sent - a failure, as a
+// notification no receiver took.
+//
+static void notificationV2Send(LdSubCacheItem* itemP, CorNode* dataArray)
+{
+  LdNotifyBody* bodyV = NULL;
+  int           bodyN = 0;
+
+  if (ldNotifyV2Hook != NULL)
+    bodyN = ldNotifyV2Hook(itemP, dataArray, corNgsild.tenantName, &bodyV, &corRest.kalloc);
+
+  if (bodyN <= 0)
+  {
+    COR_LIB_W("subscription %s: notification.format %s and no NGSIv2 API plugin to render it - not notified", itemP->subId, ldFormatToString(itemP->format));
+
+    itemP->timesSent       += 1;
+    itemP->timesFailed     += 1;
+    itemP->lastNotification = corRest.requestStartTime;
+    itemP->lastFailure      = corRest.requestStartTime;
+    ldNotifyStatsHookInvoke(false /*csrSub*/, false);
+    return;
+  }
+
+  for (int ix = 0; ix < bodyN; ix++)
+  {
+    char* body = (char*) corAlloc(&corRest.kalloc, corJsonFastRenderSize(bodyV[ix].treeP) + 1);
+
+    corJsonFastRender(bodyV[ix].treeP, body);
+    notificationDeliver(itemP, body, "application/json", NULL, false, &bodyV[ix]);
+  }
+}
+#endif
+
+
+
+// -----------------------------------------------------------------------------
+//
 // notificationSendMany - build a Notification payload with N entities in data[]
 // and POST it to the subscription's endpoint.
 //
 LdNotifyFilterHook ldNotifyFilterHook = NULL;
+LdNotifyV2Hook     ldNotifyV2Hook     = NULL;   // ldNotifyV2.h
 
 
 
@@ -1034,6 +1220,18 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
     if (dataArray->value.head == NULL)
       return;
   }
+
+#if COR_WITH_NGSIV2_FORMATS
+  //
+  // NGSIv2's formats: the NGSIv2 API plugin renders the bodies (ldNotifyV2.h)
+  //
+  if (ldFormatIsV2(itemP->format))
+  {
+    corTreeChildRemove(notification, dataArray);   // the renderer makes it part of its own bodies
+    notificationV2Send(itemP, dataArray);
+    return;
+  }
+#endif
 
   // Format conversion (deferred from buildNotifDataEntry so the linked-
   // entity hook runs first). simplified/keyValues read `entity` off a
@@ -1220,120 +1418,7 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
   //
   const char* contentType = corMimeString(itemP->endpointAccept);
 
-#if COR_WITH_EVENT_STREAM
-  //
-  // An event stream - kept for its reader; counted when it is written on the stream
-  //
-  if (onStream)
-  {
-    ldNotifyStreamPut(itemP, false /*csrSub*/, body, corRest.requestStartTime);
-    return;
-  }
-#endif
-
-  //
-  // Anything but HTTP (§ 7 - mqtt[s]://...) - delivered by the transport the application installed for
-  // the scheme. The Subscription was refused at creation if there was none.
-  //
-  if (ldNotifyIsHttp(itemP->endpointUri) == false)
-  {
-    bool ok = ldNotifyTransportSend(itemP->endpointUri, body,
-                           contentType,
-                           (linkBuf[0] != 0) ? linkBuf : NULL,
-                           itemP->receiverInfo,
-                           itemP->notifierInfo);
-
-    itemP->timesSent       += 1;
-    itemP->lastNotification = corRest.requestStartTime;
-    if (ok)
-      itemP->lastSuccess = corRest.requestStartTime;
-    else
-    {
-      itemP->timesFailed += 1;
-      itemP->lastFailure  = corRest.requestStartTime;
-    }
-    ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
-    return;
-  }
-
-  //
-  // Send HTTP POST
-  //
-  CorRestClientRequest  req;
-  CorRestClientResponse resp;
-
-  corRestClientRequestInit(&req, CorVerbPost, itemP->endpointUri, NULL);
-  corRestClientRequestHeader(&req, "Content-Type", contentType);
-
-  // § 6.4.8 — the subscription's tenant: the request's for a change-driven notification, the
-  // visited tenant's for a throttle flush (set by the tick). See ldTenantHeaderAdd.
-  ldTenantHeaderAdd(&req, corNgsild.tenantName);
-  ldSnapshotHeaderAdd(&req, corNgsild.snapshotId);   // TS 104-176 § 6.4.9 - a subscription on a Snapshot
-
-  // Ngsild-Attribute-Format — non-default representation format of the
-  // notification data, as the lowercase NGSI-LD format value (concise /
-  // simplified). The default (normalized) carries no header, and the v2 synonym
-  // "keyValues" is normalised to "simplified". (A non-standard extension;
-  // pending addition to TS 104-176.)
-  if (itemP->format != LdFormatNone && itemP->format != LdFormatNormalized)
-    corRestClientRequestHeader(&req, "Ngsild-Attribute-Format", ldFormatToString(itemP->format));
-
-  // The Link header carries @context ONLY when it is not already in the body
-  // (§ 5.8.6 / § 6.3.5): plain json, or geo+json with Prefer body=json. For
-  // ld+json and default geo+json the @context is inline, so a Link would be a
-  // duplicate (046_14_01 asserts its absence).
-  if (linkBuf[0] != 0 && !ctxInBody)
-    corRestClientRequestHeader(&req, "Link", linkBuf);
-
-  // § 5.2.15 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
-  ldReceiverInfoHeadersAdd(&req, itemP->receiverInfo, true);
-
-  corRestClientRequestBody(&req, body, strlen(body));
-  // § 5.2.15 endpoint.timeout — per-sub override; default 10s
-  int reqTmoMs = (itemP->timeoutMs > 0) ? itemP->timeoutMs : 10000;
-  corRestClientRequestTimeout(&req, 5000, reqTmoMs);
-
-  // Trace the outgoing notification (each aspect on its own level) - the endpoint's password, and a
-  // credential header's value (receiverInfo's Authorization, ...), as "***"
-  {
-    char        shown[1024];
-    const char* nq = (req.url != NULL) ? strchr(req.url, '?') : NULL;
-    COR_T(LdTNotifReq, "notification request: %s %s", corRestVerbToString(req.verb), ldUrlPathShown(req.url, shown, sizeof(shown)));
-    for (const char* p = (nq != NULL) ? nq + 1 : NULL; p != NULL && *p != 0; )
-    {
-      const char* amp = strchr(p, '&');
-      int         len = (amp != NULL) ? (int)(amp - p) : (int) strlen(p);
-      COR_T(LdTNotifReqParam, "notification request param: %.*s", len, p);
-      if (amp == NULL) break;
-      p = amp + 1;
-    }
-    for (int h = 0; h < req.headerCount; h++)
-      COR_T(LdTNotifHeader, "notification request header: %s: %s", req.headerV[h].key, corHeaderIsCredential(req.headerV[h].key) ? "***" : (req.headerV[h].value ? req.headerV[h].value : ""));
-    COR_T(LdTNotifBody, "notification request body (%zu bytes): %s", strlen(body), body);
-  }
-
-  corRestClientSend(&req, &resp);
-
-  COR_T(LdTNotifRes, "notification response: status %d", resp.statusCode);
-
-  //
-  // Update notification counters (use request timestamp, nanoseconds)
-  //
-  itemP->timesSent       += 1;
-  itemP->lastNotification = corRest.requestStartTime;
-
-  bool ok = (resp.statusCode >= 200 && resp.statusCode < 300);
-  if (ok)
-    itemP->lastSuccess = corRest.requestStartTime;
-  else
-  {
-    itemP->timesFailed += 1;
-    itemP->lastFailure  = corRest.requestStartTime;
-  }
-
-  corRestClientResponseCleanup(&resp);
-  corRestClientRequestCleanup(&req);     // the header vector, malloc'd when receiverInfo made it outgrow the inline one
-  ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
+  notificationDeliver(itemP, body, contentType, (linkBuf[0] != 0) ? linkBuf : NULL, ctxInBody, NULL);
 }
 
 

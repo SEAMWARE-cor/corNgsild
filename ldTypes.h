@@ -70,4 +70,24 @@ extern const char* ldFormatToString(LdFormat format);
 //
 extern LdFormat ldFormatFromString(const char* str, bool temporal);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotificationFormatFromString - a subscription's notification.format
+//
+// The entity formats (ldFormatFromString, temporal false) and, built with COR_WITH_NGSIV2_FORMATS, NGSIv2's
+// (x-ngsiv2-normalized, x-ngsiv2-simplifiedNormalized, x-ngsiv2-keyValues, x-ngsiv2-simplifiedKeyValues,
+// x-ngsiv2-values). An unrecognised string returns LdFormatNone.
+//
+extern LdFormat ldNotificationFormatFromString(const char* str);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldFormatIsV2 - one of NGSIv2's notification formats
+//
+extern bool ldFormatIsV2(LdFormat format);
+
 #endif  // CORNGSILD_LDTYPES_H_

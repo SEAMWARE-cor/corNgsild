@@ -287,6 +287,11 @@ const char* ldFormatToString(LdFormat format)
   case LdFormatSimplified:       return "simplified";
   case LdFormatTemporalValues:   return "temporalValues";
   case LdFormatAggregatedValues: return "aggregatedValues";
+  case LdFormatV2Normalized:           return "x-ngsiv2-normalized";
+  case LdFormatV2SimplifiedNormalized: return "x-ngsiv2-simplifiedNormalized";
+  case LdFormatV2KeyValues:            return "x-ngsiv2-keyValues";
+  case LdFormatV2SimplifiedKeyValues:  return "x-ngsiv2-simplifiedKeyValues";
+  case LdFormatV2Values:               return "x-ngsiv2-values";
   }
 
   return "Unknown";
@@ -316,4 +321,41 @@ LdFormat ldFormatFromString(const char* str, bool temporal)
   }
 
   return LdFormatNone;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotificationFormatFromString -
+//
+LdFormat ldNotificationFormatFromString(const char* str)
+{
+  LdFormat format = ldFormatFromString(str, false);
+
+#if COR_WITH_NGSIV2_FORMATS
+  if ((format == LdFormatNone) && (str != NULL) && (strncmp(str, "x-ngsiv2-", sizeof("x-ngsiv2-") - 1) == 0))
+  {
+    const char* attrsFormat = &str[sizeof("x-ngsiv2-") - 1];
+
+    if      (strcmp(attrsFormat, "normalized")           == 0)  format = LdFormatV2Normalized;
+    else if (strcmp(attrsFormat, "simplifiedNormalized") == 0)  format = LdFormatV2SimplifiedNormalized;
+    else if (strcmp(attrsFormat, "keyValues")            == 0)  format = LdFormatV2KeyValues;
+    else if (strcmp(attrsFormat, "simplifiedKeyValues")  == 0)  format = LdFormatV2SimplifiedKeyValues;
+    else if (strcmp(attrsFormat, "values")               == 0)  format = LdFormatV2Values;
+  }
+#endif
+
+  return format;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldFormatIsV2 -
+//
+bool ldFormatIsV2(LdFormat format)
+{
+  return (format >= LdFormatV2Normalized) && (format <= LdFormatV2Values);
 }
