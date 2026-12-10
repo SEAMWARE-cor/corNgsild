@@ -332,6 +332,10 @@ typedef enum CorTerm
   // are shown, null, as NGSIv2's covered (LdSubCache.h) - a core term at startup (COR_WITH_NGSIV2_FORMATS)
   CorTermV2Covered,                        // x-ngsiv2-covered
 
+  // A Subscription stopped by the broker after so many failed notifications in a row, as NGSIv2's maxFailsLimit
+  // (LdSubCache.h, LdSubStatusStopped) - a core term at startup (COR_WITH_NGSIV2_FORMATS)
+  CorTermV2MaxFailsLimit,                  // x-ngsiv2-maxFailsLimit
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

@@ -146,6 +146,8 @@ typedef struct LdSubCacheItem
   char**                    datasetIdV;    // NULL-terminated array of datasetId URIs + "@none" (NULL = all instances)
   int                       triggerMask;    // bitmask of LD_TRIGGER_* values (0 = use LD_TRIGGER_DEFAULT)
   LdNotifyOn                notifyOn;       // x-ngsiv2-notifyOn - which updates notify (LdNotifyOnUpdate: every one)
+  int                       maxFailsLimit;  // x-ngsiv2-maxFailsLimit - failed notifications in a row that stop it (0: none)
+  int                       failsInARow;    // failed notifications since the last success - this run only, not stored
 
   // Subscription state (borrowed pointers into subTree)
   LdSubStatus               status;         // § 5.2.12 lifecycle (enum — wire form converted at parse/render)

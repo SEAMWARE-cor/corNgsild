@@ -132,6 +132,8 @@ typedef struct LdSubRunState
   uint64_t  lastNotification;
   uint64_t  lastSuccess;
   uint64_t  lastFailure;
+  LdSubStatus status;           // the item's - failsInARow is carried while it stays the same
+  int       failsInARow;        // x-ngsiv2-maxFailsLimit's count (0 again when a stopped subscription is set active)
 } LdSubRunState;
 
 extern void ldSubRunStateSave(LdSubCacheItem* itemP, LdSubRunState* stateP);

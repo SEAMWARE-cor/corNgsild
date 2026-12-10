@@ -1076,6 +1076,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   CorNode* notifTriggerP  = NULL;
 #if COR_WITH_NGSIV2_FORMATS
   CorNode* notifyOnP      = NULL;
+  CorNode* maxFailsP      = NULL;
 #endif
   CorNode* qP             = NULL;
   CorNode* expandValuesP   = NULL;
@@ -1183,6 +1184,18 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
       if ((childP->type != CorString) || (ldNotifyOnFromString(childP->value.s) == LdNotifyOnUpdate))
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'x-ngsiv2-notifyOn' must be \"change\" or \"valueChange\"");
+        return false;
+      }
+    }
+    else if (term == CorTermV2MaxFailsLimit)
+    {
+      // LdSubStatusStopped - so many failed notifications in a row stop the subscription. Not a periodic one's
+      // (timeInterval: the check below), nor a Context Source subscription's
+      DUPLICATE_CHECK(maxFailsP, "x-ngsiv2-maxFailsLimit", childP);
+      if ((childP->type != CorInt) || (childP->value.i < 1) || (childP->value.i > 2147483647) ||
+          (op == LdOpCreateCsourceSubscription) || (op == LdOpUpdateCsourceSubscription))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'x-ngsiv2-maxFailsLimit' must be an integer greater than 0, on an entity subscription");
         return false;
       }
     }
@@ -1373,6 +1386,13 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
             "'timeInterval' and 'throttling' are mutually exclusive");
     return false;
   }
+#if COR_WITH_NGSIV2_FORMATS
+  if ((timeIntervalP != NULL) && (maxFailsP != NULL))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Incompatible Fields", "'timeInterval' and 'x-ngsiv2-maxFailsLimit' are mutually exclusive");
+    return false;
+  }
+#endif
 
   //
   // timeInterval validation

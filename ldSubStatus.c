@@ -23,6 +23,7 @@ LdSubStatus ldSubStatusFromString(const char* s)
   if (strcmp(s, "active")  == 0)   return LdSubStatusActive;
   if (strcmp(s, "paused")  == 0)   return LdSubStatusPaused;
   if (strcmp(s, "expired") == 0)   return LdSubStatusExpired;
+  if (strcmp(s, "stopped") == 0)   return LdSubStatusStopped;
 
   return LdSubStatusActive;
 }
@@ -40,6 +41,7 @@ const char* ldSubStatusToString(LdSubStatus status)
     case LdSubStatusActive:   return "active";
     case LdSubStatusPaused:   return "paused";
     case LdSubStatusExpired:  return "expired";
+    case LdSubStatusStopped:  return "stopped";
   }
 
   return "active";

@@ -561,6 +561,10 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   CorNode* notifyOnP = corTreeLookup(itemP->subTree, "x-ngsiv2-notifyOn");
   if ((notifyOnP != NULL) && (notifyOnP->type == CorString))
     itemP->notifyOn = ldNotifyOnFromString(notifyOnP->value.s);
+
+  CorNode* maxFailsP = corTreeLookup(itemP->subTree, "x-ngsiv2-maxFailsLimit");
+  if ((maxFailsP != NULL) && (maxFailsP->type == CorInt))
+    itemP->maxFailsLimit = (int) maxFailsP->value.i;
 #endif
 
   //
@@ -1373,6 +1377,8 @@ void ldSubRunStateSave(LdSubCacheItem* itemP, LdSubRunState* stateP)
   stateP->lastNotification = itemP->lastNotification;
   stateP->lastSuccess      = itemP->lastSuccess;
   stateP->lastFailure      = itemP->lastFailure;
+  stateP->status           = itemP->status;
+  stateP->failsInARow      = itemP->failsInARow;
 }
 
 
@@ -1380,7 +1386,8 @@ void ldSubRunStateSave(LdSubCacheItem* itemP, LdSubRunState* stateP)
 // -----------------------------------------------------------------------------
 //
 // ldSubRunStateApply - the saved run state on the item rebuilt from the document: the unflushed notifications added to
-// the stored counts (lastFlushed* stays as read: the next flush $inc's exactly them), each last time the later one
+// the stored counts (lastFlushed* stays as read: the next flush $inc's exactly them), each last time the later one,
+// and x-ngsiv2-maxFailsLimit's count unless the status changed (a stopped subscription set active starts at 0)
 //
 void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP)
 {
@@ -1390,4 +1397,7 @@ void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP)
   if (stateP->lastNotification > itemP->lastNotification) itemP->lastNotification = stateP->lastNotification;
   if (stateP->lastSuccess      > itemP->lastSuccess)      itemP->lastSuccess      = stateP->lastSuccess;
   if (stateP->lastFailure      > itemP->lastFailure)      itemP->lastFailure      = stateP->lastFailure;
+
+  if (stateP->status == itemP->status)
+    itemP->failsInARow = stateP->failsInARow;
 }
