@@ -14,6 +14,11 @@
 #include "corTree/CorNode.h"                     // CorNode
 #include "corTree/corTreeLookup.h"               // corTreeLookup
 
+#include "corNgsild/LdVocab.h"                    // LD_VOCAB_CREATED_AT, LD_VOCAB_MODIFIED_AT
+#include "corNgsild/LdAttrType.h"                 // LdAttrType
+#include "corNgsild/ldTypes.h"                    // ldAttrTypeToString
+#include "corNgsild/LdNotifyOn.h"                 // LdNotifyOn
+
 #include "corNgsild/ldSubscriptionNotify.h"       // ldSubscriptionNotifyBatch, LdNotifyPendingEntry
 #include "corNgsild/CorNgsild.h"                  // corNgsild (per-conn pending* cache)
 #include "corNgsild/LdSubCache.h"                 // LdSubCache
@@ -96,33 +101,122 @@ static bool nodeDeepEqual(CorNode* a, CorNode* b)
 
 // -----------------------------------------------------------------------------
 //
-// attrValueChanged - did the attribute's stored value change?
+// attrTypeOf - an attribute instance's (or sub-attribute's) type: its "type" member, or the type a store keeps in the
+// node (CorNode.kind, an LdAttrType - corDB in RAM). NULL: none
 //
-// preWrapper is the deep-cloned old attribute subtree (dataset-keyed wrapper),
-// curWrapper the current one in the merged entity. The DB model stores every
-// attribute type's value under the "value" key, so a single per-dataset compare
-// of "value" covers Property / Relationship / LanguageProperty / … uniformly.
-// A dataset instance added or removed also counts as a change.
-//
-static bool attrValueChanged(CorNode* preWrapper, CorNode* curWrapper)
+static const char* attrTypeOf(CorNode* nodeP)
 {
-  if (preWrapper == NULL || curWrapper == NULL)
-    return true;
+  CorNode* typeP = corTreeLookup(nodeP, "type");
+
+  if ((typeP != NULL) && (typeP->type == CorString))
+    return typeP->value.s;
+
+  if ((nodeP->kind >= LdAttrProperty) && (nodeP->kind <= LdAttrTemporalProperty))
+    return ldAttrTypeToString((LdAttrType) nodeP->kind);
+
+  return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// timesLeftOut - a member not compared: the times the broker keeps, and the type (compared by attrTypeOf, as a store
+// may keep it in the node instead)
+//
+static bool timesLeftOut(const char* name)
+{
+  return ((name != NULL) &&
+          ((strcmp(name, LD_VOCAB_CREATED_AT) == 0) || (strcmp(name, LD_VOCAB_MODIFIED_AT) == 0) || (strcmp(name, "type") == 0)));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// instanceEqual - an attribute instance (or a sub-attribute) unchanged but for its times: the same type, the same
+// members, each the same - a sub-attribute compared as an instance, recursively
+//
+static bool instanceEqual(CorNode* a, CorNode* b)
+{
+  if ((a->type != CorObject) || (b->type != CorObject))
+    return nodeDeepEqual(a, b);
+
+  const char* aType = attrTypeOf(a);
+  const char* bType = attrTypeOf(b);
+
+  if ((aType != bType) && ((aType == NULL) || (bType == NULL) || (strcmp(aType, bType) != 0)))
+    return false;
+
+  int na = 0;
+  int nb = 0;
+
+  for (CorNode* cP = b->value.head; cP != NULL; cP = cP->next)
+  {
+    if (timesLeftOut(cP->name) == false)
+      nb++;
+  }
+
+  for (CorNode* cP = a->value.head; cP != NULL; cP = cP->next)
+  {
+    if (timesLeftOut(cP->name) == true)
+      continue;
+
+    CorNode* mP = corTreeLookup(b, cP->name);
+
+    if ((mP == NULL) || (instanceEqual(cP, mP) == false))
+      return false;
+    na++;
+  }
+
+  return (na == nb);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotifyChangeLevel -
+//
+LdNotifyOn ldNotifyChangeLevel(CorNode* entityP, CorNode* changeP)
+{
+  CorNode* reasonP = corTreeLookup(changeP, "reason");
+
+  if ((reasonP == NULL) || (reasonP->type != CorString) || (strcmp(reasonP->value.s, "attributeModified") != 0))
+    return LdNotifyOnValueChange;  // attributeCreated / attributeDeleted
+
+  CorNode* attrP      = corTreeLookup(changeP, "attr");
+  CorNode* preWrapper = corTreeLookup(changeP, "preValue");
+  CorNode* curWrapper = ((attrP != NULL) && (attrP->type == CorString)) ? corTreeLookup(entityP, attrP->value.s) : NULL;
+
+  if ((preWrapper == NULL) || (curWrapper == NULL))
+    return LdNotifyOnValueChange;  // nothing to compare: a change
+
+  //
+  // The DB model keeps every attribute type's value under "value" - one compare per dataset instance covers
+  // Property / Relationship / LanguageProperty / ... A dataset instance added or removed is a value change.
+  //
+  LdNotifyOn level = LdNotifyOnUpdate;
 
   for (CorNode* oldInst = preWrapper->value.head; oldInst != NULL; oldInst = oldInst->next)
   {
     CorNode* newInst = corTreeLookup(curWrapper, oldInst->name);
+
     if (newInst == NULL)
-      return true;  // dataset instance removed
+      return LdNotifyOnValueChange;  // dataset instance removed
     if (!nodeDeepEqual(corTreeLookup(oldInst, "value"), corTreeLookup(newInst, "value")))
-      return true;
+      return LdNotifyOnValueChange;
+    if ((level == LdNotifyOnUpdate) && (instanceEqual(oldInst, newInst) == false))
+      level = LdNotifyOnChange;
   }
 
   for (CorNode* newInst = curWrapper->value.head; newInst != NULL; newInst = newInst->next)
+  {
     if (corTreeLookup(preWrapper, newInst->name) == NULL)
-      return true;  // dataset instance added
+      return LdNotifyOnValueChange;  // dataset instance added
+  }
 
-  return false;
+  return level;
 }
 
 
@@ -142,15 +236,7 @@ static bool reportHasValueChange(CorNode* entityP, LdMergeReport* reportP)
 
   for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next)
   {
-    CorNode*    reasonP = corTreeLookup(chP, "reason");
-    const char* reason  = (reasonP != NULL && reasonP->type == CorString) ? reasonP->value.s : "";
-
-    if (strcmp(reason, "attributeModified") != 0)
-      return true;  // attributeCreated / attributeDeleted ⇒ value change
-
-    CorNode* attrP   = corTreeLookup(chP, "attr");
-    CorNode* curAttrP = (attrP != NULL && attrP->type == CorString) ? corTreeLookup(entityP, attrP->value.s) : NULL;
-    if (attrValueChanged(corTreeLookup(chP, "preValue"), curAttrP))
+    if (ldNotifyChangeLevel(entityP, chP) == LdNotifyOnValueChange)
       return true;
   }
 
@@ -198,6 +284,7 @@ void ldNotifyDefer(LdSubCache* cacheP, CorNode* entityP, LdNotifyOp op, LdMergeR
   corNgsild.pendingV[corNgsild.pendingN].hasReport   = (reportP != NULL);
   corNgsild.pendingV[corNgsild.pendingN].deletedAtNs = 0;
   corNgsild.pendingV[corNgsild.pendingN].reasonsMask = 0;
+  corNgsild.pendingV[corNgsild.pendingN].changeLevelV = NULL;
   if (reportP != NULL && reportP->changes != NULL)
   {
     for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next)
@@ -243,6 +330,7 @@ void ldNotifyDeferDelete(LdSubCache* cacheP, CorNode* entityP, uint64_t deletedA
   corNgsild.pendingV[corNgsild.pendingN].hasReport   = false;
   corNgsild.pendingV[corNgsild.pendingN].deletedAtNs = deletedAtNs;
   corNgsild.pendingV[corNgsild.pendingN].reasonsMask = 0;
+  corNgsild.pendingV[corNgsild.pendingN].changeLevelV = NULL;
   corNgsild.pendingN++;
 }
 

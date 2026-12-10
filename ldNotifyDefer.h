@@ -15,6 +15,19 @@
 #include "corNgsild/ldSubCache.h"                 // LdSubCache
 #include "corNgsild/ldSubscriptionNotify.h"       // LdNotifyOp, LdNotifyPendingEntry
 #include "corNgsild/ldEntityMerge.h"              // LdMergeReport
+#include "corNgsild/LdNotifyOn.h"                 // LdNotifyOn
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotifyChangeLevel - how much one change of a merge report changed its attribute (LdNotifyOn.h)
+//
+// LdNotifyOnValueChange: the attribute was created or deleted, a dataset instance added or removed, or a value changed;
+// LdNotifyOnChange: the value did not, the type or a sub-attribute did; LdNotifyOnUpdate: nothing but the times.
+// entityP is the entity after the write: the change's "preValue" is compared with its attribute.
+//
+extern LdNotifyOn ldNotifyChangeLevel(CorNode* entityP, CorNode* changeP);
 
 
 

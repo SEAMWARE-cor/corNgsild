@@ -46,6 +46,7 @@
 
 #include "corNgsild/ldTemporalValue.h"                    // ldTemporalFormFromStore, ldTemporalValueRender, ldTemporalPreviousKeyName
 #include "corNgsild/ldInstanceWritten.h"                // ldInstanceWritten
+#include "corNgsild/ldNotifyDefer.h"                    // ldNotifyChangeLevel
 #include "corNgsild/ldTraceLevels.h"                    // LdTNotif*
 #include "corNgsild/ldUrlPathShown.h"                   // ldUrlPathShown
 #include "corNgsild/ldTypes.h"                          // ldFormatToString
@@ -261,6 +262,65 @@ static bool watchedAttrsMatch(LdSubCacheItem* itemP, CorNode* entityP, LdNotifyO
         if (ldInstanceWritten(corTreeLookup(chP, "preValue"), corTreeLookup(entityP, watchedV[i]), dsV[i]))
           return true;
       }
+    }
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// notifyOnMatches - did the update change enough for the subscription's x-ngsiv2-notifyOn (LdNotifyOn.h)?
+//
+// One of its changes at the subscription's level, of a watched attribute when the subscription has watchedAttributes.
+// Only updates are filtered: a create, a delete, and an update without a change report (nothing to tell) notify.
+// The levels of an entry's changes are computed once, when the first subscription with a notifyOn asks: the entries
+// are the request's own (corNgsild.pendingV), no other thread sees them.
+//
+static bool notifyOnMatches(LdSubCacheItem* itemP, LdNotifyPendingEntry* p)
+{
+  if ((p->op != LdNotifyEntityUpdate) || (p->hasReport == false) || (p->report.changes == NULL))
+    return true;
+
+  if (p->changeLevelV == NULL)
+  {
+    int changeN = 0;
+
+    for (CorNode* chP = p->report.changes->value.head; chP != NULL; chP = chP->next)
+      changeN++;
+
+    if (changeN == 0)
+      return false;  // nothing changed
+
+    p->changeLevelV = (unsigned char*) corAlloc(&corRest.kalloc, changeN);
+
+    int ix = 0;
+    for (CorNode* chP = p->report.changes->value.head; chP != NULL; chP = chP->next)
+      p->changeLevelV[ix++] = (unsigned char) ldNotifyChangeLevel(p->entityP, chP);
+  }
+
+  char** watchedV = itemP->watchedAttrsV;
+  int    ix       = 0;
+
+  for (CorNode* chP = p->report.changes->value.head; chP != NULL; chP = chP->next, ix++)
+  {
+    if (p->changeLevelV[ix] < (unsigned char) itemP->notifyOn)
+      continue;
+
+    if (watchedV == NULL)
+      return true;
+
+    CorNode* attrP = corTreeLookup(chP, "attr");
+
+    if ((attrP == NULL) || (attrP->type != CorString))
+      continue;
+
+    for (int w = 0; watchedV[w] != NULL; w++)
+    {
+      if (strcmp(watchedV[w], attrP->value.s) == 0)
+        return true;
     }
   }
 
@@ -1645,6 +1705,9 @@ void ldSubscriptionNotifyBatch(LdSubCache*           cacheP,
       if (!watchedAttrsMatch(itemP, p->entityP, p->op, reportP))
         continue;
 
+      if ((itemP->notifyOn != LdNotifyOnUpdate) && (notifyOnMatches(itemP, p) == false))
+        continue;
+
       if (itemP->scopeExpr != NULL)
       {
         CorNode* scopeP = corTreeLookup(p->entityP, LD_VOCAB_SCOPE);
@@ -1795,6 +1858,7 @@ static void throttleFlushCache(LdSubCache* cacheP, void* tenantP, uint64_t now)
       peArr[peN].hasReport   = false;
       memset(&peArr[peN].report, 0, sizeof(peArr[peN].report));
       peArr[peN].reasonsMask = e->reasonsMask;
+      peArr[peN].changeLevelV = NULL;
       peArr[peN].deletedAtNs = delNs;
       pePtrs[peN] = &peArr[peN];
       peN++;

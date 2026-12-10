@@ -557,6 +557,12 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   }
   // else triggerMask stays 0 (calloc'd) → use LD_TRIGGER_DEFAULT in matching
 
+#if COR_WITH_NGSIV2_FORMATS
+  CorNode* notifyOnP = corTreeLookup(itemP->subTree, "x-ngsiv2-notifyOn");
+  if ((notifyOnP != NULL) && (notifyOnP->type == CorString))
+    itemP->notifyOn = ldNotifyOnFromString(notifyOnP->value.s);
+#endif
+
   //
   // Extract state fields (borrowed pointers into cloned tree)
   //

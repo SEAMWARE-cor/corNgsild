@@ -29,6 +29,7 @@
 #include "corNgsild/LdFormat.h"                     // LdFormat
 #include "corRest/CorRestIn.h"                  // CorMimeType
 #include "corNgsild/LdSubStatus.h"                  // LdSubStatus
+#include "corNgsild/LdNotifyOn.h"                   // LdNotifyOn
 #include "corNgsild/LdQ.h"                              // LdQNode
 #include "corNgsild/LdScopeExpr.h"                      // LdScopeExpr
 #include "corNgsild/LdGeoRel.h"                         // LdGeoRel
@@ -144,6 +145,7 @@ typedef struct LdSubCacheItem
   char*                     lang;           // BCP-47 language code; LanguageMap reduction on notification (NULL = no reduction)
   char**                    datasetIdV;    // NULL-terminated array of datasetId URIs + "@none" (NULL = all instances)
   int                       triggerMask;    // bitmask of LD_TRIGGER_* values (0 = use LD_TRIGGER_DEFAULT)
+  LdNotifyOn                notifyOn;       // x-ngsiv2-notifyOn - which updates notify (LdNotifyOnUpdate: every one)
 
   // Subscription state (borrowed pointers into subTree)
   LdSubStatus               status;         // § 5.2.12 lifecycle (enum — wire form converted at parse/render)

@@ -320,6 +320,10 @@ typedef enum CorTerm
   // term at startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS)
   CorTermV2TypePattern,                    // x-ngsiv2-typePattern
 
+  // A Subscription's filter on its updates, as NGSIv2's alterationTypes entityChange has it (LdNotifyOn,
+  // LdSubCache.h) - a core term at startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS)
+  CorTermV2NotifyOn,                       // x-ngsiv2-notifyOn
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

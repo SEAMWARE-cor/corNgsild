@@ -36,6 +36,7 @@
 #include "corNgsild/LdGeoRel.h"                            // ldGeoRelParse
 #include "corNgsild/LdScopeExpr.h"                         // ldScopeExprParse
 #include "corNgsild/ldSubscriptionNotify.h"               // ldTriggerFromString
+#include "corNgsild/LdNotifyOn.h"                         // ldNotifyOnFromString
 #include "corNgsild/ldQParse.h"                           // ldQParse
 #include "corNgsild/ldQExpandValues.h"                   // ldQExpandValues, ldAttrListExpand
 #include "corNgsild/ldNameList.h"                        // ldNameListCheck
@@ -1018,6 +1019,9 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   CorNode* expiresAtP     = NULL;
   CorNode* isActiveP      = NULL;
   CorNode* notifTriggerP  = NULL;
+#if COR_WITH_NGSIV2_FORMATS
+  CorNode* notifyOnP      = NULL;
+#endif
   CorNode* qP             = NULL;
   CorNode* expandValuesP   = NULL;
   CorNode* langPropsP      = NULL;
@@ -1115,6 +1119,19 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
         }
       }
     }
+#if COR_WITH_NGSIV2_FORMATS
+    else if (term == CorTermV2NotifyOn)
+    {
+      // LdNotifyOn - which updates notify: the ones that changed the attribute ("change": its value, type or a
+      // sub-attribute; "valueChange": its value). Absent: every update, as NGSI-LD
+      DUPLICATE_CHECK(notifyOnP, "x-ngsiv2-notifyOn", childP);
+      if ((childP->type != CorString) || (ldNotifyOnFromString(childP->value.s) == LdNotifyOnUpdate))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'x-ngsiv2-notifyOn' must be \"change\" or \"valueChange\"");
+        return false;
+      }
+    }
+#endif
     else if (term == CorTermQ)
       DUPLICATE_CHECK(qP, "q", childP);
     else if (term == CorTermExpandValues)
