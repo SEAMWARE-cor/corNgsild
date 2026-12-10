@@ -730,6 +730,11 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     itemP->sysAttrs    = (sysP  != NULL && sysP->type  == CorBoolean && sysP->value.b == true);
     itemP->showChanges = (showP != NULL && showP->type == CorBoolean && showP->value.b == true);
 
+#if COR_WITH_NGSIV2_FORMATS
+    CorNode* onlyChangedP = corTreeLookup(notifP, "x-ngsiv2-onlyChangedAttrs");
+    itemP->onlyChangedAttrs = (onlyChangedP != NULL) && (onlyChangedP->type == CorBoolean) && (onlyChangedP->value.b == true);
+#endif
+
     //
     // notification.geometryProperty - the GeoProperty whose value is a GeoJSON notification's geometry, as
     // geometryProperty is a query's (TS 104-175 § 5.3.3.2). Expanded as notification.pick is

@@ -30,6 +30,7 @@ static const CorLdCoreTerm extensionTermV[] =
   { "x-ngsiv2-httpCustom", "@json" },   // ldNotifyV2.h - an NGSIv2 custom notification's template, verbatim
   { "x-ngsiv2-typePattern", NULL },     // ldEntityMatchTypePattern - an entities[] item's regular expression on the type
   { "x-ngsiv2-notifyOn", NULL },        // LdNotifyOn - which updates notify: "change", "valueChange"
+  { "x-ngsiv2-onlyChangedAttrs", NULL },  // notification: only the attributes the triggering update wrote
 #endif
   { NULL,                     NULL       }
 };

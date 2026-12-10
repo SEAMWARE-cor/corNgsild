@@ -324,6 +324,10 @@ typedef enum CorTerm
   // LdSubCache.h) - a core term at startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS)
   CorTermV2NotifyOn,                       // x-ngsiv2-notifyOn
 
+  // A Subscription's notification: only the attributes the triggering update wrote, as NGSIv2's onlyChangedAttrs
+  // (LdSubCache.h) - a core term at startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS)
+  CorTermV2OnlyChangedAttrs,               // x-ngsiv2-onlyChangedAttrs
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

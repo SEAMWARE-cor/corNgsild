@@ -380,6 +380,9 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
   CorNode* omitP       = NULL;
   CorNode* showChangesP = NULL;
   CorNode* geometryPropertyP = NULL;
+#if COR_WITH_NGSIV2_FORMATS
+  CorNode* onlyChangedP = NULL;
+#endif
 
   for (CorNode* childP = notifP->value.head; childP != NULL; childP = childP->next)
   {
@@ -507,6 +510,18 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
         return false;
       }
     }
+#if COR_WITH_NGSIV2_FORMATS
+    else if (ldTermId(childP) == CorTermV2OnlyChangedAttrs)
+    {
+      // Only the attributes the triggering update wrote - any notification format
+      DUPLICATE_CHECK(onlyChangedP, "notification.x-ngsiv2-onlyChangedAttrs", childP);
+      if (childP->type != CorBoolean)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-onlyChangedAttrs' must be a boolean");
+        return false;
+      }
+    }
+#endif
     else if (ldTermId(childP) == CorTermShowChanges)
     {
       DUPLICATE_CHECK(showChangesP, "notification.showChanges", childP);
