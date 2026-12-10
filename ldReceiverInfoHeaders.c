@@ -15,6 +15,7 @@
 #include "corRest/corRestClient.h"                       // CorRestClientRequest, corRestClientRequestHeader
 
 #include "corNgsild/ldRequestSubstitute.h"               // ldRequestSubstitute
+#include "corNgsild/ldHeaderIsTransport.h"               // ldHeaderIsTransport
 #include "corNgsild/ldReceiverInfoHeaders.h"             // Own interface
 
 
@@ -25,6 +26,9 @@
 //
 static bool brokerEmitted(const char* key, const char* value)
 {
+  if (ldHeaderIsTransport(key) == true)          // HTTP's own: Content-Length, Host, Connection, ...
+    return true;
+
   if ((strcasecmp(key, "Content-Type")    == 0) ||
       (strcasecmp(key, "Prefer")          == 0) ||
       (strcasecmp(key, "NGSILD-Tenant")   == 0) ||

@@ -25,6 +25,7 @@
 //   Content-Type, an @context Link  - absorbed into the subscription's endpointAccept / contextUrl
 //   Prefer                          - a rendering directive for the broker (§ 6.5.2), not for the receiver
 //   NGSILD-Tenant, NGSILD-Snapshot  - broker-managed (§ 6.4.8 / § 6.4.9: "cannot be overridden")
+//   HTTP's own (ldHeaderIsTransport) - Content-Length, Host, Connection and the other hop-by-hop headers
 //
 // A value "urn:ngsi-ld:request" (§ 4.3.6.5) takes the same-named header of the request that triggered
 // the notification - with fromRequest true, on the thread that serves it. With fromRequest false (no

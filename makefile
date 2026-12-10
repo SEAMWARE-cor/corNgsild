@@ -210,6 +210,7 @@ LIB_SOURCES   = corNgsild.c \
                 ldIso8601Duration.c \
                 ldRequestSubstitute.c \
                 ldReceiverInfoHeaders.c \
+                ldHeaderIsTransport.c \
                 ldLinkedEntitiesHook.c \
                 ldExpiresAtPropagate.c \
                 ldConformanceDowngrade.c

@@ -50,6 +50,7 @@
 #include "corNgsild/ldNotifyTransport.h"                // ldNotifyIsHttp, ldNotifyTransportHas
 #include "corNgsild/ldNotifyStream.h"                   // ldNotifyIsEventStream, ldNotifyStreamOn
 #include "corNgsild/ldNotifyV2.h"                       // ldNotifyV2Hook
+#include "corNgsild/ldHeaderIsTransport.h"               // ldHeaderIsTransport
 
 
 
@@ -121,7 +122,8 @@ static bool checkNotifierInfo(CorNode* niP)
 // receiverInfo must not carry headers the broker itself manages — doing so
 // yields a duplicate/conflicting header and an RFC-7230-invalid notification.
 // The spec is silent on the remedy; coraine rejects with 400 (spec-doubt #100):
-//   - Content-Length / Date / Transfer-Encoding / Host        → 400 (always)
+//   - HTTP's own (ldHeaderIsTransport: Content-Length, Host, Connection, Keep-Alive, Proxy-Connection,
+//     Transfer-Encoding, TE, Trailer, Upgrade) and Date        → 400 (always)
 //   - Content-Type that isn't a notif media type, or conflicts
 //     with endpoint.accept                                     → 400
 // A Content-Type (when endpoint.accept is absent) and an @context Link are otherwise
@@ -183,11 +185,9 @@ static bool checkReceiverInfo(CorNode* riP, CorNode* acceptP)
     const char* val      = vP->value.s;
     bool        sentinel = (strcmp(val, "urn:ngsi-ld:request") == 0);
 
-    // Broker-managed framing/metadata — never user-settable (any value).
-    if ((strcasecmp(key, "Content-Length")    == 0) ||
-        (strcasecmp(key, "Date")              == 0) ||
-        (strcasecmp(key, "Transfer-Encoding") == 0) ||
-        (strcasecmp(key, "Host")              == 0))
+    // Broker-managed framing/metadata - never user-settable (any value): HTTP's own (ldHeaderIsTransport: Content-Length,
+    // Host and the connection's - Connection, Keep-Alive, Transfer-Encoding, ...), and Date
+    if ((ldHeaderIsTransport(key) == true) || (strcasecmp(key, "Date") == 0))
     {
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
               "'notification.endpoint.receiverInfo' must not set the broker-managed header '%s'", key);
