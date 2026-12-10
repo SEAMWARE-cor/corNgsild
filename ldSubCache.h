@@ -117,4 +117,24 @@ extern void ldSubCacheRelease(LdSubCache* cacheP);
 //
 extern void ldSubCacheSubordinatesFree(LdSubSubordinate* head);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// LdSubRunState - what a cached subscription knows and its stored document does not: the notifications since the last
+// stats flush, and the times of the last ones. An item rebuilt from the document (a PATCH, a change from another
+// broker) is given them back: saved before the old item is removed, applied to the new one.
+//
+typedef struct LdSubRunState
+{
+  int       unflushedSent;      // timesSent - lastFlushedSent: the next flush $inc's them
+  int       unflushedFailed;
+  uint64_t  lastNotification;
+  uint64_t  lastSuccess;
+  uint64_t  lastFailure;
+} LdSubRunState;
+
+extern void ldSubRunStateSave(LdSubCacheItem* itemP, LdSubRunState* stateP);
+extern void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP);
+
 #endif  // CORNGSILD_LDSUBCACHE_OPS_H_

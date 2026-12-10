@@ -1359,3 +1359,35 @@ void ldSubCacheRelease(LdSubCache* cacheP)
   pthread_rwlock_destroy(&cacheP->lock);
   free(cacheP);
 }
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubRunStateSave - the run state of an item about to be removed (LdSubRunState)
+//
+void ldSubRunStateSave(LdSubCacheItem* itemP, LdSubRunState* stateP)
+{
+  stateP->unflushedSent    = itemP->timesSent   - itemP->lastFlushedSent;
+  stateP->unflushedFailed  = itemP->timesFailed - itemP->lastFlushedFailed;
+  stateP->lastNotification = itemP->lastNotification;
+  stateP->lastSuccess      = itemP->lastSuccess;
+  stateP->lastFailure      = itemP->lastFailure;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubRunStateApply - the saved run state on the item rebuilt from the document: the unflushed notifications added to
+// the stored counts (lastFlushed* stays as read: the next flush $inc's exactly them), each last time the later one
+//
+void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP)
+{
+  itemP->timesSent   += stateP->unflushedSent;
+  itemP->timesFailed += stateP->unflushedFailed;
+
+  if (stateP->lastNotification > itemP->lastNotification) itemP->lastNotification = stateP->lastNotification;
+  if (stateP->lastSuccess      > itemP->lastSuccess)      itemP->lastSuccess      = stateP->lastSuccess;
+  if (stateP->lastFailure      > itemP->lastFailure)      itemP->lastFailure      = stateP->lastFailure;
+}
