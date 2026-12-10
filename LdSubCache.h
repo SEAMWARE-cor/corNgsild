@@ -155,6 +155,7 @@ typedef struct LdSubCacheItem
   bool                      sysAttrs;       // notification.sysAttrs (default false)
   bool                      showChanges;    // notification.showChanges (default false) — implies previousValue/Object/LanguageMap
   char*                     geometryProperty; // notification.geometryProperty, expanded - the GeoProperty of a GeoJSON notification's geometry (NULL: location)
+  CorNode*                  v2HttpCustom;   // notification.endpoint's x-ngsiv2-httpCustom (ldNotifyV2.h) - in subTree; NULL: none
 
   // Expiration
   uint64_t                  expiresAt;      // epoch nanoseconds (0 = no expiration)

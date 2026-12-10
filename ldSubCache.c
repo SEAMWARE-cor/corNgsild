@@ -607,6 +607,11 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   if (riP != NULL && riP->type == CorArray)
     itemP->receiverInfo = riP;
 
+  // An NGSIv2 custom notification (ldNotifyV2.h): rendered by the NGSIv2 API plugin
+  CorNode* hcP = (endpointP != NULL) ? corTreeLookup(endpointP, "x-ngsiv2-httpCustom") : NULL;
+  if ((hcP != NULL) && (hcP->type == CorObject))
+    itemP->v2HttpCustom = hcP;
+
   // § 5.2.15 endpoint.notifierInfo — KeyValuePair[] used by transport-
   // specific protocol parameters (e.g. MQTT-QoS, MQTT-Version per § 7.2).
   CorNode* niP = (endpointP != NULL) ? corTreeLookup(endpointP, "notifierInfo") : NULL;

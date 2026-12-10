@@ -10,15 +10,17 @@
 //
 // A subscription's notifications as NGSIv2 notifies - notification.format x-ngsiv2-normalized,
 // x-ngsiv2-simplifiedNormalized, x-ngsiv2-keyValues, x-ngsiv2-simplifiedKeyValues or x-ngsiv2-values (NGSIv2's
-// attrsFormat of the same name). The NGSIv2 API plugin renders them: it installs the hook. With no hook, a
-// subscription with one of these formats is refused (400), and one already stored (the plugin not loaded this
+// attrsFormat of the same name) - and NGSIv2's custom notifications (the notification.endpoint member
+// x-ngsiv2-httpCustom, with one of those formats). The NGSIv2 API plugin renders them: it installs the hooks. With
+// no hook, a subscription with one of these is refused (400), and one already stored (the plugin not loaded this
 // run) notifies nothing: each notification is a failure, as one no receiver took.
 //
 // The entities come as the notification has them before an NGSI-LD format is applied (normalized, the names
 // expanded); the hook returns the bodies to send - one for x-ngsiv2-normalized, -keyValues and -values
-// (subscriptionId + data), one per entity for the two simplified formats (the entity alone) - with the headers
-// each one carries (NGSIv2's Fiware-Service, Fiware-ServicePath, Ngsiv2-AttrsFormat). The bodies go as
-// application/json, with none of NGSI-LD's headers (Link, NGSILD-Tenant, Ngsild-Attribute-Format).
+// (subscriptionId + data), one per entity for the two simplified formats (the entity alone) and for a custom
+// notification - with the headers each one carries (NGSIv2's Fiware-Service, Fiware-ServicePath,
+// Ngsiv2-AttrsFormat; a custom notification's own) and, for a custom one, its URL, method, Content-Type and
+// timeout. None of NGSI-LD's headers (Link, NGSILD-Tenant, Ngsild-Attribute-Format) go with them.
 //
 // Built with COR_WITH_NGSIV2_FORMATS=1 (the default); 0 leaves the code out: the formats are unknown (400), and
 // a hook installed is never called.
@@ -32,14 +34,21 @@
 
 // -----------------------------------------------------------------------------
 //
-// LdNotifyBody - one notification to send: its body and the headers it carries
+// LdNotifyBody - one notification to send: its body, the headers it carries - and, for a custom notification
+// (x-ngsiv2-httpCustom), where and how
 //
 typedef struct LdNotifyBody
 {
-  CorNode*     treeP;
-  const char*  headerNameV[4];
-  const char*  headerValueV[4];
-  int          headerN;
+  CorNode*      treeP;          // the body, rendered as JSON - when text is NULL
+  const char*   text;           // the body as it is (a custom notification's payload); NULL: treeP
+  bool          noBody;         // no body at all (a custom notification's payload null)
+  const char*   contentType;    // NULL: application/json
+  const char*   url;            // NULL: the endpoint's uri
+  const char*   method;         // NULL: POST
+  int           timeoutMs;      // 0: the endpoint's timeout
+  const char**  headerNameV;
+  const char**  headerValueV;
+  int           headerN;
 } LdNotifyBody;
 
 
@@ -62,5 +71,26 @@ typedef int (*LdNotifyV2Hook)(LdSubCacheItem* itemP, CorNode* dataP, const char*
 // ldNotifyV2Hook - installed by the NGSIv2 API plugin (NULL: no NGSIv2 formats)
 //
 extern LdNotifyV2Hook ldNotifyV2Hook;
+
+
+
+
+// -----------------------------------------------------------------------------
+//
+// LdNotifyV2CustomCheck - an endpoint's x-ngsiv2-httpCustom, as sent: NULL when it is right, else what is wrong
+//
+// A custom notification (NGSIv2's httpCustom: url, headers, qs, method, payload, json, ngsi, timeout) is a template
+// the NGSIv2 API plugin fills in for each entity notified; the plugin checks it too. The member is a core term typed
+// @json: kept verbatim, its names never expanded. It needs one of NGSIv2's formats.
+//
+typedef const char* (*LdNotifyV2CustomCheck)(CorNode* httpCustomP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotifyV2CustomCheck - installed by the NGSIv2 API plugin, with ldNotifyV2Hook
+//
+extern LdNotifyV2CustomCheck ldNotifyV2CustomCheck;
 
 #endif  // CORNGSILD_LDNOTIFYV2_H_

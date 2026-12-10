@@ -26,6 +26,9 @@
 static const CorLdCoreTerm extensionTermV[] =
 {
   { "langProperties",  NULL },   // spec-doubts #134 - a q [..] under these attributes is a language tag
+#if COR_WITH_NGSIV2_FORMATS
+  { "x-ngsiv2-httpCustom", "@json" },   // ldNotifyV2.h - an NGSIv2 custom notification's template, verbatim
+#endif
   { NULL,                     NULL       }
 };
 
