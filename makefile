@@ -73,8 +73,10 @@ ifneq ($(COR_WITH_EVENT_STREAM),1)
 endif
 
 #
-# COR_WITH_NGSIV2_FORMATS - 1 | 0. A subscription's notifications in NGSIv2's formats (notification.format
-# x-ngsiv2-*, ldNotifyV2.h - rendered by the NGSIv2 API plugin). 0 leaves the code out: the formats are refused.
+# COR_WITH_NGSIV2_FORMATS - 1 | 0. What an NGSIv2 subscription has, on an NGSI-LD Subscription: notifications in
+# NGSIv2's formats (notification.format x-ngsiv2-*, ldNotifyV2.h - rendered by the NGSIv2 API plugin), custom
+# notifications (x-ngsiv2-httpCustom), a regular expression on the type (entities[].x-ngsiv2-typePattern).
+# 0 leaves the code out: all three are refused.
 #
 COR_WITH_NGSIV2_FORMATS ?= 1
 

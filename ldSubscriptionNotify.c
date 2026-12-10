@@ -58,7 +58,7 @@
 #include "corNgsild/ldEntityToApi.h"                    // ldEntityToApi
 #include "corNgsild/ldIsEntityKeyword.h"                // ldIsEntityKeyword
 #include "corNgsild/ldStripSysAttrs.h"                  // ldStripSysAttrs
-#include "corNgsild/ldEntityMatch.h"                    // ldEntityMatchQ
+#include "corNgsild/ldEntityMatch.h"                    // ldEntityMatchQ, ldEntityMatchTypePattern
 #include "corNgsild/ldToGeoJson.h"                     // ldToGeoJson
 #include "corNgsild/ldConformanceDowngrade.h"          // ldConformanceDowngrade
 #include "corNgsild/ldEntityMerge.h"                    // LdMergeReport
@@ -143,7 +143,9 @@ static bool triggerMatches(LdSubCacheItem* itemP, LdNotifyOp op, int reasonsMask
 //
 // selectorMatches - check entity against a pre-parsed EntitySelector
 //
-static bool selectorMatches(LdSubEntitySelector* selP, const char* entityId, CorNode* entityTypeP)
+// contextUrl: the subscription's @context - an x-ngsiv2-typePattern matches the type as it names it
+//
+static bool selectorMatches(LdSubEntitySelector* selP, const char* entityId, CorNode* entityTypeP, const char* contextUrl)
 {
   // id first: a strcmp rejects all but one of the subscriptions to single entities - the type
   // expression is evaluated for that one only. Both must hold, so the order changes nothing else.
@@ -153,6 +155,9 @@ static bool selectorMatches(LdSubEntitySelector* selP, const char* entityId, Cor
   // Type check — use the parsed § 4.17 expression so (A|B), A&B and
   // !A operators match correctly. typeExpr is set whenever type is.
   if (selP->typeExpr != NULL && !ldEntityMatchType(entityTypeP, selP->typeExpr))
+    return false;
+
+  if ((selP->typePattern != NULL) && (ldEntityMatchTypePattern(&selP->typePattern->regex, entityTypeP, contextUrl, &corRest.kalloc) == false))
     return false;
 
   // id check (takes precedence over idPattern) - matched above
@@ -186,7 +191,7 @@ static bool entitiesMatch(LdSubCacheItem* itemP, const char* entityId, CorNode* 
 
   for (LdSubEntitySelector* selP = itemP->entitySelectors; selP != NULL; selP = selP->next)
   {
-    if (selectorMatches(selP, entityId, entityTypeP))
+    if (selectorMatches(selP, entityId, entityTypeP, itemP->contextUrl))
       return true;
   }
 

@@ -115,6 +115,23 @@ static LdSubEntitySelector* entitySelectorsExtract(CorNode* entitiesP)
       }
     }
 
+#if COR_WITH_NGSIV2_FORMATS
+    // x-ngsiv2-typePattern - compiled; the item has no type then (ldCheckSubscription)
+    CorNode* typePatP = corTreeLookup(selP, "x-ngsiv2-typePattern");
+    if ((typePatP != NULL) && (typePatP->type == CorString))
+    {
+      LdSubIdPattern* tpP = (LdSubIdPattern*) calloc(1, sizeof(LdSubIdPattern));
+
+      if (regcomp(&tpP->regex, typePatP->value.s, REG_EXTENDED | REG_NOSUB) == 0)
+      {
+        tpP->source      = typePatP->value.s;   // borrowed from cloned subTree
+        esP->typePattern = tpP;
+      }
+      else
+        free(tpP);
+    }
+#endif
+
     // Append to linked list
     if (tail == NULL)
       head = esP;
@@ -251,6 +268,12 @@ static void entitySelectorsFree(LdSubEntitySelector* head)
       regfree(&ripP->regex);
       free(ripP);
       ripP = ripNext;
+    }
+
+    if (head->typePattern != NULL)
+    {
+      regfree(&head->typePattern->regex);
+      free(head->typePattern);
     }
 
     // Parsed §4.17 expression is malloc-allocated (caller passed NULL
