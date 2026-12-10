@@ -147,6 +147,18 @@ extern LdNotifyFilterHook ldNotifyFilterHook;
 
 // -----------------------------------------------------------------------------
 //
+// LdSubStoppedHook - the broker stores that a subscription was stopped (x-ngsiv2-maxFailsLimit reached, its status
+// LdSubStatusStopped): isActive false and status "stopped" in its stored document. tenantP: the tenant notifying.
+// NULL: not stored - the subscription is notified again after a restart.
+//
+typedef void (*LdSubStoppedHook)(LdSubCacheItem* itemP, void* tenantP);
+
+extern LdSubStoppedHook ldSubStoppedHook;
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldSubscriptionNotifyBatch -
 //
 extern void ldSubscriptionNotifyBatch(LdSubCache*           cacheP,

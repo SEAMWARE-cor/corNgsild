@@ -1089,6 +1089,47 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 
 // -----------------------------------------------------------------------------
 //
+// notificationCounted - one notification attempt, delivered (ok) or not: the subscription's counters (the request's
+// time, nanoseconds) and the stats hook
+//
+// x-ngsiv2-maxFailsLimit: the failures in a row reaching it stop the subscription - LdSubStatusStopped, isActive false
+// until a PATCH sets it true - and ldSubStoppedHook stores that. The count is this run's: a restart starts it again.
+//
+LdSubStoppedHook ldSubStoppedHook = NULL;   // ldSubscriptionNotify.h
+
+static void notificationCounted(LdSubCacheItem* itemP, bool ok)
+{
+  itemP->timesSent       += 1;
+  itemP->lastNotification = corRest.requestStartTime;
+
+  if (ok)
+  {
+    itemP->lastSuccess = corRest.requestStartTime;
+    itemP->failsInARow = 0;
+  }
+  else
+  {
+    itemP->timesFailed += 1;
+    itemP->lastFailure  = corRest.requestStartTime;
+    itemP->failsInARow += 1;
+
+    if ((itemP->maxFailsLimit > 0) && (itemP->failsInARow >= itemP->maxFailsLimit) && (itemP->status == LdSubStatusActive))
+    {
+      itemP->status = LdSubStatusStopped;
+      COR_LIB_W("subscription %s: %d failed notifications in a row (x-ngsiv2-maxFailsLimit) - stopped", itemP->subId, itemP->failsInARow);
+
+      if (ldSubStoppedHook != NULL)
+        ldSubStoppedHook(itemP, corNgsild.tenantP);
+    }
+  }
+
+  ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // notificationDeliver - one rendered notification, to the subscription's endpoint: an event stream, a transport
 // (mqtt://), or an HTTP POST - and the subscription's counters
 //
@@ -1128,16 +1169,7 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
                            itemP->receiverInfo,
                            itemP->notifierInfo);
 
-    itemP->timesSent       += 1;
-    itemP->lastNotification = corRest.requestStartTime;
-    if (ok)
-      itemP->lastSuccess = corRest.requestStartTime;
-    else
-    {
-      itemP->timesFailed += 1;
-      itemP->lastFailure  = corRest.requestStartTime;
-    }
-    ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
+    notificationCounted(itemP, ok);
     return;
   }
 
@@ -1225,24 +1257,11 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
 
   COR_T(LdTNotifRes, "notification response: status %d", resp.statusCode);
 
-  //
-  // Update notification counters (use request timestamp, nanoseconds)
-  //
-  itemP->timesSent       += 1;
-  itemP->lastNotification = corRest.requestStartTime;
-
   bool ok = (resp.statusCode >= 200 && resp.statusCode < 300);
-  if (ok)
-    itemP->lastSuccess = corRest.requestStartTime;
-  else
-  {
-    itemP->timesFailed += 1;
-    itemP->lastFailure  = corRest.requestStartTime;
-  }
 
   corRestClientResponseCleanup(&resp);
   corRestClientRequestCleanup(&req);     // the header vector, malloc'd when receiverInfo made it outgrow the inline one
-  ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
+  notificationCounted(itemP, ok);
 }
 
 
@@ -1268,11 +1287,7 @@ static void notificationV2Send(LdSubCacheItem* itemP, CorNode* dataArray)
   {
     COR_LIB_W("subscription %s: notification.format %s and no NGSIv2 API plugin to render it - not notified", itemP->subId, ldFormatToString(itemP->format));
 
-    itemP->timesSent       += 1;
-    itemP->timesFailed     += 1;
-    itemP->lastNotification = corRest.requestStartTime;
-    itemP->lastFailure      = corRest.requestStartTime;
-    ldNotifyStatsHookInvoke(false /*csrSub*/, false);
+    notificationCounted(itemP, false);
     return;
   }
 
@@ -1606,7 +1621,7 @@ bool ldSubscriptionUpdateMayMatch(LdSubCache* cacheP, const char* entityId, CorN
   {
     LdSubCacheItem* itemP = candV[c];
 
-    if ((itemP->status == LdSubStatusPaused) || (itemP->status == LdSubStatusExpired))
+    if ((itemP->status == LdSubStatusPaused) || (itemP->status == LdSubStatusExpired) || (itemP->status == LdSubStatusStopped))
       continue;
 
     mayMatch = triggerMatches(itemP, LdNotifyEntityUpdate, reasonsMask) &&
@@ -1703,7 +1718,7 @@ void ldSubscriptionNotifyBatch(LdSubCache*           cacheP,
     //
     // Per-sub static checks (done once, regardless of pending count)
     //
-    if (itemP->status == LdSubStatusPaused || itemP->status == LdSubStatusExpired)
+    if (itemP->status == LdSubStatusPaused || itemP->status == LdSubStatusExpired || itemP->status == LdSubStatusStopped)
       continue;
 
     if (itemP->expiresAt > 0 && corRest.requestStartTime > itemP->expiresAt)
@@ -1840,7 +1855,7 @@ static void throttleFlushCache(LdSubCache* cacheP, void* tenantP, uint64_t now)
   {
     if (itemP->throttling <= 0 || itemP->dirtyN == 0)
       continue;
-    if (itemP->status == LdSubStatusPaused || itemP->status == LdSubStatusExpired)
+    if (itemP->status == LdSubStatusPaused || itemP->status == LdSubStatusExpired || itemP->status == LdSubStatusStopped)
       continue;
 
     uint64_t throttlingNs = (uint64_t) (itemP->throttling * 1e9);

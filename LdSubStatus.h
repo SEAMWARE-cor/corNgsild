@@ -22,7 +22,8 @@ typedef enum LdSubStatus
 {
   LdSubStatusActive = 0,
   LdSubStatusPaused,
-  LdSubStatusExpired
+  LdSubStatusExpired,
+  LdSubStatusStopped          // x-ngsiv2-maxFailsLimit reached: isActive false until a PATCH sets it true (not in 175)
 } LdSubStatus;
 
 extern LdSubStatus  ldSubStatusFromString(const char* s);
