@@ -382,6 +382,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
   CorNode* geometryPropertyP = NULL;
 #if COR_WITH_NGSIV2_FORMATS
   CorNode* onlyChangedP = NULL;
+  CorNode* coveredP     = NULL;
 #endif
 
   for (CorNode* childP = notifP->value.head; childP != NULL; childP = childP->next)
@@ -521,6 +522,17 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
         return false;
       }
     }
+    else if (ldTermId(childP) == CorTermV2Covered)
+    {
+      // NGSIv2 formats: the attributes of notification.attributes the entity has not, null - the checks with the
+      // format and the attributes below
+      DUPLICATE_CHECK(coveredP, "notification.x-ngsiv2-covered", childP);
+      if (childP->type != CorBoolean)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-covered' must be a boolean");
+        return false;
+      }
+    }
 #endif
     else if (ldTermId(childP) == CorTermShowChanges)
     {
@@ -641,6 +653,34 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
       return false;
     }
   }
+
+#if COR_WITH_NGSIV2_FORMATS
+  //
+  // x-ngsiv2-covered true: an NGSIv2 format (NGSI-LD has no null attribute), notification.attributes (what to cover),
+  // and no x-ngsiv2-onlyChangedAttrs (it leaves out what the entity has: covering it with null would say it has not).
+  // A fragment (PATCH) is checked once merged
+  //
+  if (complete && (coveredP != NULL) && (coveredP->value.b == true))
+  {
+    if ((formatP == NULL) || (formatP->type != CorString) || (strncmp(formatP->value.s, "x-ngsiv2-", sizeof("x-ngsiv2-") - 1) != 0))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-covered' needs an NGSIv2 format (x-ngsiv2-*)");
+      return false;
+    }
+
+    if ((attributesP == NULL) || (attributesP->type != CorArray) || (attributesP->value.head == NULL))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-covered' needs 'notification.attributes'");
+      return false;
+    }
+
+    if ((onlyChangedP != NULL) && (onlyChangedP->value.b == true))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-covered' cannot be true with 'notification.x-ngsiv2-onlyChangedAttrs'");
+      return false;
+    }
+  }
+#endif
 
   // 'endpoint' is mandatory only in a COMPLETE document (Create or post-merge
   // re-validation). An update fragment may touch 'notification' partially

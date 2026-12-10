@@ -162,6 +162,7 @@ typedef struct LdSubCacheItem
   bool                      onlyChangedAttrs;  // notification.x-ngsiv2-onlyChangedAttrs - only the attributes the update wrote
   char*                     geometryProperty; // notification.geometryProperty, expanded - the GeoProperty of a GeoJSON notification's geometry (NULL: location)
   CorNode*                  v2HttpCustom;   // notification.endpoint's x-ngsiv2-httpCustom (ldNotifyV2.h) - in subTree; NULL: none
+  bool                      v2Covered;      // notification.x-ngsiv2-covered - NGSIv2 formats: notification.attributes the entity has not, null
 
   // Expiration
   uint64_t                  expiresAt;      // epoch nanoseconds (0 = no expiration)

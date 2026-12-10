@@ -31,6 +31,7 @@ static const CorLdCoreTerm extensionTermV[] =
   { "x-ngsiv2-typePattern", NULL },     // ldEntityMatchTypePattern - an entities[] item's regular expression on the type
   { "x-ngsiv2-notifyOn", NULL },        // LdNotifyOn - which updates notify: "change", "valueChange"
   { "x-ngsiv2-onlyChangedAttrs", NULL },  // notification: only the attributes the triggering update wrote
+  { "x-ngsiv2-covered", NULL },         // notification, NGSIv2 formats: the attributes of notification.attributes the entity has not, null
 #endif
   { NULL,                     NULL       }
 };
