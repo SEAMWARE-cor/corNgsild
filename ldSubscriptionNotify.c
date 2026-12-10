@@ -77,6 +77,7 @@
 #include "corNgsild/ldTermId.h"                         // ldTermId, CorTerm*
 #include "corNgsild/ldTermClass.h"                      // ldTermClass, LD_TC_ENTITY_MEMBER
 #include "corNgsild/ldIdGenerate.h"                     // ldIdGenerate
+#include "corRest/CorRestVerb.h"                        // CorRestVerb, corRestVerbFromString
 #include "corNgsild/ldNotifyV2.h"                       // ldNotifyV2Hook, LdNotifyBody
 #include "corNgsild/ldSubscriptionNotify.h"             // Own interface
 
@@ -998,18 +999,23 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
   //
   if (onStream)
   {
-    ldNotifyStreamPut(itemP, false /*csrSub*/, body, corRest.requestStartTime);
+    ldNotifyStreamPut(itemP, false /*csrSub*/, (body != NULL) ? body : "", corRest.requestStartTime);
     return;
   }
 #endif
 
   //
+  // A custom notification (x-ngsiv2-httpCustom) may name its own URL
+  //
+  const char* url = ((v2BodyP != NULL) && (v2BodyP->url != NULL)) ? v2BodyP->url : itemP->endpointUri;
+
+  //
   // Anything but HTTP (§ 7 - mqtt[s]://...) - delivered by the transport the application installed for
   // the scheme. The Subscription was refused at creation if there was none.
   //
-  if (ldNotifyIsHttp(itemP->endpointUri) == false)
+  if (ldNotifyIsHttp(url) == false)
   {
-    bool ok = ldNotifyTransportSend(itemP->endpointUri, body,
+    bool ok = ldNotifyTransportSend(url, (body != NULL) ? body : "",
                            contentType,
                            link,
                            itemP->receiverInfo,
@@ -1034,8 +1040,12 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
   CorRestClientRequest  req;
   CorRestClientResponse resp;
 
-  corRestClientRequestInit(&req, CorVerbPost, itemP->endpointUri, NULL);
-  corRestClientRequestHeader(&req, "Content-Type", contentType);
+  CorRestVerb verb = ((v2BodyP != NULL) && (v2BodyP->method != NULL)) ? corRestVerbFromString(v2BodyP->method) : CorVerbPost;
+
+  corRestClientRequestInit(&req, verb, url, NULL);
+
+  if (body != NULL)   // NULL: a custom notification with no body - and no Content-Type
+    corRestClientRequestHeader(&req, "Content-Type", contentType);
 
   //
   // An NGSIv2 notification carries the headers its renderer gave it, and none of NGSI-LD's
@@ -1071,9 +1081,15 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
   // § 5.2.15 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
   ldReceiverInfoHeadersAdd(&req, itemP->receiverInfo, true);
 
-  corRestClientRequestBody(&req, body, strlen(body));
-  // § 5.2.15 endpoint.timeout — per-sub override; default 10s
+  if (body != NULL)   // NULL: a custom notification with no body (its payload null)
+    corRestClientRequestBody(&req, body, strlen(body));
+
+  // § 5.2.15 endpoint.timeout — per-sub override; default 10s. A custom notification's own timeout over both.
   int reqTmoMs = (itemP->timeoutMs > 0) ? itemP->timeoutMs : 10000;
+
+  if ((v2BodyP != NULL) && (v2BodyP->timeoutMs > 0))
+    reqTmoMs = v2BodyP->timeoutMs;
+
   corRestClientRequestTimeout(&req, 5000, reqTmoMs);
 
   // Trace the outgoing notification (each aspect on its own level) - the endpoint's password, and a
@@ -1092,7 +1108,7 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
     }
     for (int h = 0; h < req.headerCount; h++)
       COR_T(LdTNotifHeader, "notification request header: %s: %s", req.headerV[h].key, corHeaderIsCredential(req.headerV[h].key) ? "***" : (req.headerV[h].value ? req.headerV[h].value : ""));
-    COR_T(LdTNotifBody, "notification request body (%zu bytes): %s", strlen(body), body);
+    COR_T(LdTNotifBody, "notification request body (%zu bytes): %s", (body != NULL) ? strlen(body) : 0, (body != NULL) ? body : "");
   }
 
   corRestClientSend(&req, &resp);
@@ -1152,10 +1168,19 @@ static void notificationV2Send(LdSubCacheItem* itemP, CorNode* dataArray)
 
   for (int ix = 0; ix < bodyN; ix++)
   {
-    char* body = (char*) corAlloc(&corRest.kalloc, corJsonFastRenderSize(bodyV[ix].treeP) + 1);
+    const char* body = bodyV[ix].text;
 
-    corJsonFastRender(bodyV[ix].treeP, body);
-    notificationDeliver(itemP, body, "application/json", NULL, false, &bodyV[ix]);
+    if (bodyV[ix].noBody == true)
+      body = NULL;
+    else if (body == NULL)
+    {
+      char* json = (char*) corAlloc(&corRest.kalloc, corJsonFastRenderSize(bodyV[ix].treeP) + 1);
+
+      corJsonFastRender(bodyV[ix].treeP, json);
+      body = json;
+    }
+
+    notificationDeliver(itemP, body, (bodyV[ix].contentType != NULL) ? bodyV[ix].contentType : "application/json", NULL, false, &bodyV[ix]);
   }
 }
 #endif
@@ -1168,7 +1193,8 @@ static void notificationV2Send(LdSubCacheItem* itemP, CorNode* dataArray)
 // and POST it to the subscription's endpoint.
 //
 LdNotifyFilterHook ldNotifyFilterHook = NULL;
-LdNotifyV2Hook     ldNotifyV2Hook     = NULL;   // ldNotifyV2.h
+LdNotifyV2Hook        ldNotifyV2Hook        = NULL;   // ldNotifyV2.h
+LdNotifyV2CustomCheck ldNotifyV2CustomCheck = NULL;   // ldNotifyV2.h
 
 
 

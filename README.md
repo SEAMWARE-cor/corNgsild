@@ -83,8 +83,9 @@ and context-source aliasing / loop detection (`ldCsourceAlias`).
 ### Notifications
 
 `ldSubscriptionNotify`, `ldNotifyTransport` (non-HTTP schemes, through an application hook), `ldNotifyDefer` (post-response delivery),
-`ldNotifyV2` (notifications in NGSIv2's formats - `notification.format` `x-ngsiv2-*` - rendered through a hook the
-NGSIv2 API plugin installs), subscription counters and stats flushing (`ldSubStatsFlush`, `ldStatsFlushLoop`).
+`ldNotifyV2` (notifications in NGSIv2's formats - `notification.format` `x-ngsiv2-*` - and NGSIv2's custom
+notifications - the endpoint member `x-ngsiv2-httpCustom` - rendered and checked through hooks the NGSIv2 API plugin
+installs), subscription counters and stats flushing (`ldSubStatsFlush`, `ldStatsFlushLoop`).
 
 ### Lifecycle
 
@@ -102,7 +103,8 @@ make di         # debug + install
 Optional parts, each `1` (the default) or `0` - left out of the build:
 
 - `COR_WITH_EVENT_STREAM` - notifications on an event stream (`ldNotifyStream.h`)
-- `COR_WITH_NGSIV2_FORMATS` - notifications in NGSIv2's formats (`ldNotifyV2.h`); `0`: the formats are refused
+- `COR_WITH_NGSIV2_FORMATS` - notifications in NGSIv2's formats and NGSIv2's custom notifications (`ldNotifyV2.h`);
+  `0`: both are refused
 
 `libcorNgsild.a` links statically into its consumers. Sibling repos must be present
 (the build references `../<lib>/lib<lib>.a`).

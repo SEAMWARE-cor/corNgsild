@@ -312,6 +312,10 @@ typedef enum CorTerm
   CorTermPreviousDateValue,                // previousDateValue
   CorTermPreviousTimeValue,                // previousTimeValue
 
+  // A Subscription's custom notification as NGSIv2 has it (notification.endpoint member, ldNotifyV2.h) - a core term
+  // typed @json at startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS): its template is kept verbatim
+  CorTermV2HttpCustom,                     // x-ngsiv2-httpCustom
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

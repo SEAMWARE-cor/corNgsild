@@ -325,6 +325,27 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
     {
       receiverInfoP = childP;  // validated after the loop, once acceptP is known (member order-independent)
     }
+#if COR_WITH_NGSIV2_FORMATS
+    else if (ldTermId(childP) == CorTermV2HttpCustom)
+    {
+      //
+      // NGSIv2's custom notification (ldNotifyV2.h): the NGSIv2 API plugin renders it, and checks it
+      //
+      if (ldNotifyV2CustomCheck == NULL)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.x-ngsiv2-httpCustom' needs the NGSIv2 API plugin (--apiPlugins ngsiv2)");
+        return false;
+      }
+
+      const char* detail = ldNotifyV2CustomCheck(childP);
+
+      if (detail != NULL)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.x-ngsiv2-httpCustom': %s", detail);
+        return false;
+      }
+    }
+#endif
   }
 
   // 'uri' is mandatory only when validating a COMPLETE document (Create or the
@@ -613,6 +634,21 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
 
   if (endpointP != NULL && checkEndpoint(endpointP, complete) == false)
     return false;
+
+#if COR_WITH_NGSIV2_FORMATS
+  //
+  // NGSIv2's custom notification goes with one of NGSIv2's formats - on a complete document: a PATCH fragment is
+  // checked merged
+  //
+  if (complete && (endpointP != NULL) && (endpointP->type == CorObject) && (corTreeLookup(endpointP, "x-ngsiv2-httpCustom") != NULL))
+  {
+    if ((formatP == NULL) || (formatP->type != CorString) || (strncmp(formatP->value.s, "x-ngsiv2-", sizeof("x-ngsiv2-") - 1) != 0))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.x-ngsiv2-httpCustom' needs an NGSIv2 'notification.format' (x-ngsiv2-normalized, ...)");
+      return false;
+    }
+  }
+#endif
 
   return true;
 }
