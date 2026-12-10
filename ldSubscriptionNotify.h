@@ -110,6 +110,8 @@ typedef struct LdNotifyPendingEntry
                                 // once at defer time so the per-sub trigger check is a
                                 // single AND (subs × changes strcmps otherwise)
   uint64_t       deletedAtNs;    // epoch-ns when op == LdNotifyEntityDelete; 0 otherwise
+  unsigned char* changeLevelV;   // the LdNotifyOn level of each of report.changes, in order (ldNotifyChangeLevel) -
+                                 // computed (request arena) when the first subscription with a notifyOn asks; NULL before
 } LdNotifyPendingEntry;
 
 
