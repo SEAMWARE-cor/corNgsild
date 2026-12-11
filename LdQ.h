@@ -126,6 +126,12 @@ typedef struct LdQTerm
   //
   bool          timeOfDay;
   long long     timeOfDayNs;
+  //
+  // The attribute is its DEFAULT instance only (no datasetId): the other instances are not looked at, and an attribute
+  // without a default instance is absent. NGSIv2 has no datasetId - its API plugin sets it on every term of a q / mq.
+  // false (NGSI-LD): any instance (TS 104-175 clause 7). Appended last - plugins read LdQTerm.
+  //
+  bool          defaultInstance;
 } LdQTerm;
 
 
