@@ -340,6 +340,11 @@ typedef enum CorTerm
   // status "oneshot" (LdSubCache.h) - a core term at startup (ldExtensionTermsAdd)
   CorTermOneshot,                          // oneshot
 
+  // A Subscription's notification in an NGSIv2 format: the metadata shown, as NGSIv2's notification.metadata - the
+  // builtin ones (dateCreated, dateModified, previousValue, actionType) by name only (LdSubCache.h) - a core term at
+  // startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS)
+  CorTermV2Metadata,                       // x-ngsiv2-metadata
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

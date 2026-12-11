@@ -398,6 +398,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
 #if COR_WITH_NGSIV2_FORMATS
   CorNode* onlyChangedP = NULL;
   CorNode* coveredP     = NULL;
+  CorNode* v2MetadataP  = NULL;
 #endif
 
   for (CorNode* childP = notifP->value.head; childP != NULL; childP = childP->next)
@@ -548,6 +549,25 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
         return false;
       }
     }
+    else if (ldTermId(childP) == CorTermV2Metadata)
+    {
+      // NGSIv2 formats: the metadata shown - an array of names (the format checked below)
+      DUPLICATE_CHECK(v2MetadataP, "notification.x-ngsiv2-metadata", childP);
+      if (childP->type != CorArray)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-metadata' must be an array of metadata names");
+        return false;
+      }
+
+      for (CorNode* nameP = childP->value.head; nameP != NULL; nameP = nameP->next)
+      {
+        if ((nameP->type != CorString) || (nameP->value.s[0] == 0))
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-metadata' must be an array of metadata names - non-empty strings");
+          return false;
+        }
+      }
+    }
 #endif
     else if (ldTermId(childP) == CorTermShowChanges)
     {
@@ -692,6 +712,19 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
     if ((onlyChangedP != NULL) && (onlyChangedP->value.b == true))
     {
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-covered' cannot be true with 'notification.x-ngsiv2-onlyChangedAttrs'");
+      return false;
+    }
+  }
+
+  //
+  // x-ngsiv2-metadata: an NGSIv2 format (only the NGSIv2 API plugin shows NGSIv2 metadata). A fragment (PATCH) is
+  // checked once merged
+  //
+  if (complete && (v2MetadataP != NULL))
+  {
+    if ((formatP == NULL) || (formatP->type != CorString) || (strncmp(formatP->value.s, "x-ngsiv2-", sizeof("x-ngsiv2-") - 1) != 0))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.x-ngsiv2-metadata' needs an NGSIv2 format (x-ngsiv2-*)");
       return false;
     }
   }
