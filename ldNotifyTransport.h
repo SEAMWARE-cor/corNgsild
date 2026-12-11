@@ -89,4 +89,16 @@ extern bool ldNotifyTransportSend(const char* uri,
                                   CorNode*    receiverInfo,
                                   CorNode*    notifierInfo);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotifyTransportSendBare - deliver a rendered notification as it is, no binding envelope: an NGSIv2 notification
+// (an x-ngsiv2-* format) - NGSIv2 publishes the body alone, and its receivers read it so
+//
+// body          - the notification as its receiver reads it
+// notifierInfo  - CorArray of {key, value}, handed to the transport as JSON text
+//
+extern bool ldNotifyTransportSendBare(const char* uri, const char* body, CorNode* notifierInfo);
+
 #endif  // CORNGSILD_LDNOTIFYTRANSPORT_H_
