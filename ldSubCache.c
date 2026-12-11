@@ -707,6 +707,10 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   CorNode* localOnlyP = corTreeLookup(itemP->subTree, "localOnly");
   itemP->localOnly = (localOnlyP != NULL) && (localOnlyP->type == CorBoolean) && (localOnlyP->value.b == true);
 
+  // splitEntities (§ 5.2.12) - the member, else the deployment's default (--subSplitEntities)
+  CorNode* splitP = corTreeLookup(itemP->subTree, "splitEntities");
+  itemP->splitEntities = ((splitP != NULL) && (splitP->type == CorBoolean)) ? splitP->value.b : ldSubSplitEntities;
+
   // temporalQ (§ 5.2.12) - a Context Source Registration Subscription's: matched against a registration's
   // observationInterval / managementInterval (ldCsrTemporalMatch). Validated by ldCheckSubscription.
   itemP->tqTimerel      = NULL;
