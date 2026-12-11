@@ -687,6 +687,34 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
 
 // -----------------------------------------------------------------------------
 //
+// defaultInstanceIx - the index of an attribute's default instance (no datasetId) among its instances, as
+// attrInstanceAt counts them; -1: the attribute has no default instance (or is not there)
+//
+static int defaultInstanceIx(CorNode* entityP, const char* attrName)
+{
+  CorNode* wrapperP = corTreeLookup(entityP, attrName);
+
+  if (wrapperP == NULL)
+    return -1;
+  if (wrapperP->type != CorObject)
+    return 0;                                                  // scalar
+  if ((corTreeLookup(wrapperP, "value") != NULL) || (corTreeLookup(wrapperP, "object") != NULL))
+    return (corTreeLookup(wrapperP, "datasetId") == NULL) ? 0 : -1;   // flat API shape
+
+  int ix = 0;
+  for (CorNode* instP = wrapperP->value.head; instP != NULL; instP = instP->next, ix++)
+  {
+    if ((instP->name != NULL) && (strcmp(instP->name, "@none") == 0))
+      return ix;
+  }
+
+  return -1;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // matchTerm - evaluate one q term against EVERY instance of the Attribute
 //
 // Clause 7: "If a Property has multiple instances (identified by its respective
@@ -704,6 +732,20 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
 //
 static bool matchTerm(CorNode* entityP, LdQTerm* term)
 {
+  //
+  // NGSIv2: the default instance only - an attribute without one is not there (a missing attribute: only a
+  // not-exists term holds). The system times (createdAt, modifiedAt) are no attributes: as any term.
+  //
+  if ((term->defaultInstance == true) && (strcmp(term->attr, "createdAt") != 0) && (strcmp(term->attr, "modifiedAt") != 0))
+  {
+    int ix = defaultInstanceIx(entityP, term->attr);
+
+    if (ix < 0)
+      return (term->op == LdQNotExists);
+
+    return matchTermOnInstance(entityP, term, ix);
+  }
+
   bool negative = (term->op == LdQUnequal) || (term->op == LdQNotPattern) || (term->op == LdQNotExists);
   int  n        = attrInstanceCountOf(entityP, term->attr);
 
