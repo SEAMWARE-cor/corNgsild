@@ -800,7 +800,6 @@ void ldParamHook(const char* name, const char* value)
       "noOverwrite",
       "update", "replace",
       "count",
-      "audit",
       NULL
     };
     char* tok = (char*) value;
