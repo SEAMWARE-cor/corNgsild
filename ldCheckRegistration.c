@@ -19,6 +19,7 @@
 #include <regex.h>                                       // regcomp, regfree
 
 #include "corBase/corLibLog.h"                         // COR_LIB_*
+#include "corBase/corUriHasUserinfo.h"                  // corUriHasUserinfo
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
 #include "corTree/CorNode.h"                            // CorNode
 #include "corTree/corTreeLookup.h"                      // corTreeLookup
@@ -38,6 +39,7 @@
 #include "corNgsild/ldCheckRegistration.h"                // Own interface
 #include "corNgsild/ldTraceLevels.h"                      // LdTCheckReg
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
+#include "corNgsild/ldNotifyTransport.h"                  // ldNotifyIsHttp
 
 
 
@@ -906,6 +908,18 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
   {
     STRING_CHECK(endpointP, "Invalid Registration", "Registration 'endpoint' must be a URI string");
     URI_CHECK(endpointP->value.s);
+
+    //
+    // An http(s) URI has no user information (RFC 9110 4.2.4) - forwarding would fail on every request. The context
+    // source's credentials go in contextSourceInfo (Authorization).
+    //
+    if ((ldNotifyIsHttp(endpointP->value.s) == true) && (corUriHasUserinfo(endpointP->value.s) == true))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
+              "Registration 'endpoint': an http(s) URI has no user information (RFC 9110 4.2.4) - "
+              "credentials go in 'contextSourceInfo' (Authorization)");
+      return false;
+    }
   }
 
   // mode — must be one of the four allowed values

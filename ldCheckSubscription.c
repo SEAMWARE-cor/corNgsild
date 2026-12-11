@@ -14,6 +14,7 @@
 #include <regex.h>                                       // regcomp, regfree, REG_EXTENDED
 
 #include "corBase/corLibLog.h"                         // COR_LIB_*
+#include "corBase/corUriHasUserinfo.h"                  // corUriHasUserinfo
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corAlloc/corAllocStrdup.h"                   // corAllocStrdup
@@ -300,6 +301,18 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
                 "'notification.endpoint.uri': no notification transport for this scheme is loaded");
+        return false;
+      }
+
+      //
+      // An http(s) URI has no user information (RFC 9110 4.2.4) - nothing would send it: every notification would
+      // fail. The receiver's credentials go in receiverInfo (Authorization). MQTT's binding has them in the URI.
+      //
+      if ((ldNotifyIsHttp(childP->value.s) == true) && (corUriHasUserinfo(childP->value.s) == true))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+                "'notification.endpoint.uri': an http(s) URI has no user information (RFC 9110 4.2.4) - "
+                "credentials go in 'notification.endpoint.receiverInfo' (Authorization)");
         return false;
       }
     }
