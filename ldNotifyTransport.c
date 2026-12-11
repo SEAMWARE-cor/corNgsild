@@ -156,26 +156,10 @@ static void transportCall(void* arg)
 
 // -----------------------------------------------------------------------------
 //
-// ldNotifyTransportSend -
+// payloadDeliver - a payload, as it is, to the transport of the URI's scheme - notifierInfo its settings
 //
-bool ldNotifyTransportSend(const char* uri,
-                           const char* notifBodyJson,
-                           const char* contentType,
-                           const char* linkHeader,
-                           CorNode*    receiverInfo,
-                           CorNode*    notifierInfo)
+static bool payloadDeliver(const char* uri, const char* payload, CorNode* notifierInfo)
 {
-  if (transportSend == NULL)
-  {
-    char shown[1024];
-    COR_LIB_W("notification to '%s': no transport for its scheme", corUriPasswordMask(uri, shown, sizeof(shown)));
-    return false;
-  }
-
-  char* payload = envelope(notifBodyJson, contentType, linkHeader, receiverInfo);
-  if (payload == NULL)
-    return false;
-
   char* infoJson = NULL;
   if ((notifierInfo != NULL) && (notifierInfo->type == CorArray))
   {
@@ -202,4 +186,49 @@ bool ldNotifyTransportSend(const char* uri,
   corRestP = savedP;
 
   return call.ok;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotifyTransportSend -
+//
+bool ldNotifyTransportSend(const char* uri,
+                           const char* notifBodyJson,
+                           const char* contentType,
+                           const char* linkHeader,
+                           CorNode*    receiverInfo,
+                           CorNode*    notifierInfo)
+{
+  if (transportSend == NULL)
+  {
+    char shown[1024];
+    COR_LIB_W("notification to '%s': no transport for its scheme", corUriPasswordMask(uri, shown, sizeof(shown)));
+    return false;
+  }
+
+  char* payload = envelope(notifBodyJson, contentType, linkHeader, receiverInfo);
+  if (payload == NULL)
+    return false;
+
+  return payloadDeliver(uri, payload, notifierInfo);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotifyTransportSendBare -
+//
+bool ldNotifyTransportSendBare(const char* uri, const char* body, CorNode* notifierInfo)
+{
+  if (transportSend == NULL)
+  {
+    char shown[1024];
+    COR_LIB_W("notification to '%s': no transport for its scheme", corUriPasswordMask(uri, shown, sizeof(shown)));
+    return false;
+  }
+
+  return payloadDeliver(uri, body, notifierInfo);
 }

@@ -1163,11 +1163,15 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
   //
   if (ldNotifyIsHttp(url) == false)
   {
-    bool ok = ldNotifyTransportSend(url, (body != NULL) ? body : "",
-                           contentType,
-                           link,
-                           itemP->receiverInfo,
-                           itemP->notifierInfo);
+    //
+    // An NGSIv2 notification is published as NGSIv2 publishes it: the body alone, no TS 104 243 envelope
+    //
+    bool ok;
+
+    if (v2BodyP != NULL)
+      ok = ldNotifyTransportSendBare(url, (body != NULL) ? body : "", itemP->notifierInfo);
+    else
+      ok = ldNotifyTransportSend(url, (body != NULL) ? body : "", contentType, link, itemP->receiverInfo, itemP->notifierInfo);
 
     notificationCounted(itemP, ok);
     return;
