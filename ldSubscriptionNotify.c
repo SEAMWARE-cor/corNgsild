@@ -1093,9 +1093,9 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 // time, nanoseconds) and the stats hook
 //
 // x-ngsiv2-maxFailsLimit: the failures in a row reaching it stop the subscription - LdSubStatusStopped, isActive false
-// until a PATCH sets it true - and ldSubStoppedHook stores that. The count is this run's: a restart starts it again.
+// until a PATCH sets it true - and ldSubStatusHook stores that. The count is this run's: a restart starts it again.
 //
-LdSubStoppedHook ldSubStoppedHook = NULL;   // ldSubscriptionNotify.h
+LdSubStatusHook ldSubStatusHook = NULL;   // ldSubscriptionNotify.h
 
 static void notificationCounted(LdSubCacheItem* itemP, bool ok)
 {
@@ -1118,8 +1118,8 @@ static void notificationCounted(LdSubCacheItem* itemP, bool ok)
       itemP->status = LdSubStatusStopped;
       COR_LIB_W("subscription %s: %d failed notifications in a row (x-ngsiv2-maxFailsLimit) - stopped", itemP->subId, itemP->failsInARow);
 
-      if (ldSubStoppedHook != NULL)
-        ldSubStoppedHook(itemP, corNgsild.tenantP);
+      if (ldSubStatusHook != NULL)
+        ldSubStatusHook(itemP, corNgsild.tenantP);
     }
   }
 
@@ -1318,6 +1318,30 @@ static void notificationV2Send(LdSubCacheItem* itemP, CorNode* dataArray)
 
 // -----------------------------------------------------------------------------
 //
+// oneshotClaim - a oneshot subscription's notification: active -> paused, atomically, so that of the threads notifying
+// it at the same time ONE sends (true) and the others do not (false). Paused before the notification is sent, and
+// stored (ldSubStatusHook) - the one notification is its attempt, delivered or not (as NGSIv2's oneshot): a PATCH of
+// isActive true arms it again.
+//
+static bool oneshotClaim(LdSubCacheItem* itemP)
+{
+  LdSubStatus active = LdSubStatusActive;
+
+  if (__atomic_compare_exchange_n(&itemP->status, &active, LdSubStatusPaused, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) == false)
+    return false;
+
+  COR_T(LdTNotifReq, "subscription %s: oneshot - notified, paused", itemP->subId);
+
+  if (ldSubStatusHook != NULL)
+    ldSubStatusHook(itemP, corNgsild.tenantP);
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // notificationSendMany - build a Notification payload with N entities in data[]
 // and POST it to the subscription's endpoint.
 //
@@ -1375,6 +1399,12 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
     if (dataArray->value.head == NULL)
       return;
   }
+
+  //
+  // oneshot: this notification is the subscription's one - unless another thread's already is
+  //
+  if ((itemP->oneshot == true) && (oneshotClaim(itemP) == false))
+    return;
 
 #if COR_WITH_NGSIV2_FORMATS
   //

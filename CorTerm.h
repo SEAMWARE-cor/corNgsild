@@ -336,6 +336,10 @@ typedef enum CorTerm
   // (LdSubCache.h, LdSubStatusStopped) - a core term at startup (COR_WITH_NGSIV2_FORMATS)
   CorTermV2MaxFailsLimit,                  // x-ngsiv2-maxFailsLimit
 
+  // A Subscription that notifies once, then is paused (isActive false) until a PATCH sets isActive true, as NGSIv2's
+  // status "oneshot" (LdSubCache.h) - a core term at startup (ldExtensionTermsAdd)
+  CorTermOneshot,                          // oneshot
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

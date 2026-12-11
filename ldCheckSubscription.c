@@ -1169,6 +1169,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   CorNode* qP             = NULL;
   CorNode* expandValuesP   = NULL;
   CorNode* langPropsP      = NULL;
+  CorNode* oneshotP        = NULL;
   CorNode* jsonKeysP       = NULL;
   CorNode* geoQP          = NULL;
   CorNode* scopeQP        = NULL;
@@ -1309,6 +1310,17 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
       DUPLICATE_CHECK(expandValuesP, "expandValues", childP);
     else if (term == CorTermLangProperties)
       DUPLICATE_CHECK(langPropsP, "langProperties", childP);   // not NGSI-LD - spec-doubts #134
+    else if (term == CorTermOneshot)
+    {
+      // Not NGSI-LD (NGSIv2's status "oneshot"): the first notification pauses the subscription. Not a periodic one's
+      // (timeInterval: the check below), nor a Context Source subscription's
+      DUPLICATE_CHECK(oneshotP, "oneshot", childP);
+      if ((childP->type != CorBoolean) || (op == LdOpCreateCsourceSubscription) || (op == LdOpUpdateCsourceSubscription))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'oneshot' must be a boolean, on an entity subscription");
+        return false;
+      }
+    }
     else if (term == CorTermJsonKeys)
       DUPLICATE_CHECK(jsonKeysP, "jsonKeys", childP);
     else if (term == CorTermGeoQ)
@@ -1487,6 +1499,11 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Incompatible Fields",
             "'timeInterval' and 'throttling' are mutually exclusive");
+    return false;
+  }
+  if ((timeIntervalP != NULL) && (oneshotP != NULL) && (oneshotP->value.b == true))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Incompatible Fields", "'timeInterval' and 'oneshot' are mutually exclusive");
     return false;
   }
 #if COR_WITH_NGSIV2_FORMATS

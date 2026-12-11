@@ -22,6 +22,7 @@
 
 #include "corRest/CorRestState.h"                        // corRest (kallocP — the per-request arena)
 #include "corNgsild/LdVocab.h"                          // LD_VOCAB_NOTIFICATION, LD_VOCAB_STATUS, LD_VOCAB_IS_ACTIVE
+#include "corNgsild/LdSubStatus.h"                      // ldSubStatusToString
 #include "corNgsild/LdSubCache.h"                       // LdSubCacheItem
 #include "corNgsild/ldSubscriptionCounters.h"           // Own interface
 
@@ -72,9 +73,10 @@ void ldSubscriptionCountersInject(CorNode* subP, LdSubCacheItem* itemP)
     return;
 
   //
-  // Stopped by x-ngsiv2-maxFailsLimit in this run: the item knows it before the stored document is read again
+  // Stopped by x-ngsiv2-maxFailsLimit, or paused by its oneshot, in this run: the item knows it before the stored
+  // document is read again
   //
-  if (itemP->status == LdSubStatusStopped)
+  if ((itemP->status == LdSubStatusStopped) || ((itemP->oneshot == true) && (itemP->status == LdSubStatusPaused)))
   {
     CorNode* statusP   = corTreeLookup(subP, LD_VOCAB_STATUS);
     CorNode* isActiveP = corTreeLookup(subP, LD_VOCAB_IS_ACTIVE);
@@ -85,7 +87,7 @@ void ldSubscriptionCountersInject(CorNode* subP, LdSubCacheItem* itemP)
       corTreeChildRemove(subP, isActiveP);
 
     corTreeChildAdd(subP, corTreeBoolean(corRest.kallocP, LD_VOCAB_IS_ACTIVE, false));
-    corTreeChildAdd(subP, corTreeString(corRest.kallocP, LD_VOCAB_STATUS, "stopped"));
+    corTreeChildAdd(subP, corTreeString(corRest.kallocP, LD_VOCAB_STATUS, ldSubStatusToString(itemP->status)));
   }
 
   // Find the notification object
