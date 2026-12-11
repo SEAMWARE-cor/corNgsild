@@ -1275,6 +1275,12 @@ static void cacheItemFree(LdSubCacheItem* itemP)
   if (itemP->datasetIdV != NULL)
     free(itemP->datasetIdV);     // array only — strings are borrowed
 
+  if (itemP->notifPickV != NULL)
+    free(itemP->notifPickV);     // array only — the strings are borrowed or in the cache's allocator
+
+  if (itemP->notifOmitV != NULL)
+    free(itemP->notifOmitV);
+
   ldSubCacheSubordinatesFree(itemP->subordinateP);
 
   // § 5.2.x throttling — drop any still-buffered (un-flushed) dirty entries.
