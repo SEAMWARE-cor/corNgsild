@@ -464,6 +464,14 @@ bool ldQueryBodyCheck(void)
   if (entitiesP != NULL && entitiesCheck(entitiesP) == false)  return false;
   if (attrsP    != NULL && attrsCheck(attrsP)        == false)  return false;
 
+  // attrs is the deprecated synonym for pick: with pick or omit it is contradictory - said in the body's words
+  // (the URL's check, ldParamsValidate, would name ?attrs= and ?pick=, parameters the request does not have)
+  if ((attrsP != NULL) && ((findField(fieldV, fields, "pick") != NULL) || (findField(fieldV, fields, "omit") != NULL)))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid request", "the Query's 'attrs' cannot be combined with its 'pick' or 'omit'");
+    return false;
+  }
+
   // q-expression: reject a syntactically broken filter up front (ldQParse sets
   // its own ProblemDetails; add a fallback in case it returns NULL silently).
   if (qP != NULL)
