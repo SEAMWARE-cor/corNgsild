@@ -143,6 +143,11 @@ typedef struct LdSubCacheItem
   char**                    notifPickV;     // NULL-terminated; notification.pick — entity-member projection (NULL = all)
   char**                    notifOmitV;     // NULL-terminated; notification.omit — entity-member exclusion (NULL = none)
   char*                     lang;           // BCP-47 language code; LanguageMap reduction on notification (NULL = no reduction)
+  bool                      localOnly;      // § 5.2.12 localOnly: the local entities only - never fanned out to Context Sources
+  char*                     tqTimerel;      // temporalQ (§ 5.2.12, a Context Source Registration Subscription only):
+  char*                     tqTimeproperty; //   timerel, timeproperty (NULL: observedAt), timeAt and endTimeAt (ns),
+  uint64_t                  tqTimeAtNs;     //   matched against a registration's observationInterval / managementInterval
+  uint64_t                  tqEndTimeAtNs;  //   (ldCsrTemporalMatch). tqTimerel NULL: no temporalQ
   char**                    datasetIdV;    // NULL-terminated array of datasetId URIs + "@none" (NULL = all instances)
   int                       triggerMask;    // bitmask of LD_TRIGGER_* values (0 = use LD_TRIGGER_DEFAULT)
   LdNotifyOn                notifyOn;       // x-ngsiv2-notifyOn - which updates notify (LdNotifyOnUpdate: every one)

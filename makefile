@@ -164,6 +164,7 @@ LIB_SOURCES   = corNgsild.c \
                 ldInstanceWritten.c \
                 ldThrottleDirty.c \
                 ldCsrSubNotify.c \
+                ldCsrTemporalMatch.c \
                 ldNotifyStatsHook.c \
                 ldNotifyDefer.c \
                 ldSubCache.c \

@@ -19,10 +19,12 @@
 //     AND attr-side within that same RegistrationInfo.
 //
 //   - csf: matched against the CSR's own Properties (§ 5.2.12 / § 5.11.2.4)
+//   - temporalQ: against the CSR's observationInterval / managementInterval (§ 5.2.12, ldCsrTemporalMatch)
 //
 // Deferred (documented as 501/no-op):
 //   - q (over CSR user-Properties per § 4.9)
-//   - geoQ, scopeQ, temporalQ, lang
+//   - geoQ, scopeQ
+// Not applicable (§ 5.2.12 - ignored in a CSR Subscription): lang, localOnly, splitEntities
 //
 #include <stdlib.h>                                    // realloc
 #include <regex.h>                                     // regexec
@@ -47,6 +49,7 @@
 #include "corJsonld/corLdInit.h"                         // corLdCoreContext
 #include "corJsonld/CorLdContext.h"                      // CorLdContext
 
+#include "corNgsild/ldCsrTemporalMatch.h"                // ldCsrTemporalMatch
 #include "corNgsild/ldNotifyTransport.h"                // ldNotifyIsHttp, ldNotifyTransportSend
 #include "corNgsild/ldNotifyStream.h"                   // ldNotifyIsEventStream, ldNotifyStreamPut
 #include "corNgsild/ldTraceLevels.h"                    // LdTCsrNotify
@@ -208,6 +211,16 @@ static bool subMatchesReg(LdSubCacheItem* subItemP, LdRegCacheItem* regItemP)
   if (subItemP->csfExpr != NULL)
   {
     if ((regItemP->regTree == NULL) || !ldEntityMatchQ(regItemP->regTree, subItemP->csfExpr))
+      return false;
+  }
+
+  //
+  // § 5.2.12: temporalQ - only here, in a Context Source Registration Subscription - is matched against the
+  // registration's observationInterval / managementInterval, as discovery matches it (§ 5.10.2.4)
+  //
+  if (subItemP->tqTimerel != NULL)
+  {
+    if (ldCsrTemporalMatch(regItemP->regTree, subItemP->tqTimerel, subItemP->tqTimeproperty, subItemP->tqTimeAtNs, subItemP->tqEndTimeAtNs) == false)
       return false;
   }
 

@@ -25,6 +25,7 @@
 #include "corJson/corJsonRender.h"                     // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"                 // corJsonFastRenderSize
 
+#include "corNgsild/ldCheckDateTime.h"                // ldCheckDateTime
 #include "corNgsild/ldRegexValid.h"                   // ldRegexValid
 #include "corNgsild/LdOp.h"                               // LdOp
 #include "corNgsild/CorNgsild.h"                          // corNgsild
@@ -44,6 +45,7 @@
 #include "corNgsild/ldTypes.h"                            // ldOpToString
 #include "corNgsild/ldError.h"                            // ldError
 #include "corRest/CorRestIn.h"                      // corAcceptParse, CorMimeType
+#include "corRest/corRest.h"                        // corRest
 #include "corNgsild/ldCheckSubscription.h"                // Own interface
 #include "corNgsild/ldConformanceDowngrade.h"             // ldConformanceParse
 #include "corNgsild/ldTraceLevels.h"                      // LdTCheckSub
@@ -1032,6 +1034,79 @@ static bool checkGeoQ(CorNode* geoQP, bool complete, CorAlloc* kaP)
 //
 // ldCheckSubscription -
 //
+// -----------------------------------------------------------------------------
+//
+// temporalQCheck - a Context Source Registration Subscription's temporalQ (§ 5.2.12, TemporalParams § 5.2.6.7.4):
+// what it is matched with - a registration's observationInterval / managementInterval (§ 5.10.2.4) - takes timerel
+// (before, after, between), timeAt, endTimeAt (between: mandatory, after timeAt) and timeproperty (observedAt,
+// createdAt, modifiedAt, deletedAt). The members that select instances (lastN, ...) have nothing to select there.
+//
+static bool temporalQCheck(CorNode* temporalQP)
+{
+  OBJECT_CHECK(temporalQP, "Invalid Subscription", "'temporalQ' must be a JSON object");
+
+  CorNode* timerelP      = NULL;
+  CorNode* timeAtP       = NULL;
+  CorNode* endTimeAtP    = NULL;
+  CorNode* timepropertyP = NULL;
+
+  for (CorNode* memberP = temporalQP->value.head; memberP != NULL; memberP = memberP->next)
+  {
+    if      (strcmp(memberP->name, "timerel")      == 0) timerelP      = memberP;
+    else if (strcmp(memberP->name, "timeAt")       == 0) timeAtP       = memberP;
+    else if (strcmp(memberP->name, "endTimeAt")    == 0) endTimeAtP    = memberP;
+    else if (strcmp(memberP->name, "timeproperty") == 0) timepropertyP = memberP;
+    else
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+              "'temporalQ.%s' - a Context Source Registration Subscription's temporalQ takes timerel, timeAt, endTimeAt and timeproperty", memberP->name);
+      return false;
+    }
+  }
+
+  if ((timerelP == NULL) || (timerelP->type != CorString) ||
+      ((strcmp(timerelP->value.s, "before") != 0) && (strcmp(timerelP->value.s, "after") != 0) && (strcmp(timerelP->value.s, "between") != 0)))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ.timerel' must be before, after or between");
+    return false;
+  }
+
+  double timeAt = 0;
+  if ((timeAtP == NULL) || (timeAtP->type != CorString) || (ldCheckDateTime(timeAtP->value.s, &timeAt) == false))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ.timeAt' must be a DateTime");
+    return false;
+  }
+
+  if (strcmp(timerelP->value.s, "between") == 0)
+  {
+    double endTimeAt = 0;
+    if ((endTimeAtP == NULL) || (endTimeAtP->type != CorString) || (ldCheckDateTime(endTimeAtP->value.s, &endTimeAt) == false) || (endTimeAt <= timeAt))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ.endTimeAt' must be a DateTime after timeAt, with timerel between");
+      return false;
+    }
+  }
+  else if (endTimeAtP != NULL)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ.endTimeAt' goes with timerel between only");
+    return false;
+  }
+
+  if ((timepropertyP != NULL) &&
+      ((timepropertyP->type != CorString) ||
+       ((strcmp(timepropertyP->value.s, "observedAt") != 0) && (strcmp(timepropertyP->value.s, "createdAt")  != 0) &&
+        (strcmp(timepropertyP->value.s, "modifiedAt") != 0) && (strcmp(timepropertyP->value.s, "deletedAt")  != 0))))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ.timeproperty' must be observedAt, createdAt, modifiedAt or deletedAt");
+    return false;
+  }
+
+  return true;
+}
+
+
+
 bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFormatP, CorAlloc* kaP)
 {
   OBJECT_CHECK(subP, "Invalid Subscription", "Subscription payload must be a JSON object");
@@ -1086,6 +1161,11 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   CorNode* scopeQP        = NULL;
   CorNode* nameP          = NULL;
   CorNode* descriptionP   = NULL;
+  CorNode* csfP           = NULL;
+  CorNode* langP          = NULL;
+  CorNode* localOnlyP     = NULL;
+  CorNode* splitEntitiesP = NULL;
+  CorNode* temporalQP     = NULL;
 
   for (CorNode* childP = subP->value.head; childP != NULL; childP = childP->next)
   {
@@ -1202,6 +1282,16 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
 #endif
     else if (term == CorTermQ)
       DUPLICATE_CHECK(qP, "q", childP);
+    else if (term == CorTermCsf)
+      DUPLICATE_CHECK(csfP, "csf", childP);
+    else if (term == CorTermLang)
+      DUPLICATE_CHECK(langP, "lang", childP);
+    else if (term == CorTermLocalOnly)
+      DUPLICATE_CHECK(localOnlyP, "localOnly", childP);
+    else if (term == CorTermSplitEntities)
+      DUPLICATE_CHECK(splitEntitiesP, "splitEntities", childP);
+    else if (term == CorTermTemporalQ)
+      DUPLICATE_CHECK(temporalQP, "temporalQ", childP);
     else if (term == CorTermExpandValues)
       DUPLICATE_CHECK(expandValuesP, "expandValues", childP);
     else if (term == CorTermLangProperties)
@@ -1528,6 +1618,64 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
 
     if ((scopeQP->value.s[0] != 0) && (ldScopeExprParse(scopeQP->value.s, kaP) == NULL))
       return false;  // ldScopeExprParse has filled in the error
+  }
+
+  //
+  // csf (§ 5.2.12): a query string (§ 7.2.3), matched against registrations. Not checked, it was stored as it came and
+  // parsed again at cache time, where an error had nowhere to go: the create answered 201 with an error body
+  //
+  if (csfP != NULL)
+  {
+    STRING_CHECK(csfP, "Invalid Subscription", "'csf' must be a string");
+
+    if (ldQParse(csfP->value.s, kaP) == NULL)
+    {
+      corRest.out.problemTitle = "Invalid Subscription";   // the parser's title names q - this is the csf
+      return false;
+    }
+  }
+
+  //
+  // lang (§ 5.2.12, a language filter as per § 7.2.7): a string
+  //
+  if (langP != NULL)
+  {
+    STRING_CHECK(langP, "Invalid Subscription", "'lang' must be a string");
+
+    if (langP->value.s[0] == 0)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'lang' must not be empty");
+      return false;
+    }
+  }
+
+  //
+  // localOnly, splitEntities (§ 5.2.12): booleans
+  //
+  if ((localOnlyP != NULL) && (localOnlyP->type != CorBoolean))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'localOnly' must be a boolean");
+    return false;
+  }
+  if ((splitEntitiesP != NULL) && (splitEntitiesP->type != CorBoolean))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'splitEntities' must be a boolean");
+    return false;
+  }
+
+  //
+  // temporalQ (§ 5.2.12): "to be used only in Context Source Registration Subscriptions"
+  //
+  if (temporalQP != NULL)
+  {
+    if ((op != LdOpCreateCsourceSubscription) && (op != LdOpUpdateCsourceSubscription))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ' is for a Context Source Registration Subscription only (§ 5.2.12)");
+      return false;
+    }
+
+    if (temporalQCheck(temporalQP) == false)
+      return false;
   }
 
   //
