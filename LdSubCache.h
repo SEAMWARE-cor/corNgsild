@@ -236,6 +236,9 @@ typedef struct LdSubCacheItem
                                             // v2ActionType
   bool                      v2ActionType;   // each attribute the change wrote carries x-ngsiv2-actionType: "append" (created),
                                             // "update" (modified), "delete" (deleted, or the entity deleted)
+  bool                      splitEntities;  // § 5.2.12 splitEntities - the member, or the deployment's default (ldSubSplitEntities):
+                                            // a subordinate gets no q/geoQ/scopeQ and no notification attributes/pick/omit, and
+                                            // the broker assembles each notified entity from every source before it filters
 } LdSubCacheItem;
 
 

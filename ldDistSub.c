@@ -223,6 +223,68 @@ static void endpointForRemote(CorNode* notifP, bool dropUri)
 
 // -----------------------------------------------------------------------------
 //
+// splitReduce - a subordinate of a subscription with split entities (§ 10.5.x, splitEntities true)
+//
+// A Context Source may hold a part of an entity only: the members that filter on the entity's content - q, geoQ
+// and scopeQ - are removed, and so are the notification's attributes, pick and omit. The broker filters the
+// entity it assembles from every source (postExNotification). It merges the parts by § 4.5.5.3, which needs
+// each attribute whole and its modifiedAt: the subordinate notifies normalized, with sysAttrs - and none of
+// the members that reshape a notification (join, joinLevel, endpoint accept, the NGSIv2 renderings), which
+// the broker applies when it notifies the subscriber.
+//
+// A PATCH fragment (whole false): only the members it carries - a format or a sysAttrs it changes is kept at
+// normalized / true.
+//
+static void splitReduce(CorNode* subP, bool whole)
+{
+  const char* subNames[] = { "q", "geoQ", "scopeQ", NULL };
+
+  for (int ix = 0; subNames[ix] != NULL; ix++)
+  {
+    CorNode* nodeP = corTreeLookup(subP, subNames[ix]);
+
+    if (nodeP != NULL)
+      corTreeChildRemove(subP, nodeP);
+  }
+
+  CorNode* notifP = corTreeLookup(subP, LD_VOCAB_NOTIFICATION);
+
+  if ((notifP == NULL) || (notifP->type != CorObject))
+    return;
+
+  const char* notifNames[] = { LD_VOCAB_ATTRIBUTES, "pick", "omit", "join", "joinLevel", "geometryProperty", "showChanges",
+                               "x-ngsiv2-metadata", "x-ngsiv2-covered", "x-ngsiv2-onlyChangedAttrs", NULL };
+
+  for (int ix = 0; notifNames[ix] != NULL; ix++)
+  {
+    CorNode* nodeP = corTreeLookup(notifP, notifNames[ix]);
+
+    if (nodeP != NULL)
+      corTreeChildRemove(notifP, nodeP);
+  }
+
+  CorNode* formatP   = corTreeLookup(notifP, LD_VOCAB_FORMAT);
+  CorNode* sysAttrsP = corTreeLookup(notifP, "sysAttrs");
+
+  if (formatP != NULL)   corTreeChildRemove(notifP, formatP);
+  if (sysAttrsP != NULL) corTreeChildRemove(notifP, sysAttrsP);
+
+  if ((whole == true) || (formatP != NULL))
+    corTreeChildAdd(notifP, corTreeString(corRest.kallocP, LD_VOCAB_FORMAT, "normalized"));
+  if ((whole == true) || (sysAttrsP != NULL))
+    corTreeChildAdd(notifP, corTreeBoolean(corRest.kallocP, "sysAttrs", true));
+
+  CorNode* endpointP = corTreeLookup(notifP, LD_VOCAB_ENDPOINT);
+  CorNode* acceptP   = (endpointP != NULL) ? corTreeLookup(endpointP, "accept") : NULL;
+
+  if (acceptP != NULL)
+    corTreeChildRemove(endpointP, acceptP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // derivedSubBody - build the JSON-LD body for the derived subscription
 //
 // corTreeClones the local sub tree, strips broker-internal fields ("status",
@@ -280,6 +342,9 @@ static char* derivedSubBody(LdSubCacheItem* itemP,
     uriP->value.s = (char*) callbackUri;
 
   endpointForRemote(notifP, false);
+
+  if (itemP->splitEntities == true)
+    splitReduce(clone, true);
 
   // Filter narrowing: replace parent's entities[] with the parent×reg
   // intersection. Pre-validated non-empty by the caller.
@@ -532,6 +597,8 @@ int ldDistSubCascadeDelete(LdSubCacheItem* itemP, LdRegCache* regCacheP, const c
 // (status, jsonldContext) that don't belong on the wire — strip them
 // before render, then prepend @context for the receiver.
 //
+// NULL: nothing for the subordinates - a PATCH of what they do not carry (split entities: q, geoQ, scopeQ).
+//
 static char* patchBody(LdSubCacheItem* itemP, CorNode* fragmentP, int* bodyLenP)
 {
   CorNode* clone = corTreeClone(corRest.kallocP, fragmentP);
@@ -548,6 +615,9 @@ static char* patchBody(LdSubCacheItem* itemP, CorNode* fragmentP, int* bodyLenP)
   CorNode* jcrP = corTreeLookup(clone, "_jcResolved");
   if (jcrP != NULL) corTreeChildRemove(clone, jcrP);
 
+  if (itemP->splitEntities == true)
+    splitReduce(clone, false);
+
   CorNode* notifP = corTreeLookup(clone, LD_VOCAB_NOTIFICATION);
   if (notifP != NULL)
   {
@@ -560,6 +630,9 @@ static char* patchBody(LdSubCacheItem* itemP, CorNode* fragmentP, int* bodyLenP)
   CorNode* atCtxP2 = corTreeLookup(clone, "@context");
   if (atCtxP2 != NULL)
     corTreeChildRemove(clone, atCtxP2);
+
+  if (clone->value.head == NULL)    // nothing for the subordinates (split entities: a PATCH of q only)
+    return NULL;
 
   int   sz  = corJsonFastRenderSize(clone) + 1;
   char* buf = (char*) corAlloc(&corRest.kalloc, sz);
@@ -622,6 +695,12 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
   int   bodyLen = 0;
   char* body    = patchBody(itemP, fragmentP, &bodyLen);  // for kept subordinates
 
+  //
+  // splitEntities changed: what the subordinates carry changes with it (splitReduce) - a PATCH cannot remove a
+  // member (q, attributes, ...), nor put one back that was never sent. Each is deleted and created again.
+  //
+  bool recreate = (corTreeLookup(fragmentP, "splitEntities") != NULL);
+
   // Both passes touch the reg cache (ldRegCacheItemLookup + the Pass-2
   // itemList walk) and do inline remote I/O against the looked-up items;
   // hold the reg rdlock across both. Top-level reg lock — the sub-side
@@ -642,13 +721,20 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
     LdRegCacheItem* regP = (sub->regId != NULL) ? ldRegCacheItemLookup(regCacheP, sub->regId) : NULL;
 
     bool stillMatches = false;
-    if ((regP != NULL) && (regP->endpoint != NULL) && (itemP->localOnly == false))   // localOnly: every subordinate goes
+    if ((regP != NULL) && (regP->endpoint != NULL) && (itemP->localOnly == false) && (recreate == false))   // localOnly: every subordinate goes
     {
       CorNode* narrowed = narrowEntities(itemP, regP, corRest.kallocP);
       stillMatches = (narrowed != NULL);
     }
 
-    if (stillMatches && body != NULL && sub->remoteSubId != NULL)
+    if (stillMatches && (body == NULL || sub->remoteSubId == NULL))    // nothing to send it
+    {
+      prevP = &sub->next;
+      sub   = sub->next;
+      continue;
+    }
+
+    if (stillMatches)
     {
       char*       url         = buildSubUrl(regP, sub->remoteSubId);
       const char* errorDetail = NULL;

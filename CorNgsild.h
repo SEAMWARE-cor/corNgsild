@@ -428,6 +428,15 @@ extern bool ldSplitEntities;
 
 // -----------------------------------------------------------------------------
 //
+// ldSubSplitEntities - the deployment's default of a Subscription's splitEntities (§ 5.2.12), default false
+// (--subSplitEntities). A query's default is ldSplitEntities - a different thing.
+//
+extern bool ldSubSplitEntities;
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldOrderDistributed - global flag, default FALSE (TS 104 175 § 10.4.3.4 / § 11.3.3.4: orderBy outside the local
 // scope is BadRequestData). Set to true via --orderDistributed: orderBy without local=true is accepted and the
 // broker orders the merged results of its Context Sources.

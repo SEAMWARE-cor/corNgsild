@@ -1928,6 +1928,63 @@ void ldSubscriptionNotifyBatch(LdSubCache*           cacheP,
 
 // -----------------------------------------------------------------------------
 //
+// ldSubscriptionNotifyAssembled - notify one subscription of entities the broker assembled (split entities)
+//
+// The entities a Context Source notified for a subordinate of itemP, each assembled from every source (storage
+// shape) - the subordinate was not given the filters (ldDistSub, splitReduce): q, geoQ and scopeQ are applied
+// here, to the whole entity, and the notification is rendered as one of the subscription's own (format,
+// attributes, pick/omit, join, ...). No change report: a Context Source's notification does not carry one.
+//
+// itemP is pinned by the caller. Returns the number of entities notified (0: none matched, nothing sent).
+//
+int ldSubscriptionNotifyAssembled(LdSubCache* cacheP, LdSubCacheItem* itemP, CorNode** entityV, int entityN)
+{
+  if ((itemP == NULL) || (entityN <= 0))
+    return 0;
+
+  LdNotifyPendingEntry*  pendingV = (LdNotifyPendingEntry*)  corAlloc(&corRest.kalloc, entityN * sizeof(LdNotifyPendingEntry));
+  LdNotifyPendingEntry** matched  = (LdNotifyPendingEntry**) corAlloc(&corRest.kalloc, entityN * sizeof(LdNotifyPendingEntry*));
+  int                    matchedN = 0;
+
+  memset(pendingV, 0, entityN * sizeof(LdNotifyPendingEntry));
+
+  for (int ix = 0; ix < entityN; ix++)
+  {
+    CorNode* entityP = entityV[ix];
+
+    if (entityP == NULL)
+      continue;
+
+    if (itemP->scopeExpr != NULL)
+    {
+      if (!ldEntityMatchScope(corTreeLookup(entityP, LD_VOCAB_SCOPE), itemP->scopeExpr))
+        continue;
+    }
+
+    if ((itemP->qExpr != NULL) && (ldEntityMatchQ(entityP, itemP->qExpr) == false))
+      continue;
+
+    if ((itemP->geoRel != NULL) && (cacheP != NULL) && (cacheP->geoMatchFunc != NULL))
+    {
+      if (!cacheP->geoMatchFunc(entityP, itemP->geoRel, itemP->geoGeometry, itemP->geoCoordinates, itemP->geoProperty))
+        continue;
+    }
+
+    pendingV[ix].entityP = entityP;
+    pendingV[ix].op      = LdNotifyEntityUpdate;
+    matched[matchedN++]  = &pendingV[ix];
+  }
+
+  if (matchedN > 0)
+    notificationSendMany(itemP, matched, matchedN);
+
+  return matchedN;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // § 5.2.x throttling — coalesce-to-latest flush
 //
 // A throttled subscription never sends from the synchronous change-driven path

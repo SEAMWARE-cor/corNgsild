@@ -170,6 +170,16 @@ extern void ldSubscriptionNotifyBatch(LdSubCache*           cacheP,
 
 // -----------------------------------------------------------------------------
 //
+// ldSubscriptionNotifyAssembled - notify one (pinned) subscription of entities the broker assembled from every
+// source (split entities, storage shape): its q, geoQ and scopeQ applied, rendered as its own notification.
+// Returns the number of entities notified.
+//
+extern int ldSubscriptionNotifyAssembled(LdSubCache* cacheP, LdSubCacheItem* itemP, CorNode** entityV, int entityN);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldSubscriptionUpdateMayMatch - could an update of the entity notify any subscription
 //
 // What a PATCH knows before it reads the entity back: its id, its type and the change report. The
