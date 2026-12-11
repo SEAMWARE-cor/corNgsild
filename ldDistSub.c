@@ -429,6 +429,10 @@ int ldDistSubFanout(LdSubCacheItem*      itemP,
   if (ldDistributed == false)
     return 0;
 
+  // localOnly (§ 5.2.12): the subscription pertains to the local entities only - no subordinates
+  if (itemP->localOnly == true)
+    return 0;
+
   int forwarded = 0;
 
   // Reg-cache walk under its rdlock — top-level reg lock (the sub-side
@@ -638,7 +642,7 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
     LdRegCacheItem* regP = (sub->regId != NULL) ? ldRegCacheItemLookup(regCacheP, sub->regId) : NULL;
 
     bool stillMatches = false;
-    if (regP != NULL && regP->endpoint != NULL)
+    if ((regP != NULL) && (regP->endpoint != NULL) && (itemP->localOnly == false))   // localOnly: every subordinate goes
     {
       CorNode* narrowed = narrowEntities(itemP, regP, corRest.kallocP);
       stillMatches = (narrowed != NULL);
@@ -692,7 +696,7 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
   // already have a subordinate (parent.entities[] grew, or a CSR was
   // registered after this sub but before the patch took effect).
   //
-  if (itemP->subId != NULL && itemP->entitySelectors != NULL && ldBrokerHttpEndpoint != NULL)
+  if (itemP->subId != NULL && itemP->entitySelectors != NULL && ldBrokerHttpEndpoint != NULL && itemP->localOnly == false)
   {
     for (LdRegCacheItem* regP = regCacheP->itemList; regP != NULL; regP = regP->next)
     {
@@ -768,6 +772,8 @@ int ldDistSubOnRegCreate(LdSubCache*          subCacheP,
   for (LdSubCacheItem* itemP = subCacheP->itemList; itemP != NULL; itemP = itemP->next)
   {
     if (itemP->subId == NULL || itemP->entitySelectors == NULL)
+      continue;
+    if (itemP->localOnly == true)                                      // § 5.2.12: local entities only
       continue;
     if (!regHasMatchingType(itemP, regItemP))
       continue;

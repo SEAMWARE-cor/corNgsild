@@ -34,7 +34,7 @@
 #include "corNgsild/LdScopeExpr.h"                      // ldScopeExprParseStored
 #include "corNgsild/LdGeoRel.h"                         // ldGeoRelParse
 #include "corNgsild/LdTypeExpr.h"                       // ldTypeExprParse
-#include "corNgsild/ldCheckDateTime.h"                  // ldCheckDateTime
+#include "corNgsild/ldCheckDateTime.h"                  // ldCheckDateTime, ldIsoToNanoseconds
 #include "corJsonld/corLdExpand.h"                       // corLdExpand, corLdAlreadyExpanded
 #include "corNgsild/ldSubscriptionNotify.h"              // ldTriggerFromString
 #include "corNgsild/ldConformanceDowngrade.h"            // ldConformanceParse
@@ -699,6 +699,35 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   // Subscription-level lang (§ 4.15) — applied to LanguageMap attrs at notify time.
   CorNode* langP = corTreeLookup(itemP->subTree, "lang");
   itemP->lang = (langP != NULL && langP->type == CorString) ? langP->value.s : NULL;
+
+  // localOnly (§ 5.2.12) - the local entities only: never fanned out to Context Sources (ldDistSub)
+  CorNode* localOnlyP = corTreeLookup(itemP->subTree, "localOnly");
+  itemP->localOnly = (localOnlyP != NULL) && (localOnlyP->type == CorBoolean) && (localOnlyP->value.b == true);
+
+  // temporalQ (§ 5.2.12) - a Context Source Registration Subscription's: matched against a registration's
+  // observationInterval / managementInterval (ldCsrTemporalMatch). Validated by ldCheckSubscription.
+  itemP->tqTimerel      = NULL;
+  itemP->tqTimeproperty = NULL;
+  itemP->tqTimeAtNs     = 0;
+  itemP->tqEndTimeAtNs  = 0;
+  CorNode* temporalQP = corTreeLookup(itemP->subTree, "temporalQ");
+  if ((temporalQP != NULL) && (temporalQP->type == CorObject))
+  {
+    CorNode* timerelP      = corTreeLookup(temporalQP, "timerel");
+    CorNode* timeAtP       = corTreeLookup(temporalQP, "timeAt");
+    CorNode* endTimeAtP    = corTreeLookup(temporalQP, "endTimeAt");
+    CorNode* timepropertyP = corTreeLookup(temporalQP, "timeproperty");
+
+    if ((timerelP != NULL) && (timerelP->type == CorString) && (timeAtP != NULL) && (timeAtP->type == CorString))
+    {
+      itemP->tqTimerel  = timerelP->value.s;
+      itemP->tqTimeAtNs = (uint64_t) ldIsoToNanoseconds(timeAtP->value.s);
+      if ((endTimeAtP != NULL) && (endTimeAtP->type == CorString))
+        itemP->tqEndTimeAtNs = (uint64_t) ldIsoToNanoseconds(endTimeAtP->value.s);
+      if ((timepropertyP != NULL) && (timepropertyP->type == CorString))
+        itemP->tqTimeproperty = timepropertyP->value.s;
+    }
+  }
 
   // datasetId: list of dataset IDs to include in notifications (NULL = all instances)
   // Values are URIs or "@none" (default instance) — no expansion needed.
