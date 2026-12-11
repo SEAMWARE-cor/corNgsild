@@ -1689,6 +1689,13 @@ static void ldRenderHook(void)
 
   bool injectCtxIntoBody = acceptLdJson || (acceptGeoJson && !preferBodyJson);
 
+  //
+  // A route whose response is no JSON-LD document (an API plugin's own API - NGSIv2): compacted as above, its names
+  // short, but no @context goes with it - no inline @context, no Link header
+  //
+  if ((corRest.serviceP != NULL) && (corRest.serviceP->options.features.noLdContext == 1))
+    return;
+
   if (injectCtxIntoBody && ctxUrl != NULL)
   {
     if (treeP->type == CorArray)
