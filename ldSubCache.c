@@ -567,6 +567,9 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     itemP->maxFailsLimit = (int) maxFailsP->value.i;
 #endif
 
+  CorNode* oneshotP = corTreeLookup(itemP->subTree, "oneshot");
+  itemP->oneshot = ((oneshotP != NULL) && (oneshotP->type == CorBoolean) && (oneshotP->value.b == true));
+
   //
   // Extract state fields (borrowed pointers into cloned tree)
   //

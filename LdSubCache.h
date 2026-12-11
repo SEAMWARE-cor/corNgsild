@@ -228,6 +228,8 @@ typedef struct LdSubCacheItem
   char*                     tqTimeproperty; //   timerel, timeproperty (NULL: observedAt), timeAt and endTimeAt (ns),
   uint64_t                  tqTimeAtNs;     //   matched against a registration's observationInterval / managementInterval
   uint64_t                  tqEndTimeAtNs;  //   (ldCsrTemporalMatch). tqTimerel NULL: no temporalQ
+  bool                      oneshot;        // oneshot: the first notification pauses it (status, claimed atomically when it is
+                                            // sent) - isActive false until a PATCH sets it true, for one more
 } LdSubCacheItem;
 
 

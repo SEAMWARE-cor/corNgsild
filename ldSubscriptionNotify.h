@@ -147,13 +147,14 @@ extern LdNotifyFilterHook ldNotifyFilterHook;
 
 // -----------------------------------------------------------------------------
 //
-// LdSubStoppedHook - the broker stores that a subscription was stopped (x-ngsiv2-maxFailsLimit reached, its status
-// LdSubStatusStopped): isActive false and status "stopped" in its stored document. tenantP: the tenant notifying.
+// LdSubStatusHook - the broker stores the status corNgsild gave a subscription itself (itemP->status): stopped
+// (LdSubStatusStopped, x-ngsiv2-maxFailsLimit reached) or paused (LdSubStatusPaused, oneshot notified) - isActive false
+// and the status in its stored document. tenantP: the tenant notifying.
 // NULL: not stored - the subscription is notified again after a restart.
 //
-typedef void (*LdSubStoppedHook)(LdSubCacheItem* itemP, void* tenantP);
+typedef void (*LdSubStatusHook)(LdSubCacheItem* itemP, void* tenantP);
 
-extern LdSubStoppedHook ldSubStoppedHook;
+extern LdSubStatusHook ldSubStatusHook;
 
 
 

@@ -26,6 +26,7 @@
 static const CorLdCoreTerm extensionTermV[] =
 {
   { "langProperties",  NULL },   // spec-doubts #134 - a q [..] under these attributes is a language tag
+  { "oneshot",         NULL },   // a Subscription that notifies once, then is paused (LdSubCacheItem.oneshot)
 #if COR_WITH_NGSIV2_FORMATS
   { "x-ngsiv2-httpCustom", "@json" },   // ldNotifyV2.h - an NGSIv2 custom notification's template, verbatim
   { "x-ngsiv2-typePattern", NULL },     // ldEntityMatchTypePattern - an entities[] item's regular expression on the type

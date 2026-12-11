@@ -293,6 +293,7 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermV2OnlyChangedAttrs]             = "x-ngsiv2-onlyChangedAttrs",
   [CorTermV2Covered]                      = "x-ngsiv2-covered",
   [CorTermV2MaxFailsLimit]                = "x-ngsiv2-maxFailsLimit",
+  [CorTermOneshot]                        = "oneshot",
 };
 
 
