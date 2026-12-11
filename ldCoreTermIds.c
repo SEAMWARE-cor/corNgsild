@@ -292,6 +292,7 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermV2NotifyOn]                     = "x-ngsiv2-notifyOn",
   [CorTermV2OnlyChangedAttrs]             = "x-ngsiv2-onlyChangedAttrs",
   [CorTermV2Covered]                      = "x-ngsiv2-covered",
+  [CorTermV2Metadata]                     = "x-ngsiv2-metadata",
   [CorTermV2MaxFailsLimit]                = "x-ngsiv2-maxFailsLimit",
   [CorTermOneshot]                        = "oneshot",
 };

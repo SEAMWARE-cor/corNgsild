@@ -535,6 +535,74 @@ static CorNode* deletedInstanceMarker(LdSubCacheItem* itemP, CorNode* instP, con
 
 
 
+#if COR_WITH_NGSIV2_FORMATS
+// -----------------------------------------------------------------------------
+//
+// actionTypeSet - an attribute of a notification's entity (an object, or the array of its instances) marked with the
+// kind of change that wrote it: x-ngsiv2-actionType, once
+//
+static void actionTypeSet(CorNode* attrP, const char* actionType)
+{
+  bool     array = (attrP->type == CorArray);
+  CorNode* instP = array ? attrP->value.head : attrP;
+
+  for (; instP != NULL; instP = array ? instP->next : NULL)
+  {
+    if ((instP->type == CorObject) && (corTreeLookup(instP, "x-ngsiv2-actionType") == NULL))
+      corTreeChildAdd(instP, corTreeString(corRest.kallocP, "x-ngsiv2-actionType", actionType));
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// v2ActionTypeAdd - NGSIv2's actionType (notification.x-ngsiv2-metadata names it): each attribute of the notification's
+// entity that the change wrote is marked with how - "append" (created), "update" (modified), "delete" (deleted)
+//
+// An entity created: every attribute is "append"; deleted: "delete". An update: the attributes of its change report;
+// one with no report (a throttled notification, the entity as it is now) marks nothing.
+//
+static void v2ActionTypeAdd(CorNode* entityP, LdNotifyOp op, LdMergeReport* reportP)
+{
+  if (op != LdNotifyEntityUpdate)
+  {
+    const char* actionType = (op == LdNotifyEntityCreate) ? "append" : "delete";
+
+    for (CorNode* attrP = entityP->value.head; attrP != NULL; attrP = attrP->next)
+    {
+      if ((attrP->name != NULL) && ((ldTermClass[ldTermId(attrP)] & LD_TC_ENTITY_MEMBER) == 0) && ((attrP->type == CorObject) || (attrP->type == CorArray)))
+        actionTypeSet(attrP, actionType);
+    }
+
+    return;
+  }
+
+  if ((reportP == NULL) || (reportP->changes == NULL))
+    return;
+
+  for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next)
+  {
+    CorNode* nameP   = corTreeLookup(chP, "attr");
+    CorNode* reasonP = corTreeLookup(chP, "reason");
+
+    if ((nameP == NULL) || (nameP->type != CorString) || (reasonP == NULL) || (reasonP->type != CorString))
+      continue;
+
+    CorNode* attrP = corTreeLookup(entityP, nameP->value.s);
+
+    if ((attrP == NULL) || ((ldTermClass[ldTermId(attrP)] & LD_TC_ENTITY_MEMBER) != 0) || ((attrP->type != CorObject) && (attrP->type != CorArray)))
+      continue;
+
+    if      (strcmp(reasonP->value.s, "attributeCreated") == 0)  actionTypeSet(attrP, "append");
+    else if (strcmp(reasonP->value.s, "attributeDeleted") == 0)  actionTypeSet(attrP, "delete");
+    else                                                         actionTypeSet(attrP, "update");
+  }
+}
+#endif
+
+
+
 // -----------------------------------------------------------------------------
 //
 // buildNotifDataEntry - clone + transform one entity for a notification's data[]
@@ -662,6 +730,11 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
           corTreeChildAdd(out, arrayP);
       }
     }
+
+#if COR_WITH_NGSIV2_FORMATS
+    if (itemP->v2ActionType)
+      v2ActionTypeAdd(out, op, NULL);
+#endif
 
     return out;
   }
@@ -1055,6 +1128,12 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
       childP = nextP;
     }
   }
+
+  //
+  // NGSIv2's actionType (notification.x-ngsiv2-metadata): how the change wrote each attribute
+  //
+  if (itemP->v2ActionType)
+    v2ActionTypeAdd(entityClone, op, reportP);
 #endif
 
   // notification.pick / notification.omit (§ 5.2.14, § 4.21) — entity-member

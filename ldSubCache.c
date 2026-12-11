@@ -772,6 +772,23 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 
     CorNode* coveredP = corTreeLookup(notifP, "x-ngsiv2-covered");
     itemP->v2Covered = (coveredP != NULL) && (coveredP->type == CorBoolean) && (coveredP->value.b == true);
+
+    //
+    // x-ngsiv2-metadata - the names as given (the plugin expands them as it expands an NGSIv2 request's); its builtin
+    // names set what the broker gives the plugin: the times (sysAttrs), the previous values (showChanges), the kind of
+    // each change (v2ActionType)
+    //
+    itemP->v2MetadataV  = watchedAttrsExtract(corTreeLookup(notifP, "x-ngsiv2-metadata"));
+    itemP->v2ActionType = false;
+
+    for (int ix = 0; (itemP->v2MetadataV != NULL) && (itemP->v2MetadataV[ix] != NULL); ix++)
+    {
+      const char* name = itemP->v2MetadataV[ix];
+
+      if      ((strcmp(name, "dateCreated") == 0) || (strcmp(name, "dateModified") == 0))  itemP->sysAttrs     = true;
+      else if (strcmp(name, "previousValue") == 0)                                         itemP->showChanges  = true;
+      else if (strcmp(name, "actionType") == 0)                                            itemP->v2ActionType = true;
+    }
 #endif
 
     //
@@ -1280,6 +1297,9 @@ static void cacheItemFree(LdSubCacheItem* itemP)
 
   if (itemP->notifOmitV != NULL)
     free(itemP->notifOmitV);
+
+  if (itemP->v2MetadataV != NULL)
+    free(itemP->v2MetadataV);    // array only — strings are borrowed
 
   ldSubCacheSubordinatesFree(itemP->subordinateP);
 

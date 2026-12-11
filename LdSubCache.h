@@ -230,6 +230,12 @@ typedef struct LdSubCacheItem
   uint64_t                  tqEndTimeAtNs;  //   (ldCsrTemporalMatch). tqTimerel NULL: no temporalQ
   bool                      oneshot;        // oneshot: the first notification pauses it (status, claimed atomically when it is
                                             // sent) - isActive false until a PATCH sets it true, for one more
+  char**                    v2MetadataV;    // notification.x-ngsiv2-metadata, the names as given, NULL-terminated; NULL: absent.
+                                            // The NGSIv2 API plugin shows these metadata. Its builtin names set what the broker
+                                            // gives: dateCreated/dateModified sysAttrs, previousValue showChanges, actionType
+                                            // v2ActionType
+  bool                      v2ActionType;   // each attribute the change wrote carries x-ngsiv2-actionType: "append" (created),
+                                            // "update" (modified), "delete" (deleted, or the entity deleted)
 } LdSubCacheItem;
 
 
