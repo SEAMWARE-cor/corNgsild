@@ -41,7 +41,6 @@
 #define LD_PARAM_FORMAT          (1ULL << 18)
 #define LD_PARAM_ENTITY_MAP      (1ULL << 19)
 #define LD_PARAM_LOCAL           (1ULL << 20)
-#define LD_PARAM_VIA             (1ULL << 21)
 #define LD_PARAM_DELETE_ALL      (1ULL << 22)
 #define LD_PARAM_TIMEPROPERTY    (1ULL << 23)
 #define LD_PARAM_TIMEREL         (1ULL << 24)
@@ -107,7 +106,6 @@
   | LD_PARAM_ENTITY_MAP  \
   | LD_PARAM_ENTITY_MAP_LIFETIME \
   | LD_PARAM_LOCAL       \
-  | LD_PARAM_VIA         \
   | LD_PARAM_SYSATTRS       \
   | LD_PARAM_DATASETID      \
   | LD_PARAM_GOAL           \
@@ -192,7 +190,6 @@
   | LD_PARAM_OFFSET              \
   | LD_PARAM_COUNT               \
   | LD_PARAM_LOCAL               \
-  | LD_PARAM_VIA                 \
   | LD_PARAM_AGGR_METHODS        \
   | LD_PARAM_AGGR_PERIOD_DURATION \
   )
@@ -299,7 +296,6 @@
   | LD_PARAM_LOCAL       \
   | LD_PARAM_DROP        \
   | LD_PARAM_KEEP        \
-  | LD_PARAM_VIA         \
   )
 
 #define LD_PARAMS_PATCH_ENTITY  \
