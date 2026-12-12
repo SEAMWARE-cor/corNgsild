@@ -1332,7 +1332,7 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
 #endif
 
   //
-  // A custom notification (x-ngsiv2-httpCustom) may name its own URL
+  // A custom notification (x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom) may name its own URL - an MQTT one its topic
   //
   const char* url = ((v2BodyP != NULL) && (v2BodyP->url != NULL)) ? v2BodyP->url : itemP->endpointUri;
 

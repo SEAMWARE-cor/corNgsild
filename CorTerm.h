@@ -345,6 +345,11 @@ typedef enum CorTerm
   // startup (ldExtensionTermsAdd, COR_WITH_NGSIV2_FORMATS)
   CorTermV2Metadata,                       // x-ngsiv2-metadata
 
+  // A Subscription's custom notification over MQTT as NGSIv2 has it (an mqtt:// notification.endpoint's member,
+  // ldNotifyV2.h): the topic and the payload templates - a core term typed @json at startup (ldExtensionTermsAdd,
+  // COR_WITH_NGSIV2_FORMATS): kept verbatim
+  CorTermV2MqttCustom,                     // x-ngsiv2-mqttCustom
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 
