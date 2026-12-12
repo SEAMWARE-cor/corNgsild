@@ -1160,6 +1160,17 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
       corTreeChildAdd(instOutP, showV[ix].prevP);
   }
 
+#if COR_WITH_NGSIV2_FORMATS
+  //
+  // An NGSIv2 custom notification (x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom): the whole entity, as it is before the
+  // projections below (every attribute, every metadata, the previous values) - the context of its template's macros
+  //
+  CorNode* v2ContextP = NULL;
+
+  if (ldFormatIsV2(itemP->format) && ((itemP->v2HttpCustom != NULL) || (itemP->v2MqttCustom != NULL)))
+    v2ContextP = corTreeClone(corRest.kallocP, entityClone);
+#endif
+
   const char* geomIri = geoJsonGeomIri(itemP);    // GeoJSON: the geometry's GeoProperty, kept through the projection
 
   if (itemP->notifAttrsV != NULL)
@@ -1262,6 +1273,14 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   // selected language before format conversion.
   if (itemP->lang != NULL && itemP->lang[0] != 0)
     ldLangReduce(entityClone, itemP->lang, &corRest.kalloc);
+
+#if COR_WITH_NGSIV2_FORMATS
+  if (v2ContextP != NULL)         // x-ngsiv2-context: taken off by the NGSIv2 API plugin before it renders the entity
+  {
+    ldNodeRename(v2ContextP, "x-ngsiv2-context");
+    corTreeChildAdd(entityClone, v2ContextP);
+  }
+#endif
 
   // Format conversion is deferred to notificationSendMany — it has to run
   // AFTER the linked-entity hook attaches `entity` to Relationship
