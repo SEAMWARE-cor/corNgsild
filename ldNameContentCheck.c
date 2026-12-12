@@ -29,7 +29,7 @@
 // it.
 //
 #include <stdbool.h>                                     // bool
-#include <string.h>                                      // strchr, strcmp
+#include <string.h>                                      // strlen, strcmp
 
 #include "corTree/CorNode.h"                             // CorNode
 #include "corTree/corTreeLookup.h"                       // corTreeLookup
@@ -37,6 +37,7 @@
 #include "corNgsild/ldError.h"                            // ldError
 #include "corNgsild/LdProblem.h"                          // LD_ERROR_BAD_REQUEST_DATA
 #include "corNgsild/LdVocab.h"                            // LD_VOCAB_*
+#include "corNgsild/ldCheckUri.h"                          // ldUriValid
 #include "corNgsild/ldNameContentCheck.h"                 // Own interface
 
 
@@ -110,26 +111,10 @@ bool ldIsValidName(const char* name)
 {
   if (name == NULL || name[0] == 0) return false;
 
-  // IRIs (post-JSON-LD expansion) are accepted unconditionally — URI
-  // rules apply, not name rules.
-  if (strstr(name, "://") != NULL) return true;
+  // 1. A URI is a long name: accepted (any URI - https://..., urn:..., prefix:name too).
+  if (ldUriValid(name) == true) return true;
 
-  // Spec § 4.6.2 ABNF defines a single "prefix:name" form, but in
-  // practice URN-style multi-segment identifiers (urn:ns:foo:bar) show
-  // up as attribute names. We accept any number of ':'-separated
-  // segments as long as each segment is a valid name segment and no
-  // two colons are consecutive (empty segment).
-  size_t len = strlen(name);
-  const char* end = name + len;
-  const char* segStart = name;
-
-  while (segStart < end)
-  {
-    const char* colon = strchr(segStart, ':');
-    const char* segEnd = (colon != NULL) ? colon : end;
-    if (!nameSegmentOk(segStart, segEnd)) return false;
-    if (colon == NULL) break;
-    segStart = colon + 1;
-  }
-  return true;
+  // 2. Else a short name: a letter, then letters, digits or '_' (TS 104 175 5.2.2.3) - no ':' (a prefix:name is a
+  //    URI, step 1). 3. Else invalid.
+  return nameSegmentOk(name, name + strlen(name));
 }
