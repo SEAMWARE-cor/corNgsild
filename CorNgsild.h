@@ -254,6 +254,13 @@ typedef struct CorNgsild
   bool    rawResponse;  // true => renderHook skips ldEntityToApi (used for subscription responses)
   bool    entityMapOnly; // true => GET|POST /entityMaps: query + return the EntityMap (not entities)
 
+  // An API plugin's word on an Append Entity Attributes it runs for its own route (the NGSIv2 API plugin's updates):
+  // called by the routine with the entity it read (storedP, storage form) and the attributes to write (attrsP, API form,
+  // names expanded), before anything is written - one read of the entity for both. It may change or remove
+  // attributes. false: nothing is written, the error is set. NULL: none. attrsAppendHookCtx is the plugin's.
+  bool  (*attrsAppendHook)(void* ctxP, CorNode* storedP, CorNode* attrsP);
+  void*   attrsAppendHookCtx;
+
   // Tenant (resolved in preServiceHook, opaque to corNgsild) - and its name ("" = the default
   // tenant), for what goes out tagged with it: the NGSILD-Tenant of a notification
   void*        tenantP;
