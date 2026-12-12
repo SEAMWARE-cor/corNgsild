@@ -60,11 +60,9 @@ static bool nameCharOk(const unsigned char* p, bool firstChar, int* advLen)
     *advLen = 1;
     if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))  return true;
     if (firstChar) return false;
-    // Spec § 4.6.2 strictly allows only Letter | Number | "_". We
-    // additionally tolerate '.' and '-' since they are common in
-    // real-world attribute names (e.g. "sensor.temp", "foo-bar") and
-    // pose no script-injection risk. The clause is should-level.
-    if (c == '_' || c == '.' || c == '-')                  return true;
+    // TS 104 175 § 5.2.2.3: Letter | Number | "_" only. A '.' or a '-' is refused (KZ 2026-12-12): in q a '.' is
+    // a path, and a migration renames such names (or the user's @context maps them, see ldVocabNameCheck).
+    if (c == '_')                                          return true;
     if (c >= '0' && c <= '9')                              return true;
     return false;
   }
