@@ -35,6 +35,8 @@
 //
 static uint16_t        termHash[1024];             // id, 0 = empty - open addressing
 static pthread_once_t  termHashOnce = PTHREAD_ONCE_INIT;
+static int             termMaxLen   = 0;          // the longest core term's length: a longer string is no term
+static bool            termFirst[256];            // the first characters of the core terms: any other is no term
 
 static uint32_t hash(const char* s)
 {
@@ -56,6 +58,13 @@ static void termHashBuild(void)
     if (ldCoreTermNameV[id] == NULL)
       continue;
 
+    int len = strlen(ldCoreTermNameV[id]);
+
+    if (len > termMaxLen)
+      termMaxLen = len;
+
+    termFirst[(uint8_t) ldCoreTermNameV[id][0]] = true;
+
     uint32_t ix = hash(ldCoreTermNameV[id]) & 1023;
 
     while (termHash[ix] != 0)
@@ -65,11 +74,34 @@ static void termHashBuild(void)
   }
 }
 
+// -----------------------------------------------------------------------------
+//
+// termLookup - the core term s is, or 0
+//
+// Every string value of a tree is asked (an entity id, a name, a date). Most are answered before any
+// hashing - no core term starts with their first character - and hashing stops, the answer 0, as soon as
+// s is longer than the longest core term.
+//
 static uint16_t termLookup(const char* s)
 {
   pthread_once(&termHashOnce, termHashBuild);
 
-  for (uint32_t ix = hash(s) & 1023; termHash[ix] != 0; ix = (ix + 1) & 1023)
+  if (termFirst[(uint8_t) s[0]] == false)
+    return 0;                                        // a date, a number, most ids and names: not one first character in common
+
+  uint32_t h = 2166136261u;                          // hash(s), inline and bounded
+  int      n = 0;
+
+  while (s[n] != 0)
+  {
+    if (n == termMaxLen)
+      return 0;
+
+    h ^= (uint8_t) s[n++];
+    h *= 16777619u;
+  }
+
+  for (uint32_t ix = h & 1023; termHash[ix] != 0; ix = (ix + 1) & 1023)
   {
     if (strcmp(ldCoreTermNameV[termHash[ix]], s) == 0)
       return termHash[ix];
@@ -151,12 +183,19 @@ static uint8_t objectKind(CorNode* objectP, CorNode** foldedP)
   if ((objectP->kind >= LdAttrProperty) && (objectP->kind <= LdAttrTemporalProperty))
     return objectP->kind;
 
-  if ((firstP == NULL) || (firstP->type != CorString) || (strcmp(firstP->name, "type") != 0))
+  if ((firstP == NULL) || (firstP->type != CorString))
     return 0;
+
+  const char* n = firstP->name;                     // "type", inline: a byte at a time stops at a shorter name's NUL
+
+  if ((n == NULL) || (n[0] != 't') || (n[1] != 'y') || (n[2] != 'p') || (n[3] != 'e') || (n[4] != 0))
+    return 0;
+
+  const char* typeName = firstP->value.s;           // the first character first: NGSIv2's "Number" or "Text" match none
 
   for (int kind = LdAttrProperty; kind <= LdAttrTemporalProperty; kind++)
   {
-    if (strcmp(firstP->value.s, attrTypeName[kind]) == 0)
+    if ((attrTypeName[kind][0] == typeName[0]) && (strcmp(typeName, attrTypeName[kind]) == 0))
     {
       *foldedP = firstP;
       return (uint8_t) kind;
