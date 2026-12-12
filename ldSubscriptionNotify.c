@@ -272,6 +272,33 @@ static bool watchedAttrsMatch(LdSubCacheItem* itemP, CorNode* entityP, LdNotifyO
 
 // -----------------------------------------------------------------------------
 //
+// changeLevelsCompute - the LdNotifyOn level of each of an update entry's changes (its report), computed once into
+// p->changeLevelV; the number of changes. The entries are the request's own (corNgsild.pendingV): no other thread sees
+// them
+//
+static int changeLevelsCompute(LdNotifyPendingEntry* p)
+{
+  int changeN = 0;
+
+  for (CorNode* chP = p->report.changes->value.head; chP != NULL; chP = chP->next)
+    changeN++;
+
+  if ((changeN == 0) || (p->changeLevelV != NULL))
+    return changeN;
+
+  p->changeLevelV = (unsigned char*) corAlloc(&corRest.kalloc, changeN);
+
+  int ix = 0;
+  for (CorNode* chP = p->report.changes->value.head; chP != NULL; chP = chP->next)
+    p->changeLevelV[ix++] = (unsigned char) ldNotifyChangeLevel(p->entityP, chP);
+
+  return changeN;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // notifyOnMatches - did the update change enough for the subscription's x-ngsiv2-notifyOn (LdNotifyOn.h)?
 //
 // One of its changes at the subscription's level, of a watched attribute when the subscription has watchedAttributes.
@@ -284,22 +311,8 @@ static bool notifyOnMatches(LdSubCacheItem* itemP, LdNotifyPendingEntry* p)
   if ((p->op != LdNotifyEntityUpdate) || (p->hasReport == false) || (p->report.changes == NULL))
     return true;
 
-  if (p->changeLevelV == NULL)
-  {
-    int changeN = 0;
-
-    for (CorNode* chP = p->report.changes->value.head; chP != NULL; chP = chP->next)
-      changeN++;
-
-    if (changeN == 0)
-      return false;  // nothing changed
-
-    p->changeLevelV = (unsigned char*) corAlloc(&corRest.kalloc, changeN);
-
-    int ix = 0;
-    for (CorNode* chP = p->report.changes->value.head; chP != NULL; chP = chP->next)
-      p->changeLevelV[ix++] = (unsigned char) ldNotifyChangeLevel(p->entityP, chP);
-  }
+  if (changeLevelsCompute(p) == 0)
+    return false;  // nothing changed
 
   char** watchedV = itemP->watchedAttrsV;
   int    ix       = 0;
@@ -599,6 +612,38 @@ static void v2ActionTypeAdd(CorNode* entityP, LdNotifyOp op, LdMergeReport* repo
     else                                                         actionTypeSet(attrP, "update");
   }
 }
+
+
+
+// -----------------------------------------------------------------------------
+//
+// v2AlterationTypeAdd - NGSIv2's builtin alterationType (notification.attributes names it): the notified entity carries
+// x-ngsiv2-alterationType, the kind of change - entityCreate, entityDelete; for an update entityChange when one of its
+// changes reached a type or a sub-attribute (LdNotifyOnChange), else entityUpdate (written again, nothing changed - and
+// an update with no change report, a throttled notification)
+//
+static void v2AlterationTypeAdd(CorNode* entityP, LdNotifyPendingEntry* penP)
+{
+  const char* alterationType = "entityUpdate";
+
+  if      (penP->op == LdNotifyEntityCreate)  alterationType = "entityCreate";
+  else if (penP->op == LdNotifyEntityDelete)  alterationType = "entityDelete";
+  else if ((penP->hasReport == true) && (penP->report.changes != NULL))
+  {
+    int changeN = changeLevelsCompute(penP);
+
+    for (int ix = 0; ix < changeN; ix++)
+    {
+      if (penP->changeLevelV[ix] >= (unsigned char) LdNotifyOnChange)
+      {
+        alterationType = "entityChange";
+        break;
+      }
+    }
+  }
+
+  corTreeChildAdd(entityP, corTreeString(corRest.kallocP, "x-ngsiv2-alterationType", alterationType));
+}
 #endif
 
 
@@ -631,7 +676,10 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   // watchedAttributes filter) get every attribute the pre-delete entity
   // carried.
   //
-  if (op == LdNotifyEntityDelete)
+  // An NGSIv2 format is not: NGSIv2 notifies a deleted entity as it was (the pre-delete snapshot, through the path
+  // below, as an update's entity) - its alterationType tells the delete
+  //
+  if ((op == LdNotifyEntityDelete) && (ldFormatIsV2(itemP->format) == false))
   {
     CorNode* out = corTreeObject(corRest.kallocP, NULL);
 
@@ -734,6 +782,8 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 #if COR_WITH_NGSIV2_FORMATS
     if (itemP->v2ActionType)
       v2ActionTypeAdd(out, op, NULL);
+    if (itemP->v2AlterationType)
+      v2AlterationTypeAdd(out, penP);
 #endif
 
     return out;
@@ -1007,6 +1057,54 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     }
   }
 
+  //
+  // showChanges on an entity deleted, notified in an NGSIv2 format (the pre-delete snapshot, above): every instance is
+  // the deletion's, its previous value its value - as the NGSI-LD deletion body has it (deletedInstanceMarker)
+  //
+  if (itemP->showChanges && (op == LdNotifyEntityDelete) && (itemP->format != LdFormatSimplified))
+  {
+    int showMax = 0;
+
+    for (CorNode* attrP = entityClone->value.head; attrP != NULL; attrP = attrP->next)
+    {
+      if ((attrP->type == CorObject) && (attrP->name != NULL) && ((ldTermClass[ldTermId(attrP)] & LD_TC_ENTITY_MEMBER) == 0))
+      {
+        for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
+          showMax++;
+      }
+    }
+
+    if (showMax > 0)
+      showV = (ShowChange*) corAlloc(&corRest.kalloc, showMax * sizeof(ShowChange));
+
+    for (CorNode* attrP = entityClone->value.head; (attrP != NULL) && (showV != NULL); attrP = attrP->next)
+    {
+      if ((attrP->type != CorObject) || (attrP->name == NULL) || ((ldTermClass[ldTermId(attrP)] & LD_TC_ENTITY_MEMBER) != 0))
+        continue;
+
+      for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
+      {
+        CorNode* preValP = (instP->type == CorObject) ? corTreeLookup(instP, "value") : NULL;
+
+        if ((preValP == NULL) || (instP->name == NULL))
+          continue;
+
+        CorNode*    typeP   = corTreeLookup(instP, "type");
+        const char* typeStr = ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : "Property";
+        CorNode*    prevP   = corTreeClone(corRest.kallocP, preValP);
+
+        ldNodeRename(prevP, (char*) previousKeyOf(typeStr));
+        temporalPrevious(instP, typeStr, prevP);
+
+        showV[showN].attr  = attrP->name;
+        showV[showN].dsKey = instP->name;
+        showV[showN].typeP = typeP;
+        showV[showN].prevP = prevP;
+        showN++;
+      }
+    }
+  }
+
   ldEntityToApi(entityClone, &corRest.kalloc);
   if (!itemP->sysAttrs)
     ldStripSysAttrs(entityClone);
@@ -1134,6 +1232,8 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   //
   if (itemP->v2ActionType)
     v2ActionTypeAdd(entityClone, op, reportP);
+  if (itemP->v2AlterationType)
+    v2AlterationTypeAdd(entityClone, penP);
 #endif
 
   // notification.pick / notification.omit (§ 5.2.14, § 4.21) — entity-member
