@@ -112,6 +112,8 @@ typedef struct LdNotifyPendingEntry
   uint64_t       deletedAtNs;    // epoch-ns when op == LdNotifyEntityDelete; 0 otherwise
   unsigned char* changeLevelV;   // the LdNotifyOn level of each of report.changes, in order (ldNotifyChangeLevel) -
                                  // computed (request arena) when the first subscription with a notifyOn asks; NULL before
+  bool           forced;         // NGSIv2's options=forcedUpdate (corNgsild.forcedUpdate at defer time): an update that
+                                 // notifies as a change whatever it changed
 } LdNotifyPendingEntry;
 
 

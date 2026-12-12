@@ -167,6 +167,9 @@ typedef struct CorNgsild
   bool    count;         // true if ?count=true
   bool    local;         // true if ?local=true
   bool    noForward;     // true if ?noForward=true  (discovery: local + CSR metadata, no forward)
+  bool    forcedUpdate;  // NGSIv2's options=forcedUpdate (set by the NGSIv2 API plugin): the request's updates notify as
+                         // changes - x-ngsiv2-notifyOn passes, onlyChangedAttrs keeps what they wrote, alterationType
+                         // entityChange. Unconditional, as every member: a plugin is built without the COR_WITH_* flags
 
   // Set by ldDistOpLoopReap when a distributed write loop-blocked an
   // exclusive/redirect forward (§ 6.3.18): the data is held externally and is

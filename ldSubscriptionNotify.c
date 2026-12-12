@@ -311,6 +311,11 @@ static bool notifyOnMatches(LdSubCacheItem* itemP, LdNotifyPendingEntry* p)
   if ((p->op != LdNotifyEntityUpdate) || (p->hasReport == false) || (p->report.changes == NULL))
     return true;
 
+#if COR_WITH_NGSIV2_FORMATS
+  if (p->forced)                       // NGSIv2's forcedUpdate: a change, whatever it changed
+    return true;
+#endif
+
   if (changeLevelsCompute(p) == 0)
     return false;  // nothing changed
 
@@ -619,7 +624,7 @@ static void v2ActionTypeAdd(CorNode* entityP, LdNotifyOp op, LdMergeReport* repo
 //
 // v2AlterationTypeAdd - NGSIv2's builtin alterationType (notification.attributes names it): the notified entity carries
 // x-ngsiv2-alterationType, the kind of change - entityCreate, entityDelete; for an update entityChange when one of its
-// changes reached a type or a sub-attribute (LdNotifyOnChange), else entityUpdate (written again, nothing changed - and
+// changes reached a type or a sub-attribute (LdNotifyOnChange) or it was forced (options=forcedUpdate), else entityUpdate (written again, nothing changed - and
 // an update with no change report, a throttled notification)
 //
 static void v2AlterationTypeAdd(CorNode* entityP, LdNotifyPendingEntry* penP)
@@ -628,6 +633,7 @@ static void v2AlterationTypeAdd(CorNode* entityP, LdNotifyPendingEntry* penP)
 
   if      (penP->op == LdNotifyEntityCreate)  alterationType = "entityCreate";
   else if (penP->op == LdNotifyEntityDelete)  alterationType = "entityDelete";
+  else if (penP->forced == true)              alterationType = "entityChange";     // NGSIv2's forcedUpdate
   else if ((penP->hasReport == true) && (penP->report.changes != NULL))
   {
     int changeN = changeLevelsCompute(penP);
@@ -1208,7 +1214,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 
         for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next, ix++)
         {
-          if ((itemP->notifyOn != LdNotifyOnUpdate) && (penP->changeLevelV != NULL) && (penP->changeLevelV[ix] < (unsigned char) itemP->notifyOn))
+          if ((itemP->notifyOn != LdNotifyOnUpdate) && (penP->forced == false) && (penP->changeLevelV != NULL) && (penP->changeLevelV[ix] < (unsigned char) itemP->notifyOn))
             continue;
 
           CorNode* attrP = corTreeLookup(chP, "attr");
