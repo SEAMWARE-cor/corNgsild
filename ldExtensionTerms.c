@@ -35,6 +35,7 @@ static const CorLdCoreTerm extensionTermV[] =
   { "x-ngsiv2-maxFailsLimit", NULL },   // failed notifications in a row that stop the subscription (status "stopped")
   { "x-ngsiv2-covered", NULL },         // notification, NGSIv2 formats: the attributes of notification.attributes the entity has not, null
   { "x-ngsiv2-metadata", NULL },        // notification, NGSIv2 formats: the metadata shown (LdSubCacheItem.v2MetadataV)
+  { "x-ngsiv2-mqttCustom", "@json" },   // ldNotifyV2.h - an NGSIv2 custom notification over MQTT: topic, payload templates
 #endif
   { NULL,                     NULL       }
 };

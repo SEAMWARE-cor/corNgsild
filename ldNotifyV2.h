@@ -11,7 +11,7 @@
 // A subscription's notifications as NGSIv2 notifies - notification.format x-ngsiv2-normalized,
 // x-ngsiv2-simplifiedNormalized, x-ngsiv2-keyValues, x-ngsiv2-simplifiedKeyValues or x-ngsiv2-values (NGSIv2's
 // attrsFormat of the same name) - and NGSIv2's custom notifications (the notification.endpoint member
-// x-ngsiv2-httpCustom, with one of those formats). The NGSIv2 API plugin renders them: it installs the hooks. With
+// x-ngsiv2-httpCustom or x-ngsiv2-mqttCustom, with one of those formats). The NGSIv2 API plugin renders them: it installs the hooks. With
 // no hook, a subscription with one of these is refused (400), and one already stored (the plugin not loaded this
 // run) notifies nothing: each notification is a failure, as one no receiver took.
 //
@@ -35,7 +35,7 @@
 // -----------------------------------------------------------------------------
 //
 // LdNotifyBody - one notification to send: its body, the headers it carries - and, for a custom notification
-// (x-ngsiv2-httpCustom), where and how
+// (x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom), where and how
 //
 typedef struct LdNotifyBody
 {
@@ -77,7 +77,7 @@ extern LdNotifyV2Hook ldNotifyV2Hook;
 
 // -----------------------------------------------------------------------------
 //
-// LdNotifyV2CustomCheck - an endpoint's x-ngsiv2-httpCustom, as sent: NULL when it is right, else what is wrong
+// LdNotifyV2CustomCheck - an endpoint's x-ngsiv2-httpCustom or x-ngsiv2-mqttCustom (its name tells), as sent: NULL when it is right, else what is wrong
 //
 // A custom notification (NGSIv2's httpCustom: url, headers, qs, method, payload, json, ngsi, timeout) is a template
 // the NGSIv2 API plugin fills in for each entity notified; the plugin checks it too. The member is a core term typed

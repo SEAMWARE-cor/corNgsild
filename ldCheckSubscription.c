@@ -63,7 +63,7 @@
 // checkNotifierInfo - validate notification.endpoint.notifierInfo (§ 5.2.15 / § 7.2 Table 7.2-1)
 //
 // Each item must be {key:string, value:string}. MQTT-QoS must be 0/1/2;
-// MQTT-Version must be mqtt3.1.1 or mqtt5.0.
+// MQTT-Version must be mqtt3.1.1 or mqtt5.0; MQTT-Retain (an extension) true or false.
 //
 static bool checkNotifierInfo(CorNode* niP)
 {
@@ -96,6 +96,14 @@ static bool checkNotifierInfo(CorNode* niP)
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
                 "'MQTT-QoS' must be '0', '1', or '2'");
+        return false;
+      }
+    }
+    else if (strcasecmp(kP->value.s, "MQTT-Retain") == 0)   // an extension: the message published with the retain flag
+    {
+      if ((strcmp(vP->value.s, "true") != 0) && (strcmp(vP->value.s, "false") != 0))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'MQTT-Retain' must be 'true' or 'false'");
         return false;
       }
     }
@@ -342,14 +350,17 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
       receiverInfoP = childP;  // validated after the loop, once acceptP is known (member order-independent)
     }
 #if COR_WITH_NGSIV2_FORMATS
-    else if (ldTermId(childP) == CorTermV2HttpCustom)
+    else if ((ldTermId(childP) == CorTermV2HttpCustom) || (ldTermId(childP) == CorTermV2MqttCustom))
     {
       //
-      // NGSIv2's custom notification (ldNotifyV2.h): the NGSIv2 API plugin renders it, and checks it
+      // NGSIv2's custom notification (ldNotifyV2.h), over HTTP or MQTT: the NGSIv2 API plugin renders it, and checks it
+      // (the template's member name tells which)
       //
+      const char* name = childP->name;
+
       if (ldNotifyV2CustomCheck == NULL)
       {
-        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.x-ngsiv2-httpCustom' needs the NGSIv2 API plugin (--apiPlugins ngsiv2)");
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.%s' needs the NGSIv2 API plugin (--apiPlugins ngsiv2)", name);
         return false;
       }
 
@@ -357,7 +368,7 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
 
       if (detail != NULL)
       {
-        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.x-ngsiv2-httpCustom': %s", detail);
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.%s': %s", name, detail);
         return false;
       }
     }
@@ -744,11 +755,34 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
   // NGSIv2's custom notification goes with one of NGSIv2's formats - on a complete document: a PATCH fragment is
   // checked merged
   //
-  if (complete && (endpointP != NULL) && (endpointP->type == CorObject) && (corTreeLookup(endpointP, "x-ngsiv2-httpCustom") != NULL))
+  //
+  // ... and with its scheme: x-ngsiv2-httpCustom on http[s]://, x-ngsiv2-mqttCustom on mqtt[s]://; one of them
+  //
+  CorNode* hcP  = ((endpointP != NULL) && (endpointP->type == CorObject)) ? corTreeLookup(endpointP, "x-ngsiv2-httpCustom") : NULL;
+  CorNode* mcP  = ((endpointP != NULL) && (endpointP->type == CorObject)) ? corTreeLookup(endpointP, "x-ngsiv2-mqttCustom") : NULL;
+  CorNode* uriP = ((endpointP != NULL) && (endpointP->type == CorObject)) ? corTreeLookup(endpointP, "uri") : NULL;
+
+  if (complete && ((hcP != NULL) || (mcP != NULL)))
   {
+    const char* name = (hcP != NULL) ? "x-ngsiv2-httpCustom" : "x-ngsiv2-mqttCustom";
+
     if ((formatP == NULL) || (formatP->type != CorString) || (strncmp(formatP->value.s, "x-ngsiv2-", sizeof("x-ngsiv2-") - 1) != 0))
     {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.x-ngsiv2-httpCustom' needs an NGSIv2 'notification.format' (x-ngsiv2-normalized, ...)");
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.%s' needs an NGSIv2 'notification.format' (x-ngsiv2-normalized, ...)", name);
+      return false;
+    }
+
+    if ((hcP != NULL) && (mcP != NULL))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint': x-ngsiv2-httpCustom and x-ngsiv2-mqttCustom - one of them");
+      return false;
+    }
+
+    bool mqtt = (uriP != NULL) && (uriP->type == CorString) && (strncmp(uriP->value.s, "mqtt", 4) == 0);
+
+    if ((mcP != NULL) != mqtt)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.%s' goes with an %s endpoint uri", name, (mcP != NULL) ? "mqtt[s]://" : "http[s]://");
       return false;
     }
   }
