@@ -33,10 +33,9 @@
 //
 // ldIsValidName - true if `name` matches the § 4.6.2 grammar.
 //
-// "prefix:name" is allowed (single ':' in the middle, both halves valid
-// names individually). Strings that look like IRIs (containing "://")
-// are accepted unconditionally — JSON-LD pre-expanded names are full
-// URIs and need URI rules, not name rules.
+// 1. a URI (ldUriValid) is a long name and is accepted; 2. else a short
+// name must match the grammar (':'-separated segments, each a name);
+// 3. else it is invalid.
 //
 extern bool ldIsValidName(const char* name);
 
