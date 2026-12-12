@@ -34,10 +34,10 @@
 // the NGSI-LD core context are pre-validated by their @context author
 // and bypass this hook.
 //
-// § 4.6.2 grammar: unicodeLetter (unicodeLetter | unicodeNumber | "_")*
-// — relaxed pragmatically to also allow '.', '-', and ':' for URN-style
-// identifiers. The strict spec rule is should-level, this is the
-// defense-in-depth interpretation.
+// § 4.6.2 grammar: unicodeLetter (unicodeLetter | unicodeNumber | "_")*,
+// plus ':' for prefix:name and URN-style identifiers. A '.' or a '-' is
+// refused (KZ 2026-12-12) - a term the user's @context defines is not
+// checked, so a user keeps such a name by mapping it there.
 //
 // Plus the original q-filter / URL guard: '=', '[', ']', '&', '?',
 // '"', '\'', control chars, space — these break query syntax.
@@ -50,7 +50,7 @@ static bool ldVocabNameCheck(const char* name)
   // entities[].type or similar field, it can be a type-selection
   // expression with operators `(`, `)`, `|`, `&`, `,`. None of
   // those are legal in a single attribute name (§ 4.6.2 grammar
-  // permits only letters / digits / `_` / `.` / `-` / `:`), so if
+  // permits only letters / digits / `_` / `:`), so if
   // we see any of them the value isn't a single name and the
   // attribute-name rules don't apply. Skip the check; the type-
   // selection parser elsewhere validates the expression itself.
@@ -68,7 +68,7 @@ static bool ldVocabNameCheck(const char* name)
   if (!firstOk)
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Name",
-            "attribute name '%s' must start with a letter (§ 4.6.2)", name);
+            "name '%s' must start with a letter (§ 4.6.2)", name);
     return false;
   }
 
@@ -78,10 +78,10 @@ static bool ldVocabNameCheck(const char* name)
     if (c >= 0x80)                                     continue;  // non-ASCII passes
     if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) continue;
     if (c >= '0' && c <= '9')                          continue;
-    if (c == '_' || c == '.' || c == '-' || c == ':') continue;
+    if (c == '_' || c == ':')                          continue;
 
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Name",
-            "attribute name '%s' contains a forbidden character (0x%02x) — § 4.6.2",
+            "name '%s' contains a forbidden character (0x%02x) — § 4.6.2",
             name, c);
     return false;
   }
