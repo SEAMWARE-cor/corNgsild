@@ -183,7 +183,12 @@ static uint8_t objectKind(CorNode* objectP, CorNode** foldedP)
   if ((objectP->kind >= LdAttrProperty) && (objectP->kind <= LdAttrTemporalProperty))
     return objectP->kind;
 
-  if ((firstP == NULL) || (firstP->type != CorString) || (strcmp(firstP->name, "type") != 0))
+  if ((firstP == NULL) || (firstP->type != CorString))
+    return 0;
+
+  const char* n = firstP->name;                     // "type", inline: a byte at a time stops at a shorter name's NUL
+
+  if ((n == NULL) || (n[0] != 't') || (n[1] != 'y') || (n[2] != 'p') || (n[3] != 'e') || (n[4] != 0))
     return 0;
 
   const char* typeName = firstP->value.s;           // the first character first: NGSIv2's "Number" or "Text" match none
