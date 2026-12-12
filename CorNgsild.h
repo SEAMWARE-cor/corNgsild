@@ -261,6 +261,11 @@ typedef struct CorNgsild
   bool  (*attrsAppendHook)(void* ctxP, CorNode* storedP, CorNode* attrsP);
   void*   attrsAppendHookCtx;
 
+  // The entity a write routine has just read (storage form, db.entityRetrieve), for the driver's write of the same
+  // entity to merge into instead of a read of its own - one whose read is a round trip (mongoc). Set by the routine
+  // around the db call only. NULL: none.
+  CorNode* entityReadP;
+
   // Tenant (resolved in preServiceHook, opaque to corNgsild) - and its name ("" = the default
   // tenant), for what goes out tagged with it: the NGSILD-Tenant of a notification
   void*        tenantP;
