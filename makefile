@@ -213,6 +213,7 @@ LIB_SOURCES   = corNgsild.c \
                 ldReceiverInfoHeaders.c \
                 ldHeaderIsTransport.c \
                 ldLinkedEntitiesHook.c \
+                ldNotifyEntityRead.c \
                 ldExpiresAtPropagate.c \
                 ldConformanceDowngrade.c
 LIB_OBJS      = $(addprefix $(OBJDIR)/,$(LIB_SOURCES:.c=.o))
