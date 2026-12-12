@@ -285,6 +285,9 @@ void ldNotifyDefer(LdSubCache* cacheP, CorNode* entityP, LdNotifyOp op, LdMergeR
   corNgsild.pendingV[corNgsild.pendingN].deletedAtNs = 0;
   corNgsild.pendingV[corNgsild.pendingN].reasonsMask = 0;
   corNgsild.pendingV[corNgsild.pendingN].changeLevelV = NULL;
+#if COR_WITH_NGSIV2_FORMATS
+  corNgsild.pendingV[corNgsild.pendingN].forced      = corNgsild.forcedUpdate;
+#endif
   if (reportP != NULL && reportP->changes != NULL)
   {
     for (CorNode* chP = reportP->changes->value.head; chP != NULL; chP = chP->next)
@@ -329,6 +332,9 @@ void ldNotifyDeferDelete(LdSubCache* cacheP, CorNode* entityP, uint64_t deletedA
   corNgsild.pendingV[corNgsild.pendingN].op          = LdNotifyEntityDelete;
   corNgsild.pendingV[corNgsild.pendingN].hasReport   = false;
   corNgsild.pendingV[corNgsild.pendingN].deletedAtNs = deletedAtNs;
+#if COR_WITH_NGSIV2_FORMATS
+  corNgsild.pendingV[corNgsild.pendingN].forced      = false;
+#endif
   corNgsild.pendingV[corNgsild.pendingN].reasonsMask = 0;
   corNgsild.pendingV[corNgsild.pendingN].changeLevelV = NULL;
   corNgsild.pendingN++;
