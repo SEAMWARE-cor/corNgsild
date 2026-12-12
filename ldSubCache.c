@@ -793,6 +793,27 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
       else if (strcmp(name, "previousValue") == 0)                                         itemP->showChanges  = true;
       else if (strcmp(name, "actionType") == 0)                                            itemP->v2ActionType = true;
     }
+
+    //
+    // notification.attributes naming NGSIv2's builtin attributes (expanded as the attributes are): alterationType - the
+    // kind of change; dateCreated, dateModified - the entity's times (sysAttrs)
+    //
+    itemP->v2AlterationType = false;
+
+    if (ldFormatIsV2(itemP->format) && (itemP->notifAttrsV != NULL))
+    {
+      const char* alterationType = corLdExpand(corNgsild.contextP, "alterationType", &cacheP->alloc, NULL, NULL);
+      const char* dateCreated    = corLdExpand(corNgsild.contextP, "dateCreated",    &cacheP->alloc, NULL, NULL);
+      const char* dateModified   = corLdExpand(corNgsild.contextP, "dateModified",   &cacheP->alloc, NULL, NULL);
+
+      for (int ix = 0; itemP->notifAttrsV[ix] != NULL; ix++)
+      {
+        const char* name = itemP->notifAttrsV[ix];
+
+        if      (strcmp(name, alterationType) == 0)                                        itemP->v2AlterationType = true;
+        else if ((strcmp(name, dateCreated) == 0) || (strcmp(name, dateModified) == 0))    itemP->sysAttrs         = true;
+      }
+    }
 #endif
 
     //
