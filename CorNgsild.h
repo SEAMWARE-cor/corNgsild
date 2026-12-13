@@ -254,6 +254,21 @@ typedef struct CorNgsild
   bool    rawResponse;  // true => renderHook skips ldEntityToApi (used for subscription responses)
   bool    entityMapOnly; // true => GET|POST /entityMaps: query + return the EntityMap (not entities)
 
+  // An API plugin's word on an Append Entity Attributes it runs for its own route (the NGSIv2 API plugin's updates):
+  // called by the routine with the entity it read (storedP, storage form) and the attributes to write (attrsP, API form,
+  // names expanded), before anything is written - one read of the entity for both. It may change or remove
+  // attributes. false: nothing is written, the error is set. Batch Entity Update and Upsert call it for each fragment
+  // (attrsP, with its id) on the entity their bulk read gave - Upsert with storedP NULL for one that is not there, the
+  // fragment creating it: false - that fragment is not written, and there is no error of the batch for it (the
+  // plugin reports it). NULL: none. attrsAppendHookCtx is the plugin's.
+  bool  (*attrsAppendHook)(void* ctxP, CorNode* storedP, CorNode* attrsP);
+  void*   attrsAppendHookCtx;
+
+  // The entity a write routine has just read (storage form, db.entityRetrieve), for the driver's write of the same
+  // entity to merge into instead of a read of its own - one whose read is a round trip (mongoc). Set by the routine
+  // around the db call only. NULL: none.
+  CorNode* entityReadP;
+
   // Tenant (resolved in preServiceHook, opaque to corNgsild) - and its name ("" = the default
   // tenant), for what goes out tagged with it: the NGSILD-Tenant of a notification
   void*        tenantP;
