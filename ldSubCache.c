@@ -565,6 +565,10 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   CorNode* maxFailsP = corTreeLookup(itemP->subTree, "x-ngsiv2-maxFailsLimit");
   if ((maxFailsP != NULL) && (maxFailsP->type == CorInt))
     itemP->maxFailsLimit = (int) maxFailsP->value.i;
+
+  CorNode* jexlP = corTreeLookup(itemP->subTree, "x-ngsiv2-jexlExpression");
+  if ((jexlP != NULL) && (jexlP->type == CorString))
+    itemP->v2JexlExpression = jexlP->value.s;
 #endif
 
   CorNode* oneshotP = corTreeLookup(itemP->subTree, "oneshot");

@@ -1552,6 +1552,7 @@ static bool oneshotClaim(LdSubCacheItem* itemP)
 LdNotifyFilterHook ldNotifyFilterHook = NULL;
 LdNotifyV2Hook        ldNotifyV2Hook        = NULL;   // ldNotifyV2.h
 LdNotifyV2CustomCheck ldNotifyV2CustomCheck = NULL;   // ldNotifyV2.h
+LdSubV2JexlMatch      ldSubV2JexlMatch      = NULL;   // ldNotifyV2.h
 
 
 
@@ -2015,6 +2016,11 @@ void ldSubscriptionNotifyBatch(LdSubCache*           cacheP,
           continue;
       }
 
+#if COR_WITH_NGSIV2_FORMATS
+      if ((itemP->v2JexlExpression != NULL) && ((ldSubV2JexlMatch == NULL) || (ldSubV2JexlMatch(itemP, p->entityP, corNgsild.tenantName) == false)))
+        continue;
+#endif
+
       if (itemP->geoRel != NULL && cacheP->geoMatchFunc != NULL)
       {
         if (!cacheP->geoMatchFunc(p->entityP, itemP->geoRel, itemP->geoGeometry,
@@ -2088,6 +2094,11 @@ int ldSubscriptionNotifyAssembled(LdSubCache* cacheP, LdSubCacheItem* itemP, Cor
 
     if ((itemP->qExpr != NULL) && (ldEntityMatchQ(entityP, itemP->qExpr) == false))
       continue;
+
+#if COR_WITH_NGSIV2_FORMATS
+    if ((itemP->v2JexlExpression != NULL) && ((ldSubV2JexlMatch == NULL) || (ldSubV2JexlMatch(itemP, entityP, corNgsild.tenantName) == false)))
+      continue;
+#endif
 
     if ((itemP->geoRel != NULL) && (cacheP != NULL) && (cacheP->geoMatchFunc != NULL))
     {

@@ -243,6 +243,8 @@ typedef struct LdSubCacheItem
   bool                      splitEntities;  // § 5.2.12 splitEntities - the member, or the deployment's default (ldSubSplitEntities):
                                             // a subordinate gets no q/geoQ/scopeQ and no notification attributes/pick/omit, and
                                             // the broker assembles each notified entity from every source before it filters
+  const char*               v2JexlExpression; // x-ngsiv2-jexlExpression (in subTree): an entity notifies only if this JEXL
+                                            // is true for it (ldSubV2JexlMatch, ldNotifyV2.h); NULL: none
 } LdSubCacheItem;
 
 
