@@ -93,4 +93,23 @@ typedef const char* (*LdNotifyV2CustomCheck)(CorNode* httpCustomP);
 //
 extern LdNotifyV2CustomCheck ldNotifyV2CustomCheck;
 
+
+
+// -----------------------------------------------------------------------------
+//
+// LdSubV2JexlMatch - a subscription's x-ngsiv2-jexlExpression (itemP->v2JexlExpression), NGSIv2's
+// subject.condition.jexlExpression: true when it is true for the entity - the entity as stored, after the change -
+// in the notification's tenant. Asked where q is, after it: an entity it is not true for is not notified.
+//
+typedef bool (*LdSubV2JexlMatch)(LdSubCacheItem* itemP, CorNode* entityP, const char* tenant);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubV2JexlMatch - installed by the NGSIv2 API plugin (NULL: a subscription with x-ngsiv2-jexlExpression is refused,
+// 400, and one already stored notifies nothing)
+//
+extern LdSubV2JexlMatch ldSubV2JexlMatch;
+
 #endif  // CORNGSILD_LDNOTIFYV2_H_

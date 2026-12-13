@@ -225,8 +225,8 @@ static void endpointForRemote(CorNode* notifP, bool dropUri)
 //
 // splitReduce - a subordinate of a subscription with split entities (§ 10.5.x, splitEntities true)
 //
-// A Context Source may hold a part of an entity only: the members that filter on the entity's content - q, geoQ
-// and scopeQ - are removed, and so are the notification's attributes, pick and omit. The broker filters the
+// A Context Source may hold a part of an entity only: the members that filter on the entity's content - q, geoQ,
+// scopeQ and x-ngsiv2-jexlExpression - are removed, and so are the notification's attributes, pick and omit. The broker filters the
 // entity it assembles from every source (postExNotification). It merges the parts by § 4.5.5.3, which needs
 // each attribute whole and its modifiedAt: the subordinate notifies normalized, with sysAttrs - and none of
 // the members that reshape a notification (join, joinLevel, endpoint accept, the NGSIv2 renderings), which
@@ -237,7 +237,7 @@ static void endpointForRemote(CorNode* notifP, bool dropUri)
 //
 static void splitReduce(CorNode* subP, bool whole)
 {
-  const char* subNames[] = { "q", "geoQ", "scopeQ", NULL };
+  const char* subNames[] = { "q", "geoQ", "scopeQ", "x-ngsiv2-jexlExpression", NULL };
 
   for (int ix = 0; subNames[ix] != NULL; ix++)
   {

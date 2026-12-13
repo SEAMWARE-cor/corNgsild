@@ -295,6 +295,7 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermV2Metadata]                     = "x-ngsiv2-metadata",
   [CorTermV2MqttCustom]                   = "x-ngsiv2-mqttCustom",
   [CorTermV2MaxFailsLimit]                = "x-ngsiv2-maxFailsLimit",
+  [CorTermV2JexlExpression]               = "x-ngsiv2-jexlExpression",
   [CorTermOneshot]                        = "oneshot",
 };
 

@@ -1232,6 +1232,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
 #if COR_WITH_NGSIV2_FORMATS
   CorNode* notifyOnP      = NULL;
   CorNode* maxFailsP      = NULL;
+  CorNode* jexlP          = NULL;
 #endif
   CorNode* qP             = NULL;
   CorNode* expandValuesP   = NULL;
@@ -1345,6 +1346,23 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
       if ((childP->type != CorString) || (ldNotifyOnFromString(childP->value.s) == LdNotifyOnUpdate))
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'x-ngsiv2-notifyOn' must be \"change\" or \"valueChange\"");
+        return false;
+      }
+    }
+    else if (term == CorTermV2JexlExpression)
+    {
+      // ldSubV2JexlMatch - NGSIv2's jexlExpression: an entity notifies only if it is true for it. The NGSIv2 API
+      // plugin evaluates it; not taken apart here - a JEXL that fails is not true (NGSIv2's failsafe)
+      DUPLICATE_CHECK(jexlP, "x-ngsiv2-jexlExpression", childP);
+      if ((childP->type != CorString) || (childP->value.s[0] == 0) ||
+          (op == LdOpCreateCsourceSubscription) || (op == LdOpUpdateCsourceSubscription))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'x-ngsiv2-jexlExpression' must be a non-empty string, on an entity subscription");
+        return false;
+      }
+      if (ldSubV2JexlMatch == NULL)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'x-ngsiv2-jexlExpression' needs the NGSIv2 API plugin (--apiPlugins ngsiv2)");
         return false;
       }
     }
