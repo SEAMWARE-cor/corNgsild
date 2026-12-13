@@ -86,7 +86,20 @@ ifneq ($(COR_WITH_NGSIV2_FORMATS),1)
   endif
 endif
 
-CFLAGS        = -Wall -Werror -Wundef -O2 -fPIC -DCOR_WITH_EVENT_STREAM=$(COR_WITH_EVENT_STREAM) -DCOR_WITH_NGSIV2_FORMATS=$(COR_WITH_NGSIV2_FORMATS) $(DFLAGS) $(INCLUDE) $(ICU_CFLAGS) -MMD -MP $(EXTRA_CFLAGS)
+#
+# COR_WITH_NOTIFY_ASYNC - 1 | 0. An HTTP notification handed to corRest's async sender (corRestClientAsync) when
+# the application started it, its answer counted on the sender's thread: the thread that served the write does not
+# wait for receivers. 0 leaves the code out: every notification is sent, and waited for, by that thread.
+#
+COR_WITH_NOTIFY_ASYNC ?= 1
+
+ifneq ($(COR_WITH_NOTIFY_ASYNC),1)
+  ifneq ($(COR_WITH_NOTIFY_ASYNC),0)
+    $(error COR_WITH_NOTIFY_ASYNC must be 1 or 0, not '$(COR_WITH_NOTIFY_ASYNC)')
+  endif
+endif
+
+CFLAGS        = -Wall -Werror -Wundef -O2 -fPIC -DCOR_WITH_EVENT_STREAM=$(COR_WITH_EVENT_STREAM) -DCOR_WITH_NGSIV2_FORMATS=$(COR_WITH_NGSIV2_FORMATS) -DCOR_WITH_NOTIFY_ASYNC=$(COR_WITH_NOTIFY_ASYNC) $(DFLAGS) $(INCLUDE) $(ICU_CFLAGS) -MMD -MP $(EXTRA_CFLAGS)
 
 #
 # BUILD - which flavour of build this is, and where its objects live.

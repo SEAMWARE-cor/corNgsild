@@ -39,6 +39,7 @@
 
 #include "corRest/CorRestState.h"                        // corRest
 #include "corRest/corRestClient.h"                       // CorRestClientRequest, etc.
+#include "corRest/corRestClientAsync.h"                  // corRestClientAsyncOn, corRestClientAsyncSend
 #include "corJsonld/corLdCompact.h"                      // corLdCompact
 #include "corJsonld/corLdExpand.h"                       // corLdExpand
 #include "corJsonld/corLdCompactTree.h"                  // corLdCompactTree, corLdCompactTreeWith
@@ -1301,20 +1302,20 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 //
 LdSubStatusHook ldSubStatusHook = NULL;   // ldSubscriptionNotify.h
 
-static void notificationCounted(LdSubCacheItem* itemP, bool ok)
+static void notificationCountedAt(LdSubCacheItem* itemP, bool ok, int64_t requestTime, void* tenantP)
 {
   itemP->timesSent       += 1;
-  itemP->lastNotification = corRest.requestStartTime;
+  itemP->lastNotification = requestTime;
 
   if (ok)
   {
-    itemP->lastSuccess = corRest.requestStartTime;
+    itemP->lastSuccess = requestTime;
     itemP->failsInARow = 0;
   }
   else
   {
     itemP->timesFailed += 1;
-    itemP->lastFailure  = corRest.requestStartTime;
+    itemP->lastFailure  = requestTime;
     itemP->failsInARow += 1;
 
     if ((itemP->maxFailsLimit > 0) && (itemP->failsInARow >= itemP->maxFailsLimit) && (itemP->status == LdSubStatusActive))
@@ -1323,12 +1324,44 @@ static void notificationCounted(LdSubCacheItem* itemP, bool ok)
       COR_LIB_W("subscription %s: %d failed notifications in a row (x-ngsiv2-maxFailsLimit) - stopped", itemP->subId, itemP->failsInARow);
 
       if (ldSubStatusHook != NULL)
-        ldSubStatusHook(itemP, corNgsild.tenantP);
+        ldSubStatusHook(itemP, tenantP);
     }
   }
 
   ldNotifyStatsHookInvoke(false /*csrSub*/, ok);
 }
+
+#define notificationCounted(itemP, ok) notificationCountedAt(itemP, ok, corRest.requestStartTime, corNgsild.tenantP)
+
+
+
+#if COR_WITH_NOTIFY_ASYNC
+// -----------------------------------------------------------------------------
+//
+// AsyncNotif / notificationAnswered - an HTTP notification handed to the async sender (corRestClientAsync), and its
+// answer: on the sender's thread, with no request bound - the request's time and tenant travel with it, and the
+// subscription stays pinned until it is counted
+//
+typedef struct AsyncNotif
+{
+  LdSubCacheItem*  itemP;
+  int64_t          requestTime;
+  void*            tenantP;
+} AsyncNotif;
+
+static void notificationAnswered(void* ctx, int rc, CorRestClientResponse* respP)
+{
+  AsyncNotif* anP = (AsyncNotif*) ctx;
+  bool        ok  = (rc == 0) && (respP->statusCode >= 200) && (respP->statusCode < 300);
+
+  (void) rc;
+  COR_T(LdTNotifRes, "notification response: status %d", respP->statusCode);
+
+  notificationCountedAt(anP->itemP, ok, anP->requestTime, anP->tenantP);
+  ldSubCacheItemUnpin(anP->itemP);
+  free(anP);
+}
+#endif
 
 
 
@@ -1460,6 +1493,36 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
       COR_T(LdTNotifHeader, "notification request header: %s: %s", req.headerV[h].key, corHeaderIsCredential(req.headerV[h].key) ? "***" : (req.headerV[h].value ? req.headerV[h].value : ""));
     COR_T(LdTNotifBody, "notification request body (%zu bytes): %s", (body != NULL) ? strlen(body) : 0, (body != NULL) ? body : "");
   }
+
+#if COR_WITH_NOTIFY_ASYNC
+  //
+  // The async sender running (coraine: --notifyThreads): the request handed over, the thread back to its requests - the
+  // answer is counted on the sender's thread (notificationAnswered)
+  //
+  if (corRestClientAsyncOn() == true)
+  {
+    AsyncNotif* anP = (AsyncNotif*) malloc(sizeof(AsyncNotif));
+
+    if (anP != NULL)
+    {
+      anP->itemP       = itemP;
+      anP->requestTime = corRest.requestStartTime;
+      anP->tenantP     = corNgsild.tenantP;
+
+      ldSubCacheItemPin(itemP);
+
+      if (corRestClientAsyncSend(&req, notificationAnswered, anP) == 0)
+      {
+        corRestClientRequestCleanup(&req);
+        return;
+      }
+
+      ldSubCacheItemUnpin(itemP);
+      free(anP);
+    }
+    // not handed over (out of memory, the sender stopping): sent here, as without it
+  }
+#endif
 
   corRestClientSend(&req, &resp);
 
