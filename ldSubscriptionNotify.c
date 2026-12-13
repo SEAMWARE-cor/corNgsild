@@ -1511,7 +1511,11 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
 
       ldSubCacheItemPin(itemP);
 
-      if (corRestClientAsyncSend(&req, notificationAnswered, anP) == 0)
+      // The subscription is the order key: its notifications go out one at a time, in order (an action goal's
+      // events, a service's value before its reply); those of different subscriptions many at once. The item is
+      // pinned while one of its notifications is held, so the key is never another subscription's
+      //
+      if (corRestClientAsyncSend(&req, itemP, notificationAnswered, anP) == 0)
       {
         corRestClientRequestCleanup(&req);
         return;
