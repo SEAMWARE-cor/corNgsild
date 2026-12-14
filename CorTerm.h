@@ -360,6 +360,17 @@ typedef enum CorTerm
   // Channel's body (POST/PATCH /ngsi-ld/ex/v1/channels)
   CorTermChannelInfo,                      // channelInfo
 
+  // coraine DataChannel/AssetChannel CRUD (POST/PATCH /ngsi-ld/ex/v1/dataChannels, assetChannels), PROVISIONAL as
+  // the ones above: the two types, and the members of their bodies - a mapping (recordEntities, assetEntities: @json,
+  // the mapping's own vocabulary) and its options. Core terms made at startup by coraine's bridgeCoreTerms.c
+  CorTermDataChannel,                      // DataChannel
+  CorTermAssetChannel,                     // AssetChannel
+  CorTermRecordEntities,                   // recordEntities
+  CorTermIdEncoding,                       // idEncoding
+  CorTermOtherColumns,                     // otherColumns
+  CorTermAssetEntities,                    // assetEntities
+  CorTermAttributeLayout,                  // attributeLayout
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 
