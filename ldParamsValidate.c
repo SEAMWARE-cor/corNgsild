@@ -141,7 +141,7 @@ bool ldParamsValidate(void)
   }
 
   // § 7.2.4 — a geo-query is the georel + geometry + coordinates triple
-  // (plus optional geoproperty). Any of the three without the others is an
+  // (plus optional geoproperty, ignored without them). Any of the three without the others is an
   // incomplete geo-query → 400, on every query route (ETSI 037_03_03 sends
   // a bare georel to /csourceRegistrations). Hoisted from getEntities so
   // the messages stay identical across routes.
@@ -157,7 +157,6 @@ bool ldParamsValidate(void)
     bool hasGeorel      = (corRest.in.uriParamMask & LD_PARAM_GEOREL)      != 0;
     bool hasGeometry    = (corRest.in.uriParamMask & LD_PARAM_GEOMETRY)    != 0;
     bool hasCoordinates = ((corRest.in.uriParamMask & LD_PARAM_COORDINATES) != 0) || (corNgsild.coords != NULL);   // coords: NGSIv2's (an API plugin's)
-    bool hasGeoproperty = (corRest.in.uriParamMask & LD_PARAM_GEOPROPERTY) != 0;
 
     if (hasGeorel || hasGeometry || hasCoordinates)
     {
@@ -174,10 +173,12 @@ bool ldParamsValidate(void)
         return true;
       }
     }
-    else if (hasGeoproperty)
+    else if ((corNgsild.geoRel == NULL) && (corNgsild.geometry == NULL) && (corNgsild.coordinates == NULL))
     {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid geo-query", "geoproperty without georel, geometry, and coordinates");
-      return true;
+      // geoproperty without a geo-query is ignored (TS 104 176, the geoproperty rows of 7.2.3.1, 7.2.3.3, 10.2.3.1,
+      // 10.3.3.2: "It shall be ignored unless a geoquery is present"): dropped here, so no route filters on it,
+      // forwards it or binds it to an EntityMap. The parsed fields too: a Query body's geoQ sets them, not the URL mask
+      corNgsild.geoproperty = NULL;
     }
   }
 
