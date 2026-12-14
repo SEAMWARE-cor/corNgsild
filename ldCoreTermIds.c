@@ -298,6 +298,13 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermV2JexlExpression]               = "x-ngsiv2-jexlExpression",
   [CorTermOneshot]                        = "oneshot",
   [CorTermChannelInfo]                    = "channelInfo",
+  [CorTermDataChannel]                    = "DataChannel",
+  [CorTermAssetChannel]                   = "AssetChannel",
+  [CorTermRecordEntities]                 = "recordEntities",
+  [CorTermIdEncoding]                     = "idEncoding",
+  [CorTermOtherColumns]                   = "otherColumns",
+  [CorTermAssetEntities]                  = "assetEntities",
+  [CorTermAttributeLayout]                = "attributeLayout",
 };
 
 
