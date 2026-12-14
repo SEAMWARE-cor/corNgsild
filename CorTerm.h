@@ -355,6 +355,11 @@ typedef enum CorTerm
   // COR_WITH_NGSIV2_FORMATS)
   CorTermV2JexlExpression,                 // x-ngsiv2-jexlExpression
 
+  // coraine Bridge/Channel, PROVISIONAL as the ones above (CorTermChannelTarget ...): a Channel's channelInfo, the
+  // transport's {"key", "value"} pairs - a core term typed @json at startup (coraine's bridgeCoreTerms.c), for a
+  // Channel's body (POST/PATCH /ngsi-ld/ex/v1/channels)
+  CorTermChannelInfo,                      // channelInfo
+
   CorTermLast                              // the number of ids - not a term
 } CorTerm;
 

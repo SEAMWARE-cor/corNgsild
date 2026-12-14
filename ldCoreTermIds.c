@@ -297,6 +297,7 @@ const char* ldCoreTermNameV[CorTermLast] =
   [CorTermV2MaxFailsLimit]                = "x-ngsiv2-maxFailsLimit",
   [CorTermV2JexlExpression]               = "x-ngsiv2-jexlExpression",
   [CorTermOneshot]                        = "oneshot",
+  [CorTermChannelInfo]                    = "channelInfo",
 };
 
 
