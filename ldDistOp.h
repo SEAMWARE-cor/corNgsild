@@ -143,6 +143,9 @@ extern int ldDistOpSendReceive(LdRegCacheItem*  csr,
 // § 5.2.34 management.cooldown — endpoint declined until cooldown elapses
 extern bool ldDistOpCsrInCooldown(LdRegCacheItem* csr);
 
+// management.localOnly (§ 5.2.6.6.6, § 8.6): url with local=true added, for the resources that take it (176 § 6.4.11)
+extern const char* ldDistOpLocalScopeUrl(LdRegCacheItem* csr, const char* url);
+
 extern int ldDistOpSendReceiveEx(LdRegCacheItem*  csr,
                                  CorRestVerb       verb,
                                  const char*      url,

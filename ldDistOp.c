@@ -583,6 +583,73 @@ bool ldDistOpCsrInCooldown(LdRegCacheItem* csr)
 
 // -----------------------------------------------------------------------------
 //
+// ldDistOpLocalScopeUrl - the URL to send to a CSR with management.localOnly: local=true added (§ 5.2.6.6.6, § 8.6)
+//
+// "when contacting the registered Context Source, a local scope shall be specified" - for every forwarded
+// operation, so that the source answers with its own data only, not with what its own registrations add.
+// The HTTP binding's local parameter exists for /entities, /types, /attributes, /entityOperations and
+// /temporal/* (TS 104 176 § 6.4.11) - those URLs only; a forwarded subscription has localOnly in its body
+// (ldDistSub.c). The URL unchanged when the CSR has no localOnly or the URL already asks local=true.
+//
+const char* ldDistOpLocalScopeUrl(LdRegCacheItem* csr, const char* url)
+{
+  if ((csr == NULL) || (csr->localOnly == false) || (url == NULL))
+    return url;
+
+  const char* resourceP = strstr(forwardPath(url), "/ngsi-ld/v1/");
+
+  if (resourceP == NULL)
+    return url;
+
+  resourceP += sizeof("/ngsi-ld/v1/") - 1;
+
+  static const char* localResourceV[] = { "entities", "types", "attributes", "entityOperations", "temporal/" };
+  bool               localResource    = false;
+
+  for (unsigned int ix = 0; ix < sizeof(localResourceV) / sizeof(localResourceV[0]); ix++)
+  {
+    int len = strlen(localResourceV[ix]);
+
+    if ((strncmp(resourceP, localResourceV[ix], len) == 0) &&
+        ((localResourceV[ix][len - 1] == '/') || (resourceP[len] == 0) || (resourceP[len] == '/') || (resourceP[len] == '?')))
+    {
+      localResource = true;
+      break;
+    }
+  }
+
+  if (localResource == false)
+    return url;
+
+  const char* qmark = strchr(url, '?');
+
+  if (qmark != NULL)
+  {
+    for (const char* paramP = qmark + 1; paramP != NULL; paramP = strchr(paramP, '&'))
+    {
+      if (*paramP == '&') ++paramP;
+      if ((strncmp(paramP, "local=true", sizeof("local=true") - 1) == 0) && ((paramP[10] == 0) || (paramP[10] == '&')))
+        return url;
+    }
+  }
+
+  int   urlLen = strlen(url);
+  char* out    = (char*) corAlloc(&corRest.kalloc, urlLen + sizeof("&local=true"));
+
+  if (out == NULL)
+    return url;
+
+  memcpy(out, url, urlLen);
+  out[urlLen] = (qmark != NULL) ? '&' : '?';
+  memcpy(&out[urlLen + 1], "local=true", sizeof("local=true"));   // with its NUL
+
+  return out;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // distOpTraceRequest - trace an outgoing forwarded request (line / params / headers / body)
 //
 // Each aspect has its own trace level so they can be enabled independently.
@@ -651,6 +718,8 @@ int ldDistOpSendReceiveEx(LdRegCacheItem*  csr,
   if (errorDetailPP   != NULL) *errorDetailPP   = NULL;
   if (responseBodyPP  != NULL) *responseBodyPP  = NULL;
   if (responseBodyLenP != NULL) *responseBodyLenP = 0;
+
+  url = ldDistOpLocalScopeUrl(csr, url);   // management.localOnly
 
   const LdForwardingPlugin* plugin = ldForwardingForEndpoint(csr->endpoint);
   if (plugin == NULL)
@@ -1266,6 +1335,8 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
     }
 
     CorRestVerb itemVerb = itemV[i].hasVerb ? itemV[i].verb : verb;
+
+    itemV[i].url = ldDistOpLocalScopeUrl(csr, itemV[i].url);   // management.localOnly
 
     int             hc = 0;
     CorLdContext*   fwdCtxP = ldDistOpForwardContext(csr);
