@@ -61,8 +61,8 @@ typedef struct LangRange
 // langRangesParse - the 'lang' parameter as a list of language ranges, best first
 //
 // TS 104 175 § 7.2.7 (example 4): "fr-CH,fr;q=0.9,en;q=0.8,*;q=0.5" - the Accept-Language syntax of
-// RFC 9110 § 12.5.4: a range without 'q' has q=1, q=0 means "not acceptable" (left out), equal q keep
-// their order (the sort is stable).
+// RFC 9110 § 12.5.4: a range without 'q' has q=1, equal q keep their order (the sort is stable). q=0 means
+// "not acceptable": such a range is kept, sorted last, as an EXCLUSION (langExcluded) - never a match.
 //
 static int langRangesParse(const char* lang, LangRange* rangeV, int rangeMax)
 {
@@ -89,8 +89,10 @@ static int langRangesParse(const char* lang, LangRange* rangeV, int rangeMax)
       ++p;
     }
 
-    if ((len == 0) || (q <= 0))
+    if (len == 0)
       continue;
+    if (q < 0)
+      q = 0;
 
     int ix = ranges;                   // insertion sort: after every range with q >= this one's
     while ((ix > 0) && (rangeV[ix - 1].q < q))
@@ -114,7 +116,8 @@ static int langRangesParse(const char* lang, LangRange* rangeV, int rangeMax)
 // langMapMatch - the languageMap key that the ranges pick, NULL if none does (or '*' is reached first)
 //
 // Per range, best first: the key with that very tag (tags are case-insensitive, RFC 5646 § 2.1.1), else the
-// first key the range is a prefix of (RFC 4647 § 3.3.1 basic filtering: "fr" matches "fr-CH").
+// first key the range is a prefix of (RFC 4647 § 3.3.1 basic filtering: "fr" matches "fr-CH"). The q=0
+// ranges (last) are exclusions, not candidates.
 //
 static CorNode* langMapMatch(CorNode* langMapP, LangRange* rangeV, int ranges)
 {
@@ -124,6 +127,8 @@ static CorNode* langMapMatch(CorNode* langMapP, LangRange* rangeV, int ranges)
     int         len    = rangeV[ix].len;
     CorNode*    prefix = NULL;
 
+    if (rangeV[ix].q <= 0)
+      return NULL;
     if ((len == 1) && (range[0] == '*'))
       return NULL;
 
@@ -145,6 +150,29 @@ static CorNode* langMapMatch(CorNode* langMapP, LangRange* rangeV, int ranges)
   }
 
   return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// langExcluded - is the tag excluded by a q=0 range (exact tag, or the range a prefix of it: "nl;q=0" excludes nl-BE)?
+//
+// Only explicit tags exclude: "*;q=0" excludes nothing, and @none is not a language.
+//
+static bool langExcluded(const char* tag, LangRange* rangeV, int ranges)
+{
+  for (int ix = 0; ix < ranges; ix++)
+  {
+    int len = rangeV[ix].len;
+
+    if (rangeV[ix].q > 0)                                   continue;
+    if ((len == 1) && (rangeV[ix].tag[0] == '*'))           continue;
+    if (strncasecmp(tag, rangeV[ix].tag, len) != 0)         continue;
+    if ((tag[len] == 0) || (tag[len] == '-'))               return true;
+  }
+
+  return false;
 }
 
 
@@ -181,7 +209,8 @@ static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAll
   {
     //
     // No range picks a key (or '*' was reached): "it shall default to any supported language" (§ 7.2.7) -
-    // @none if present, then "en" as our choice, then the first key.
+    // @none if present, then "en" as our choice, then the first key - each only if no q=0 range excludes it.
+    // Every language excluded: the first key all the same - a value in an excluded language rather than none.
     //
     // Keys are compared as TAGS: on a tree that has not been compacted yet they are
     // still the broker's expanded encoding (ldLanguageKey.h); on a compacted one
@@ -190,7 +219,7 @@ static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAll
     CorNode* matchP = langMapMatch(langMapP, rangeV, ranges);
     CorNode* noneP  = NULL;
     CorNode* enP    = NULL;
-    CorNode* firstP = langMapP->value.head;
+    CorNode* firstP = NULL;   // the first key not excluded
 
     if (matchP == NULL)
     {
@@ -198,13 +227,21 @@ static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAll
       {
         const char* tag = ldLanguageTag(keyP->name, corNgsild.contextP, &corRest.kalloc);
 
-        if      ((noneP == NULL) && (strcmp(tag, "@none") == 0))  noneP = keyP;
-        else if ((enP   == NULL) && (strcmp(tag, "en")    == 0))  enP   = keyP;
-      }
-    }
+        if ((noneP == NULL) && (strcmp(tag, "@none") == 0))
+        {
+          noneP = keyP;
+          continue;
+        }
 
-    if (matchP == NULL)
-      matchP = (noneP != NULL) ? noneP : (enP != NULL) ? enP : firstP;
+        if (langExcluded(tag, rangeV, ranges) == true)
+          continue;
+
+        if ((enP    == NULL) && (strcmp(tag, "en") == 0))  enP    = keyP;
+        if (firstP == NULL)                                firstP = keyP;
+      }
+
+      matchP = (noneP != NULL) ? noneP : (enP != NULL) ? enP : (firstP != NULL) ? firstP : langMapP->value.head;
+    }
 
     if (matchP != NULL)
     {
