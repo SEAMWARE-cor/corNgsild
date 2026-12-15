@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-#include <pthread.h>                                  // pthread_create
+#include <pthread.h>                                  // pthread_create, pthread_join
 #include <stdbool.h>                                  // bool
 #include <stddef.h>                                   // NULL
 #include <time.h>                                     // nanosleep
@@ -36,10 +36,10 @@ static void* flushLoopThread(void* vP)
   struct timespec slice = { 1, 0 };
   int elapsed = 0;
 
-  while (loopRunning)
+  while (__atomic_load_n(&loopRunning, __ATOMIC_ACQUIRE) == true)
   {
     nanosleep(&slice, NULL);
-    if (!loopRunning) break;
+    if (__atomic_load_n(&loopRunning, __ATOMIC_ACQUIRE) == false) break;
 
     elapsed++;
     if (elapsed < loopIntervalSec)
@@ -67,10 +67,11 @@ void ldStatsFlushLoopStart(int intervalSec, LdStatsFlushAllFn flushFn)
   loopIntervalSec = intervalSec;
   loopFlushFn     = flushFn;
   loopRunning     = true;
-  loopStarted     = true;
 
-  pthread_create(&loopThread, NULL, flushLoopThread, NULL);
-  pthread_detach(loopThread);
+  if (pthread_create(&loopThread, NULL, flushLoopThread, NULL) == 0)
+    loopStarted = true;                               // joined by ldStatsFlushLoopStop
+  else
+    loopRunning = false;
 }
 
 
@@ -81,5 +82,10 @@ void ldStatsFlushLoopStart(int intervalSec, LdStatsFlushAllFn flushFn)
 //
 void ldStatsFlushLoopStop(void)
 {
-  loopRunning = false;
+  if (loopStarted == false)
+    return;
+
+  __atomic_store_n(&loopRunning, false, __ATOMIC_RELEASE);
+  pthread_join(loopThread, NULL);                     // the flush in hand finished: none runs after this returns
+  loopStarted = false;
 }

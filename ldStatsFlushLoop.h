@@ -38,10 +38,12 @@ extern void ldStatsFlushLoopStart(int intervalSec, LdStatsFlushAllFn flushFn);
 
 // -----------------------------------------------------------------------------
 //
-// ldStatsFlushLoopStop - signal the thread to exit
+// ldStatsFlushLoopStop - the thread stopped and joined
 //
-// Does not block. The thread completes its current cycle and exits
-// at the next interval boundary.
+// Blocks until the thread is gone: a flush in hand finishes, a sleep ends within
+// its 1-second slice. No flush runs after it returns - the caller then writes
+// the counters gathered since the last one itself (and before the DB closes).
+// Not started (interval 0): returns at once.
 //
 extern void ldStatsFlushLoopStop(void);
 
