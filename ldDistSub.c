@@ -293,6 +293,7 @@ static void splitReduce(CorNode* subP, bool whole)
 // "@context" so the remote re-expands cleanly.
 //
 static char* derivedSubBody(LdSubCacheItem* itemP,
+                            LdRegCacheItem* regP,
                             CorNode*        narrowedEntities,
                             const char*     remoteSubId,
                             const char*     callbackUri,
@@ -345,6 +346,18 @@ static char* derivedSubBody(LdSubCacheItem* itemP,
 
   if (itemP->splitEntities == true)
     splitReduce(clone, true);
+
+  // The CSR's management.localOnly (§ 5.2.6.6.6, § 8.6): the source is contacted with a local scope - for a
+  // subscription that is its localOnly member (the HTTP binding's local parameter is not for /subscriptions)
+  if (regP->localOnly == true)
+  {
+    CorNode* localOnlyP = corTreeLookup(clone, "localOnly");
+
+    if (localOnlyP != NULL)
+      corTreeChildRemove(clone, localOnlyP);
+
+    corTreeChildAdd(clone, corTreeBoolean(corRest.kallocP, "localOnly", true));
+  }
 
   // Filter narrowing: replace parent's entities[] with the parent×reg
   // intersection. Pre-validated non-empty by the caller.
@@ -444,7 +457,7 @@ static bool fanoutToReg(LdSubCacheItem* itemP, LdRegCacheItem* regP, const char*
   memcpy(cp, itemP->subId, parentLen + 1);
 
   int   bodyLen = 0;
-  char* body    = derivedSubBody(itemP, narrowed, derivedId, callback, &bodyLen);
+  char* body    = derivedSubBody(itemP, regP, narrowed, derivedId, callback, &bodyLen);
   if (body == NULL)
     return false;
 

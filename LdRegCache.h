@@ -167,6 +167,7 @@ typedef struct LdRegCacheItem
   // assumed failed. 0 = plugin default (no per-CSR override).
   int                    timeoutMs;
   int                    cooldownMs;         // management.cooldown (§ 5.2.34) in ms; 0 = no cooldown
+  bool                   localOnly;          // management.localOnly (§ 5.2.6.6.6, § 8.6): every forward asks local scope
 
   // Expiration
   uint64_t               expiresAt;          // epoch nanoseconds (0 = never)

@@ -640,6 +640,11 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
       if (cdP->type == CorInt)       itemP->cooldownMs = (int) cdP->value.i;
       else if (cdP->type == CorFloat) itemP->cooldownMs = (int) cdP->value.f;
     }
+
+    // management.localOnly (§ 5.2.6.6.6, § 8.6) - the source is contacted with a local scope: its own data only
+    CorNode* loP = corTreeLookup(mgmtP, "localOnly");
+    if ((loP != NULL) && (loP->type == CorBoolean))
+      itemP->localOnly = loP->value.b;
   }
 
   // scope (§ 5.2.9) — scope or scope[] the CSR claims. Normalize both
