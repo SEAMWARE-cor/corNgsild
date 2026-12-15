@@ -6,49 +6,71 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-#include <pthread.h>                                  // pthread_create, pthread_join
+#include <errno.h>                                    // ETIMEDOUT
+#include <pthread.h>                                  // pthread_*
 #include <stdbool.h>                                  // bool
 #include <stddef.h>                                   // NULL
-#include <time.h>                                     // nanosleep
+#include <time.h>                                     // clock_gettime
 
 #include "corNgsild/ldStatsFlushLoop.h"                // Own interface
 
 
 
 static pthread_t          loopThread;
-static bool               loopRunning = false;
+static bool               loopRunning = false;        // under loopMutex
 static bool               loopStarted = false;
 static int                loopIntervalSec = 0;
 static LdStatsFlushAllFn  loopFlushFn = NULL;
+
+//
+// The wait between two flushes: on a condition, not nanosleep - ldStatsFlushLoopStop wakes it at once
+// instead of waiting out a sleep (a graceful stop joins this thread: up to a second more per stop)
+//
+static pthread_mutex_t    loopMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t     loopCond;
+static pthread_once_t     loopOnce  = PTHREAD_ONCE_INIT;
+
+static void loopCondInit(void)
+{
+  pthread_condattr_t attr;
+
+  pthread_condattr_init(&attr);
+  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+  pthread_cond_init(&loopCond, &attr);
+  pthread_condattr_destroy(&attr);
+}
 
 
 
 // -----------------------------------------------------------------------------
 //
-// flushLoopThread -
+// flushLoopThread - a flush every loopIntervalSec seconds, until ldStatsFlushLoopStop
 //
 static void* flushLoopThread(void* vP)
 {
   (void) vP;
 
-  // Sleep in 1-second slices so a stop request takes effect quickly
-  // (up to 1 second latency), regardless of the configured interval.
-  struct timespec slice = { 1, 0 };
-  int elapsed = 0;
-
-  while (__atomic_load_n(&loopRunning, __ATOMIC_ACQUIRE) == true)
+  while (true)
   {
-    nanosleep(&slice, NULL);
-    if (__atomic_load_n(&loopRunning, __ATOMIC_ACQUIRE) == false) break;
+    struct timespec until;
+    bool            running;
 
-    elapsed++;
-    if (elapsed < loopIntervalSec)
-      continue;
-    elapsed = 0;
+    clock_gettime(CLOCK_MONOTONIC, &until);
+    until.tv_sec += loopIntervalSec;
+
+    pthread_mutex_lock(&loopMutex);
+    while ((loopRunning == true) && (pthread_cond_timedwait(&loopCond, &loopMutex, &until) != ETIMEDOUT))
+      ;
+    running = loopRunning;
+    pthread_mutex_unlock(&loopMutex);
+
+    if (running == false)
+      break;
 
     if (loopFlushFn != NULL)
       loopFlushFn();
   }
+
   return NULL;
 }
 
@@ -64,6 +86,8 @@ void ldStatsFlushLoopStart(int intervalSec, LdStatsFlushAllFn flushFn)
   if (intervalSec <= 0) return;
   if (flushFn == NULL)  return;
 
+  pthread_once(&loopOnce, loopCondInit);
+
   loopIntervalSec = intervalSec;
   loopFlushFn     = flushFn;
   loopRunning     = true;
@@ -78,14 +102,18 @@ void ldStatsFlushLoopStart(int intervalSec, LdStatsFlushAllFn flushFn)
 
 // -----------------------------------------------------------------------------
 //
-// ldStatsFlushLoopStop -
+// ldStatsFlushLoopStop - the thread woken and joined: the flush in hand finished, none runs after this returns
 //
 void ldStatsFlushLoopStop(void)
 {
   if (loopStarted == false)
     return;
 
-  __atomic_store_n(&loopRunning, false, __ATOMIC_RELEASE);
-  pthread_join(loopThread, NULL);                     // the flush in hand finished: none runs after this returns
+  pthread_mutex_lock(&loopMutex);
+  loopRunning = false;
+  pthread_cond_signal(&loopCond);
+  pthread_mutex_unlock(&loopMutex);
+
+  pthread_join(loopThread, NULL);
   loopStarted = false;
 }
