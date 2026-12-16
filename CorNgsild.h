@@ -180,6 +180,8 @@ typedef struct CorNgsild
   int     hops;          // ?hops=<N> — federation hop limit (default 8 when absent)
   bool    hopsSet;       // true if ?hops=... was explicitly supplied
   bool    details;       // true if ?details=true
+  bool    detailsSet;    // true if ?details was given (true or false)
+  char*   core;          // ?core=<major.minor> (Serve @context, TS 104 175 13.4.3), checked: digits.digits
   bool    noOverwrite;   // true if ?options=noOverwrite (Append Attributes)
   bool    deleteAll;     // true if ?deleteAll=true (Delete Attribute § 5.6.5)
   bool    upsertUpdate;  // true if ?options=update on Batch Upsert (default is "replace")

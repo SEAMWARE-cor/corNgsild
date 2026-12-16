@@ -67,6 +67,7 @@ CorRestParam ldParamRegistryV[] =
   { "geometryProperty",      LD_PARAM_GEOMETRY_PROPERTY },
   { "observedAt",            LD_PARAM_OBSERVED_AT },
   { "details",               LD_PARAM_DETAILS },
+  { "core",                  LD_PARAM_CORE },
   { "kind",                  LD_PARAM_KIND },
   { "reload",                LD_PARAM_RELOAD },
   { "orderBy",               LD_PARAM_ORDER_BY },

@@ -41,6 +41,7 @@
 #define LD_PARAM_FORMAT          (1ULL << 18)
 #define LD_PARAM_ENTITY_MAP      (1ULL << 19)
 #define LD_PARAM_LOCAL           (1ULL << 20)
+#define LD_PARAM_CORE            (1ULL << 21)  // TS 104 175 13.4.3 - Serve @context: [user @context URL, core @context URL]
 #define LD_PARAM_DELETE_ALL      (1ULL << 22)
 #define LD_PARAM_TIMEPROPERTY    (1ULL << 23)
 #define LD_PARAM_TIMEREL         (1ULL << 24)
@@ -370,7 +371,7 @@
   | LD_PARAM_COUNT    \
   )
 
-#define LD_PARAMS_GET_JSONLD_CONTEXT   ( LD_PARAM_DETAILS )
+#define LD_PARAMS_GET_JSONLD_CONTEXT   ( LD_PARAM_DETAILS | LD_PARAM_CORE )
 #define LD_PARAMS_POST_JSONLD_CONTEXTS 0
 #define LD_PARAMS_DELETE_JSONLD_CONTEXT  ( LD_PARAM_RELOAD )
 

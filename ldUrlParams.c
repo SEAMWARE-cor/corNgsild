@@ -643,7 +643,32 @@ void ldParamHook(const char* name, const char* value)
               "'details' must be 'true' or 'false'");
       return;
     }
-    corNgsild.details = (strcmp(value, "true") == 0);
+    corNgsild.details    = (strcmp(value, "true") == 0);
+    corNgsild.detailsSet = true;
+  }
+  else if (strcmp(name, "core") == 0)
+  {
+    // TS 104 175 13.4.3: "a semantically versioned string in the form major.minor" - else BadRequest (13.4.4)
+    const char* p = value;
+
+    if (p != NULL)
+    {
+      while ((*p >= '0') && (*p <= '9')) ++p;
+      if ((p != value) && (*p == '.') && (p[1] >= '0') && (p[1] <= '9'))
+      {
+        ++p;
+        while ((*p >= '0') && (*p <= '9')) ++p;
+      }
+      else
+        p = NULL;
+    }
+
+    if ((p == NULL) || (*p != 0))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid request", "'core' must be a version in the form major.minor (e.g. 1.9)");
+      return;
+    }
+    corNgsild.core = (char*) value;
   }
   else if (strcmp(name, "deleteAll") == 0)
   {
