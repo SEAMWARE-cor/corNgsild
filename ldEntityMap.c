@@ -425,6 +425,13 @@ static void mapFree(LdEntityMap* mapP)
     entryFree(p);
     p = next;
   }
+  p = mapP->droppedHead;
+  while (p != NULL)
+  {
+    LdEntityMapEntry* next = p->droppedNext;
+    entryFree(p);
+    p = next;
+  }
   LdEntityMapLink* lp = mapP->linkedHead;
   while (lp != NULL)
   {
@@ -501,8 +508,11 @@ CorNode* ldEntityMapToTree(LdEntityMap* mapP)
 
   // entityMap: { "urn:e1": ["@none", "urn:CSR:1"], "urn:e2": ["urn:CSR:2"], ... }
   CorNode* emObj = corTreeObject(corRest.kallocP, "entityMap");
-  for (LdEntityMapEntry* entryP = mapP->head; entryP != NULL; entryP = entryP->next)
+  for (LdEntityMapEntry* entryP = __atomic_load_n(&mapP->head, __ATOMIC_ACQUIRE); entryP != NULL; entryP = __atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE))
   {
+    if (__atomic_load_n(&entryP->dropped, __ATOMIC_ACQUIRE))
+      continue;
+
     CorNode* sourcesArr = corTreeArray(corRest.kallocP, entryP->entityId);
     for (int i = 0; i < entryP->sourceCount; i++)
       corTreeChildAdd(sourcesArr, corTreeString(corRest.kallocP, NULL, entryP->sourceIdV[i]));
@@ -859,18 +869,90 @@ const char* ldEntityMapQueryParam(LdEntityMap* mapP, const char* key)
 //
 // ldEntityMapEntryLookup - the map's entry for an entity, NULL when the map does not hold it
 //
-// The entries are fixed once the map is in the store: read without a lock.
+// Read without a lock: once the map is in the store, entries only leave it (ldEntityMapEntriesDrop), and
+// a dropped entry stays in memory, its next as it was, until the map is freed.
 //
 LdEntityMapEntry* ldEntityMapEntryLookup(LdEntityMap* mapP, const char* entityId)
 {
   if ((mapP == NULL) || (entityId == NULL))
     return NULL;
 
-  for (LdEntityMapEntry* entryP = mapP->head; entryP != NULL; entryP = entryP->next)
+  for (LdEntityMapEntry* entryP = __atomic_load_n(&mapP->head, __ATOMIC_ACQUIRE); entryP != NULL; entryP = __atomic_load_n(&entryP->next, __ATOMIC_ACQUIRE))
   {
+    if (__atomic_load_n(&entryP->dropped, __ATOMIC_ACQUIRE))
+      continue;
+
     if ((entryP->entityId != NULL) && (strcmp(entryP->entityId, entityId) == 0))
       return entryP;
   }
 
   return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntityMapEntriesDrop - entries of a map in use out of it
+//
+// TS 104-175 § 7.4.2.4: "Entities not or no longer fitting the query shall be removed from the Entity map
+// during pagination". The entries are flagged and unlinked in ONE walk of the map, under the store's
+// wrlock (two requests dropping from the same map, or the same entry, take turns). A walk without the
+// lock - a page being served, the map being rendered - may stand on an entry being unlinked: the entry
+// keeps its next and is not freed (LdEntityMap::droppedHead, freed with the map), so the walk goes on to
+// what followed it. The bytes of a dropped entry stay counted: it still takes the memory.
+//
+int ldEntityMapEntriesDrop(LdEntityMapStore* storeP, LdEntityMap* mapP, LdEntityMapEntry** entryV, int entryN)
+{
+  if ((storeP == NULL) || (mapP == NULL) || (entryV == NULL) || (entryN <= 0))
+    return 0;
+
+  int dropped = 0;
+
+  pthread_rwlock_wrlock(&storeP->lock);
+
+  for (int ix = 0; ix < entryN; ix++)
+  {
+    LdEntityMapEntry* entryP = entryV[ix];
+
+    if ((entryP == NULL) || (entryP->dropped == true))
+      continue;
+
+    __atomic_store_n(&entryP->dropped, true, __ATOMIC_RELEASE);
+    entryP->droppedNext = mapP->droppedHead;
+    mapP->droppedHead   = entryP;
+    ++dropped;
+  }
+
+  if (dropped > 0)
+  {
+    LdEntityMapEntry* prevP = NULL;
+    int               left  = dropped;
+
+    for (LdEntityMapEntry* entryP = mapP->head; (entryP != NULL) && (left > 0); )
+    {
+      LdEntityMapEntry* nextP = entryP->next;
+
+      if (entryP->dropped == true)                // still linked: one of this call's (earlier ones are unlinked)
+      {
+        if (prevP == NULL) __atomic_store_n(&mapP->head,   nextP, __ATOMIC_RELEASE);
+        else               __atomic_store_n(&prevP->next,  nextP, __ATOMIC_RELEASE);
+
+        if (mapP->tail == entryP)
+          mapP->tail = prevP;
+
+        --left;
+      }
+      else
+        prevP = entryP;
+
+      entryP = nextP;
+    }
+
+    __atomic_sub_fetch(&mapP->entryCount, dropped, __ATOMIC_SEQ_CST);
+  }
+
+  pthread_rwlock_unlock(&storeP->lock);
+
+  return dropped;
 }

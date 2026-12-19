@@ -32,6 +32,8 @@ typedef struct LdEntityMapEntry
   char**                     sourceIdV;    // NULL-terminated array of source IDs ("@none" or CSR ID)
   int                        sourceCount;
   struct LdEntityMapEntry*   next;
+  bool                       dropped;      // out of the map (ldEntityMapEntriesDrop) - kept for a walk in progress
+  struct LdEntityMapEntry*   droppedNext;  // LdEntityMap::droppedHead, freed with the map
 } LdEntityMapEntry;
 
 
@@ -64,7 +66,15 @@ typedef struct LdEntityMap
   uint64_t             expiresAt;      // epoch nanoseconds
   LdEntityMapEntry*    head;           // linked list of entries
   LdEntityMapEntry*    tail;
-  int                  entryCount;     // total entries
+  int                  entryCount;     // total entries (dropped ones not counted)
+
+  //
+  // TS 104-175 § 7.4.2.4: an Entity that no longer fits the query is removed from the map while it is
+  // paged (ldEntityMapEntriesDrop). A dropped entry is unlinked but not freed: a request walking the map
+  // at that moment may stand on it, and its next is left as it was. The dropped ones go here, and are
+  // freed with the map.
+  //
+  LdEntityMapEntry*    droppedHead;
   LdEntityMapLink*     linkedHead;     // linked-maps list (CSR → remote map)
   LdEntityMapLink*     linkedTail;
   void*                tenantP;        // owning tenant (opaque)

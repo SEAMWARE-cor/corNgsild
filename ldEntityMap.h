@@ -58,6 +58,10 @@ extern void ldEntityMapLinkedMapSet(LdEntityMapStore* storeP, LdEntityMap* mapP,
 // ldEntityMapEntryLookup - the map's entry for an entity, NULL when the map does not hold it
 extern LdEntityMapEntry* ldEntityMapEntryLookup(LdEntityMap* mapP, const char* entityId);
 
+// ldEntityMapEntriesDrop - entries of a map in use out of it (§ 7.4.2.4: no longer fitting the query); the
+// store's wrlock inside. Returns how many were dropped (an entry already dropped is not counted again).
+extern int ldEntityMapEntriesDrop(LdEntityMapStore* storeP, LdEntityMap* mapP, LdEntityMapEntry** entryV, int entryN);
+
 // ldEntityMapLookup - find a map by ID
 extern LdEntityMap* ldEntityMapLookup(LdEntityMapStore* storeP, const char* mapId);
 
