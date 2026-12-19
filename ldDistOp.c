@@ -423,6 +423,11 @@ CorLdContext* ldDistOpForwardContext(LdRegCacheItem* csr)
 
   CorLdContext* ctxP = corNgsild.contextP;
 
+  // A request @context with a URL of its own - the Link the client named, whatever its document holds -
+  // is forwarded by that URL: the receiver gets the client's context itself, not one element of it.
+  if ((ctxP != NULL) && (ctxP->url != NULL) && (ctxP->isArray == true) && (corLdIsCoreContextUrl(ctxP->url) == false))
+    return ctxP;
+
   // Resolve an in-body @context array to its USER part. Nearly every
   // real request carries ["<user-ctx>", "<core-ctx>"] — often an OLD
   // core version. Core elements are inert for the forward choice: the
