@@ -128,10 +128,16 @@ typedef enum LdOp
 #define LD_OP_GROUP_UPDATE       \
   (LdOpUpdateEntity | LdOpUpdateAttrs | LdOpReplaceEntity | LdOpReplaceAttr)
 
+// TS 104-175 § 9.2, Table "Named Operation Groups". federationOps also names retrieveEntityMap, updateEntityMap,
+// deleteEntityMap, createEntityMapQueryEntity and retrieveContextSourceIdentity, and associationOps names
+// retrieveContextSourceIdentity: those have no LdOp bit (no forward is gated on them), so associationOps and
+// federationOps are the same mask.
 #define LD_OP_GROUP_FEDERATION   \
   (LdOpRetrieveEntity | LdOpQueryEntities | LdOpBatchQuery | \
    LdOpRetrieveEntityTypes | LdOpRetrieveEntityTypeDetails | LdOpRetrieveEntityTypeInfo | \
-   LdOpRetrieveAttrTypes   | LdOpRetrieveAttrTypeDetails   | LdOpRetrieveAttrTypeInfo)
+   LdOpRetrieveAttrTypes   | LdOpRetrieveAttrTypeDetails   | LdOpRetrieveAttrTypeInfo | \
+   LdOpCreateSubscription  | LdOpUpdateSubscription | LdOpRetrieveSubscription | \
+   LdOpQuerySubscription   | LdOpDeleteSubscription)
 
 #define LD_OP_GROUP_ASSOCIATION  LD_OP_GROUP_FEDERATION
 
