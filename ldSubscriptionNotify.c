@@ -381,7 +381,7 @@ static bool geoJsonGeomForced(LdSubCacheItem* itemP, const char* geomIri)
   if (keepV != NULL)
   {
     for (int ix = 0; keepV[ix] != NULL; ix++)
-      if (strcmp(keepV[ix], geomIri) == 0)
+      if ((strcmp(keepV[ix], geomIri) == 0) || (strcmp(keepV[ix], "*") == 0))   // "*": an NGSIv2 format's every attribute
         return false;
     return true;
   }
@@ -1207,14 +1207,15 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
       //
       // notification.attributes picks Attributes - the Entity's own members (id, type, scope, and with
       // sysAttrs its createdAt, modifiedAt, expiresAt - § 5.2.6.7.3 sysAttrs: "the system generated attributes
-      // createdAt and modifiedAt ... are included") are no Attributes and stay
+      // createdAt and modifiedAt ... are included") are no Attributes and stay. "*" - an NGSIv2 format's
+      // every attribute, beside the builtin ones named - keeps them all
       //
       if ((childP->name != NULL) && ((ldTermClass[ldTermId(childP)] & LD_TC_ENTITY_MEMBER) == 0))
       {
         bool keep = false;
         for (int i = 0; itemP->notifAttrsV[i] != NULL; i++)
         {
-          if (strcmp(childP->name, itemP->notifAttrsV[i]) == 0)
+          if ((strcmp(childP->name, itemP->notifAttrsV[i]) == 0) || (strcmp(itemP->notifAttrsV[i], "*") == 0))
           {
             keep = true;
             break;
@@ -1275,6 +1276,19 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     v2ActionTypeAdd(entityClone, op, reportP);
   if (itemP->v2AlterationType)
     v2AlterationTypeAdd(entityClone, penP);
+
+  //
+  // An entity deleted, in an NGSIv2 format: the deletion's time beside its pre-delete snapshot, as the NGSI-LD body's
+  // deletedAt (§ 10.5.7) - for NGSIv2's builtin dateDeleted, which asks for the times (sysAttrs). After the attributes
+  // filter: no Attribute of the entity's
+  //
+  if ((op == LdNotifyEntityDelete) && ldFormatIsV2(itemP->format) && itemP->sysAttrs && (deletedAtNs != 0))
+  {
+    char deletedIso[48];
+
+    ldSysTimestampToIso((long long) deletedAtNs, deletedIso, sizeof(deletedIso));
+    corTreeChildAdd(entityClone, corTreeString(corRest.kallocP, "deletedAt", deletedIso));
+  }
 #endif
 
   // notification.pick / notification.omit (§ 5.2.6.7.3, § 7.3.2) — entity-member

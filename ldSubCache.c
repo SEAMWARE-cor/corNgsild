@@ -685,12 +685,13 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   itemP->notifAttrsV = watchedAttrsExtract(notifAttrsP);  // reuse same helper (NULL-term string array)
 
   // Expand short names in notifAttrsV using the request's @context — see
-  // the watchedAttrsV block above for rationale.
+  // the watchedAttrsV block above for rationale. "*" (an NGSIv2 format's
+  // every attribute, beside the builtin ones named) stays as it is.
   if (itemP->notifAttrsV != NULL)
   {
     for (int i = 0; itemP->notifAttrsV[i] != NULL; i++)
     {
-      if (!corLdAlreadyExpanded(itemP->notifAttrsV[i]))
+      if ((strcmp(itemP->notifAttrsV[i], "*") != 0) && !corLdAlreadyExpanded(itemP->notifAttrsV[i]))
         itemP->notifAttrsV[i] = corLdExpand(corNgsild.contextP, itemP->notifAttrsV[i],
                                            &cacheP->alloc, NULL, NULL);
     }
@@ -805,14 +806,14 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     {
       const char* name = itemP->v2MetadataV[ix];
 
-      if      ((strcmp(name, "dateCreated") == 0) || (strcmp(name, "dateModified") == 0))  itemP->sysAttrs     = true;
+      if      ((strcmp(name, "dateCreated") == 0) || (strcmp(name, "dateModified") == 0) || (strcmp(name, "dateDeleted") == 0))  itemP->sysAttrs = true;
       else if (strcmp(name, "previousValue") == 0)                                         itemP->showChanges  = true;
       else if (strcmp(name, "actionType") == 0)                                            itemP->v2ActionType = true;
     }
 
     //
     // notification.attributes naming NGSIv2's builtin attributes (expanded as the attributes are): alterationType - the
-    // kind of change; dateCreated, dateModified - the entity's times (sysAttrs)
+    // kind of change; dateCreated, dateModified, dateDeleted - the entity's times (sysAttrs)
     //
     itemP->v2AlterationType = false;
 
@@ -821,13 +822,14 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
       const char* alterationType = corLdExpand(corNgsild.contextP, "alterationType", &cacheP->alloc, NULL, NULL);
       const char* dateCreated    = corLdExpand(corNgsild.contextP, "dateCreated",    &cacheP->alloc, NULL, NULL);
       const char* dateModified   = corLdExpand(corNgsild.contextP, "dateModified",   &cacheP->alloc, NULL, NULL);
+      const char* dateDeleted    = corLdExpand(corNgsild.contextP, "dateDeleted",    &cacheP->alloc, NULL, NULL);
 
       for (int ix = 0; itemP->notifAttrsV[ix] != NULL; ix++)
       {
         const char* name = itemP->notifAttrsV[ix];
 
         if      (strcmp(name, alterationType) == 0)                                        itemP->v2AlterationType = true;
-        else if ((strcmp(name, dateCreated) == 0) || (strcmp(name, dateModified) == 0))    itemP->sysAttrs         = true;
+        else if ((strcmp(name, dateCreated) == 0) || (strcmp(name, dateModified) == 0) || (strcmp(name, dateDeleted) == 0))  itemP->sysAttrs = true;
       }
     }
 #endif

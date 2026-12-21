@@ -186,6 +186,7 @@ static bool subAttrSideMatchesInfo(LdSubCacheItem* subItemP, LdRegInfo* info)
     if (v == NULL) continue;
     for (int i = 0; v[i] != NULL; i++)
     {
+      if (strcmp(v[i], "*") == 0) return true;      // an NGSIv2 format's every attribute
       if (strvContains(info->attributeNamesV, v[i])) return true;
     }
   }
