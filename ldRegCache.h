@@ -16,6 +16,7 @@
 #include <regex.h>                                     // regex_t
 
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
+#include "corTree/CorNode.h"                            // CorNode
 #include "corNgsild/LdOp.h"                             // LdOp
 #include "corNgsild/LdRegCache.h"                       // LdRegCache, LdRegCacheItem
 
@@ -100,6 +101,22 @@ extern int ldRegCacheItemsTotal(void);
 // ldRegCacheItemLookup - find a cached registration by ID
 //
 extern LdRegCacheItem* ldRegCacheItemLookup(LdRegCache* cacheP, const char* regId);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegRunStateCarry - an old cache item's counters onto the item rebuilt from the registration's document
+//
+extern void ldRegRunStateCarry(LdRegCacheItem* fromP, LdRegCacheItem* toP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegCountersInject - status, timesSent, timesFailed, lastSuccess, lastFailure (§ 5.2.6.5.3) into a registration's tree
+//
+extern void ldRegCountersInject(CorNode* regP, LdRegCacheItem* itemP);
 
 
 

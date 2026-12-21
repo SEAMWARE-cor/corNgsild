@@ -172,11 +172,13 @@ typedef struct LdRegCacheItem
   // Expiration
   uint64_t               expiresAt;          // epoch nanoseconds (0 = never)
 
-  // Distributed-op counters (mutable — updated when dispatch is wired up)
+  // Distributed-op counters (§ 5.2.6.5.3, read-only members: ldRegCountersInject renders them) - this broker's own,
+  // in memory; a PATCH carries them over (ldRegRunStateCarry)
   int                    timesSent;
   int                    timesFailed;
   uint64_t               lastSuccess;        // epoch nanoseconds
   uint64_t               lastFailure;        // epoch nanoseconds
+  uint64_t               modifiedAt;         // the registration's modifiedAt, epoch ns (0: none) - a failure before it (a PATCH since) runs no cooldown
 
   // Concurrency refcount (§ ldRegCache locking). A reader pins matched items
   // (atomic ++) under the rdlock, then forwards LOCK-FREE (forwards are slow —

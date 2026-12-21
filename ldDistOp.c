@@ -568,6 +568,10 @@ bool ldDistOpCsrInCooldown(LdRegCacheItem* csr)
   if (csr->cooldownMs <= 0 || csr->lastFailure == 0)
     return false;
 
+  // A PATCH ends it: a failure before the registration's modifiedAt (only a PATCH bumps it) counts not
+  if (csr->lastFailure < csr->modifiedAt)
+    return false;
+
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   uint64_t nowNs = (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
@@ -1336,6 +1340,7 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
     {
       resultV[i].statusCode  = 504;
       resultV[i].errorDetail = "registration endpoint in cooldown after failure";
+      addIndex[i]            = -5;   // declined: no request made - not counted, and the cooldown not restarted
       continue;
     }
 
@@ -1481,6 +1486,9 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
       distOpTooLarge(&resultV[i], maxResponseBytes, csr);
       continue;
     }
+
+    if (idx == -5)
+      continue;   // declined, in cooldown: not an attempt - its 504 is already in resultV[i]
 
     if (idx == -4)
     {
