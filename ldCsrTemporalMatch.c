@@ -54,7 +54,7 @@ static bool intervalNs(CorNode* intervalP, uint64_t* startNsP, uint64_t* endNsP)
 //
 // ldCsrTemporalMatch -
 //
-// The overlap reading of § 5.10.2.4 - what ETSI 037_09_01..04 assert:
+// The overlap reading of § 12.3.3.4 - what ETSI 037_09_01..04 assert:
 //   before timeAt        - the registration's interval starts at or before timeAt
 //   after  timeAt        - it ends at or after timeAt, or is open
 //   between qStart qEnd  - it overlaps [qStart, qEnd]

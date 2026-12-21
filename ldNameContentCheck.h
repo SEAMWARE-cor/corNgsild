@@ -9,18 +9,18 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.6.2 / § 4.6.4 — name + content validation, applied to the raw
+// § 5.2.2.3 / § 5.2.2.5 — name + content validation, applied to the raw
 // payload BEFORE JSON-LD expansion. Post-expansion the names are full
 // IRIs governed by URI rules.
 //
 // Both clauses are SHOULD-level in the spec; we choose to reject for
 // defense-in-depth (script-injection containment).
 //
-//   § 4.6.2 — names (Type / Property / Relationship) match
+//   § 5.2.2.3 — names (Type / Property / Relationship) match
 //             unicodeLetter (unicodeLetter | unicodeNumber | "_")*
 //             with optional "prefix:name" form.
 //
-//   § 4.6.4 — string Property values shall not contain any of:
+//   § 5.2.2.5 — string Property values shall not contain any of:
 //             <  >  "  '  =  ;  (  )
 //
 #include <stdbool.h>                                     // bool
@@ -31,7 +31,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldIsValidName - true if `name` matches the § 4.6.2 grammar.
+// ldIsValidName - true if `name` matches the § 5.2.2.3 grammar.
 //
 // 1. a URI (ldUriValid) is a long name and is accepted; 2. else a short
 // name must match the grammar (':'-separated segments, each a name);

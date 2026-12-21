@@ -18,7 +18,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldReceiverInfoHeadersAdd - notification.endpoint.receiverInfo (§ 5.2.15) as the headers of an outgoing notification
+// ldReceiverInfoHeadersAdd - notification.endpoint.receiverInfo (§ 5.2.6.6.1) as the headers of an outgoing notification
 //
 // Each {key, value} of the array is a request header (Authorization, X-*, ...), except the ones the
 // broker emits itself, once:
@@ -27,7 +27,7 @@
 //   NGSILD-Tenant, NGSILD-Snapshot  - broker-managed (§ 6.4.8 / § 6.4.9: "cannot be overridden")
 //   HTTP's own (ldHeaderIsTransport) - Content-Length, Host, Connection and the other hop-by-hop headers
 //
-// A value "urn:ngsi-ld:request" (§ 4.3.6.5) takes the same-named header of the request that triggered
+// A value "urn:ngsi-ld:request" (§ 9.5.1) takes the same-named header of the request that triggered
 // the notification - with fromRequest true, on the thread that serves it. With fromRequest false (no
 // triggering request on this thread: a periodic tick, a notification re-dispatched from a Context
 // Source) the entry is left out. receiverInfo NULL or not an array: nothing.

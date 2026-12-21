@@ -54,7 +54,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldForwardTenant - the tenant a forward to this CSR will carry (§ 5.2.9)
+// ldForwardTenant - the tenant a forward to this CSR will carry (§ 5.2.6.5.3)
 //
 // The registration's own tenant is a REWRITE - a mapping to a different tenant at the
 // context source. Without one, the ORIGINAL request's tenant travels on. Two places need
@@ -82,7 +82,7 @@ static const char* ldForwardTenant(const char* csrTenant)
 //
 // ldCsrAliasForForward - the CSR's alias, scoped to the tenant the forward will carry
 //
-// § 5.7.5 wants the alias to identify a specific TENANT within a Context Source, and the
+// § 5.2.6.5.6 wants the alias to identify a specific TENANT within a Context Source, and the
 // receiver derives its own from the NGSILD-Tenant it is handed - so a comparison is only
 // sound when both sides carry the same tenant.
 //
@@ -201,9 +201,9 @@ static bool verbHasBody(CorRestVerb verb)
 //     defaults to ld+json per HTTP binding, which is fine on the way
 //     back — we'll convert during aggregation if needed).
 //   * Via: every incoming Via pass-through, then own-alias as final hop.
-//   * NGSILD-Tenant: csr->tenant if set (§ 5.2.9).
+//   * NGSILD-Tenant: csr->tenant if set (§ 5.2.6.5.3).
 //   * Arbitrary csi entries appended verbatim, minus the banned set
-//     (§ 4.3.6.5: Content-Length, Host, NGSILD-Tenant, and the TODO
+//     (§ 9.5.1: Content-Length, Host, NGSILD-Tenant, and the TODO
 //     keys jsonldContext + ngsildConformance).
 //
 static CorRestKeyValue* buildHeaders(CorRestVerb     verb,
@@ -357,10 +357,10 @@ static CorRestKeyValue* buildHeaders(CorRestVerb     verb,
       if (strcasecmp(k, "accept")            == 0) continue;   // handled
       if (ldHeaderIsTransport(k)             == true) continue;   // HTTP's own (§ 9.5.1: ignored)
       if (strcasecmp(k, "NGSILD-Tenant")     == 0) continue;   // banned
-      if (strcasecmp(k, "jsonldContext")     == 0) continue;   // handled via Link + Content-Type (§ 6.3.19)
+      if (strcasecmp(k, "jsonldContext")     == 0) continue;   // handled via Link + Content-Type (TS 104-176 § 6.5.4)
       if (strcasecmp(k, "ngsildConformance") == 0) continue;   // TODO
 
-      // § 4.3.6.5 — "urn:ngsi-ld:request" → take from the triggering
+      // § 9.5.1 — "urn:ngsi-ld:request" → take from the triggering
       // request's same-named header (or skip if absent).
       const char* v = ldRequestSubstitute(k, csrInfoKV[i + 1]);
       if (v == NULL) continue;
@@ -554,7 +554,7 @@ static const char* forwardPath(const char* url)
 
 // -----------------------------------------------------------------------------
 //
-// ldDistOpCsrInCooldown - § 5.2.34 management.cooldown
+// ldDistOpCsrInCooldown - § 5.2.6.6.6 management.cooldown
 //
 // After a forward failure, the endpoint is not contacted again until the
 // cooldown has elapsed; the request behaves as an immediate timeout
@@ -764,7 +764,7 @@ int ldDistOpSendReceiveEx(LdRegCacheItem*  csr,
   }
 
   req.connectTimeoutMs = 0;
-  req.requestTimeoutMs = csr->timeoutMs;   // § 5.2.34 per-CSR override
+  req.requestTimeoutMs = csr->timeoutMs;   // § 5.2.6.6.6 per-CSR override
 
   resp.statusCode      = 0;
   resp.headerV         = NULL;
@@ -817,7 +817,7 @@ int ldDistOpSendReceiveEx(LdRegCacheItem*  csr,
 
   distOpTraceResponse(resp.statusCode, resp.headerV, resp.headerCount);
 
-  // Counters — § 5.2.36 distribution accounting.
+  // Counters — § 5.2.6.5.3 distribution accounting.
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   uint64_t nowNs = (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
@@ -1035,7 +1035,7 @@ static void distOpBodyParse(LdDistOpBatchResult* rP)
 // NOT signalled (skipped here):
 //   - a 404 Not Found — § 6.3.5 states a source responding with no data and a
 //     404 is NOT abnormal behaviour for distributed operations;
-//   - a cooldown-declined leg (§ 5.2.34, statusCode 504 + "cooldown" detail) —
+//   - a cooldown-declined leg (§ 5.2.6.6.6, statusCode 504 + "cooldown" detail) —
 //     no request was made at all;
 //   - a 2xx/3xx success.
 // (110 - Response is Stale is a GET-response-cache signal; no such cache exists.
@@ -1060,7 +1060,7 @@ char* ldDistOpWarnings(LdDistOpBatchItem* itemV, LdDistOpBatchResult* resultV, i
     int         code;
     const char* warnText;
 
-    if      (cooldown)             continue;                    // no request was made (§ 5.2.34)
+    if      (cooldown)             continue;                    // no request was made (§ 5.2.6.6.6)
     else if (noPlugin)             { code = 299; warnText = "The registration endpoint's scheme is not supported by this broker"; }
     else if (rP->statusCode == 0)  { code = 199; warnText = "No response was received from the registration endpoint within the timeout period"; }
     else if (malformed)            { code = 111; warnText = "An invalid response payload was received from the registration endpoint"; }
@@ -1226,7 +1226,7 @@ static void distOpPluginItem(LdDistOpBatchItem* itemP, CorRestVerb verb, CorRest
 // ldDistOpSendMulti -
 //
 // Fan out N CSR forwards concurrently. HTTP ones over corRestClientMulti: the
-// per-CSR timeout (§ 5.2.34) caps each request individually inside the multi
+// per-CSR timeout (§ 5.2.6.6.6) caps each request individually inside the multi
 // engine; the engine itself runs with the max of all CSR timeouts so no single
 // CSR stalls peers. Any other scheme over the forwarding plugin that claims it:
 // one with start/wait (cor://) is started before the HTTP batch is performed,
@@ -1625,7 +1625,7 @@ void ldDistOpBatchErrorAdd(CorNode*     errorsArrayP,
 //
 // ldBatchErrorsSingleStatus -
 //
-// Spec § 6.14/6.15/6.16/6.17/6.20 reserve 207 Multi-Status for partial /
+// Spec TS 104-176 § 7.7-7.11 reserve 207 Multi-Status for partial /
 // mixed-error batches. The all-failed case isn't covered explicitly, so
 // 207 is the closest fit — EXCEPT when every entry carries the same
 // "global" failure reason that doesn't benefit from per-entity surfacing:
@@ -1889,7 +1889,7 @@ int ldDistOpEntriesBuild(const LdDistOpGroup  groupV[],
       // inbound Via (§ 9.7: we are a previously-encountered source) or the CSR
       // resolves back to us / a transited broker. We no longer silently skip
       // such CSRs: the entry is built and marked so the caller can turn a
-      // loop-blocked exclusive/redirect forward into 508 (§ 6.3.18). Inclusive
+      // loop-blocked exclusive/redirect forward into 508 (TS 104-176 § 6.3.5). Inclusive
       // loops stay silent — the local copy serves them.
       bool loop = ldDistOpLoopDetected(ownAlias) || ldDistOpCsrWouldLoop(csr, ownAlias);
 
@@ -1939,7 +1939,7 @@ int ldDistOpLoopReap(LdDistOpEntry* entries, int count)
     {
       // exclusive/redirect (errorMode) loop-block means the data is held
       // externally and is now unreachable. Flag it so ldRenderHook turns the
-      // caller's terminal 404 into 508 (§ 6.3.18). Inclusive loop-blocks are
+      // caller's terminal 404 into 508 (TS 104-176 § 6.3.5). Inclusive loop-blocks are
       // silent: the local copy still serves them.
       if (entries[i].errorMode)
         corNgsild.loopBlocked508 = true;

@@ -129,7 +129,7 @@ bool ldUrlWildcardCheck(void)
       && !ldIsValidName(corRest.in.wildcard[1]))
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Name",
-            "invalid attribute name '%s' (§ 4.6.2)", corRest.in.wildcard[1]);
+            "invalid attribute name '%s' (§ 5.2.2.3)", corRest.in.wildcard[1]);
     return false;
   }
 

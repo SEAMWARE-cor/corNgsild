@@ -16,7 +16,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldToTemporalValues - § 4.5.8 simplified temporal representation.
+// ldToTemporalValues - § 5.3.2.6 simplified temporal representation.
 //
 // Transforms the temporal entity tree (each attribute is a CorArray of
 // instance objects with type/value/observedAt/...) into:

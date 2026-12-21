@@ -10,11 +10,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Helper for write-op distributed dispatch: build a sub-entity fragment
-// containing only the attributes claimed by one RegistrationInfo (§ 5.2.10).
+// containing only the attributes claimed by one RegistrationInfo (§ 5.2.6.6.5).
 //
 // Used by the create/update/replace/merge/delete service routines to split
-// an incoming entity payload along registration boundaries per § 4.3.6 /
-// § 5.6. The fragment is POSTed / PATCHed to the registered Context
+// an incoming entity payload along registration boundaries per § 9 /
+// § 10.2. The fragment is POSTed / PATCHed to the registered Context
 // Source; the remainder flows through the next dispatch pass or the
 // local store.
 //

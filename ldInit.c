@@ -34,7 +34,7 @@
 // the NGSI-LD core context are pre-validated by their @context author
 // and bypass this hook.
 //
-// § 4.6.2 grammar: unicodeLetter (unicodeLetter | unicodeNumber | "_")*,
+// § 5.2.2.3 grammar: unicodeLetter (unicodeLetter | unicodeNumber | "_")*,
 // plus ':' for prefix:name and URN-style identifiers. A '.' or a '-' is
 // refused (KZ 2026-12-12) - a term the user's @context defines is not
 // checked, so a user keeps such a name by mapping it there.
@@ -46,10 +46,10 @@ static bool ldVocabNameCheck(const char* name)
 {
   if (name == NULL || name[0] == 0) return true;
 
-  // § 4.17 — when the name comes from a subscription's
+  // § 7.2.2 — when the name comes from a subscription's
   // entities[].type or similar field, it can be a type-selection
   // expression with operators `(`, `)`, `|`, `&`, `,`. None of
-  // those are legal in a single attribute name (§ 4.6.2 grammar
+  // those are legal in a single attribute name (§ 5.2.2.3 grammar
   // permits only letters / digits / `_` / `:`), so if
   // we see any of them the value isn't a single name and the
   // attribute-name rules don't apply. Skip the check; the type-
@@ -68,7 +68,7 @@ static bool ldVocabNameCheck(const char* name)
   if (!firstOk)
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Name",
-            "name '%s' must start with a letter (§ 4.6.2)", name);
+            "name '%s' must start with a letter (§ 5.2.2.3)", name);
     return false;
   }
 
@@ -81,7 +81,7 @@ static bool ldVocabNameCheck(const char* name)
     if (c == '_' || c == ':')                          continue;
 
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Name",
-            "name '%s' contains a forbidden character (0x%02x) — § 4.6.2",
+            "name '%s' contains a forbidden character (0x%02x) — § 5.2.2.3",
             name, c);
     return false;
   }
@@ -99,7 +99,7 @@ static bool ldVocabNameCheck(const char* name)
 // closed JSON-LD 1.1 keyword list ("@referredType", "@odata.id", ...).
 //
 // JSON-LD 1.1 (§ "Expansion Algorithm", step 13.1) drops such a member with a
-// warning. NGSI-LD cannot: § 4.6.2 gives an Attribute name a grammar starting
+// warning. NGSI-LD cannot: § 5.2.2.3 gives an Attribute name a grammar starting
 // at a letter, so an '@'-prefixed name is not a valid Attribute name either -
 // and silently dropping a member of an Entity the client asked us to store is
 // worse than refusing it. Neither reading is written down; see the spec-doubt
@@ -112,7 +112,7 @@ static bool ldVocabNameCheck(const char* name)
 static bool ldKeywordCheck(const char* name)
 {
   ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Member Name",
-          "'%s' is not a JSON-LD keyword, and § 4.6.2 does not allow a name to start with '@'",
+          "'%s' is not a JSON-LD keyword, and § 5.2.2.3 does not allow a name to start with '@'",
           name);
   return false;
 }
@@ -303,7 +303,7 @@ static bool ldValueCheck(const char* term, const char* datatype, CorNode* valueP
 // A watchedAttributes entry may name ONE instance of an Attribute (see
 // ldSubCache.c, watchedDatasetSplit). Only the name before the '@' is a vocab
 // term; the datasetId after it is a URI and must be neither expanded nor
-// compacted. § 4.6.2 keeps '@' out of a name, so the split is unambiguous.
+// compacted. § 5.2.2.3 keeps '@' out of a name, so the split is unambiguous.
 //
 static int ldWatchedDatasetSuffix(const char* term, const char* value)
 {

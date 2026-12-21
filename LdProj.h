@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.21 NGSI-LD Attribute Projection Language — tree representation of
+// § 7.3.2 NGSI-LD Attribute Projection Language — tree representation of
 // `?pick=` / `?omit=`. Supports linked-entity nesting:
 //
 //   pick = id,locatedAt{id,name,isInCountry{id,description}}

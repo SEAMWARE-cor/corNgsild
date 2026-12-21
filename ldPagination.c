@@ -239,7 +239,7 @@ void ldPaginationLinkHeaderAt(bool hasMore, int nextOffset)
   char*       buf       = (char*) corAlloc(&corRest.kalloc, bufSize);
   int         bLen      = 0;
 
-  // prev link only (rel=first / rel=last are permitted by § 6.3.10
+  // prev link only (rel=first / rel=last are permitted by TS 104-176 § 6.4.7
   // but redundant for offset/limit clients and the ETSI conformance
   // suite only checks prev + next — emitting "first" produces an
   // extra comma-separated entry that the suite's split-and-compare

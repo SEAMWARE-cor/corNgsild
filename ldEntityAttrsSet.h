@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Generic "set attrs/dsKeys on a target entity" — the primitive behind
-// POST /entities/{id}/attrs (Append Attributes, § 5.6.3) and reusable by
+// POST /entities/{id}/attrs (Append Attributes, § 10.2.4) and reusable by
 // any endpoint that wants to graft a fragment into an existing entity
 // without RFC 7396 recursion.
 //

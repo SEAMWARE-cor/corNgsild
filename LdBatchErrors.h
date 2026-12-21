@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// In-memory collector for BatchEntityError entries (§ 5.2.17).
+// In-memory collector for BatchEntityError entries (§ 5.2.6.8.2).
 //
 // Distributed write operations (postEntities, deleteEntity, purgeEntities,
 // replaceEntity, ...) gather per-CSR / per-leg failures into an "errors[]"
@@ -89,7 +89,7 @@ static inline int ldBatchErrorListCount(const LdBatchErrorList* listP)
 // `"errors": [ … ]` CorArray with one BatchEntityError per entry. Called once
 // at response time when the decision matrix has settled on 207 / 409. Each
 // BatchEntityError carries a ProblemDetails (`error`) with `type`, `title`,
-// `status` and `detail` per § 5.2.17.
+// `status` and `detail` per § 5.2.6.8.2.
 //
 extern CorNode* ldBatchErrorListToTree(const LdBatchErrorList* listP,
                                       CorAlloc*               allocP);

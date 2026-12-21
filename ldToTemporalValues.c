@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.5.8 — simplified temporal representation. See header for the shape.
+// § 5.3.2.6 — simplified temporal representation. See header for the shape.
 //
 #include <stddef.h>                                      // NULL
 #include <string.h>                                      // strcmp
@@ -74,14 +74,14 @@ static void vocabCompactInPlace(CorNode* valP, CorAlloc* allocP)
 //
 // valuesKeyForType - the temporal-values container key for each attr type.
 //
-//   § 4.5.7  Property         → "values"
-//   § 4.5.8  GeoProperty       → "values"
-//   § 4.5.7  ListProperty      → "valueLists"
-//   § 4.5.7  JsonProperty      → "jsons"
-//   § 4.5.18 LanguageProperty  → "languageMaps"
-//   § 4.5.x  VocabProperty     → "vocabs"
-//   § 4.5.7  Relationship      → "objects"
-//   § 4.5.7  ListRelationship  → "objectLists"
+//   § 5.3.2.6  Property         → "values"
+//   § 5.3.2.6  GeoProperty       → "values"
+//   § 5.3.2.6  ListProperty      → "valueLists"
+//   § 5.3.2.6  JsonProperty      → "jsons"
+//   § 5.3.2.6 LanguageProperty  → "languageMaps"
+//   § 5.3.2.6  VocabProperty     → "vocabs"
+//   § 5.3.2.6  Relationship      → "objects"
+//   § 5.3.2.6  ListRelationship  → "objectLists"
 //
 static const char* valuesKeyForType(const char* attrType)
 {
@@ -131,7 +131,7 @@ static const char* firstElementKey(const char* attrType)
 // -----------------------------------------------------------------------------
 //
 // firstElementWrapped - true when the wire pair's first element must be
-// the wrapped {key: value} object instead of a bare value (§ 4.5.9 —
+// the wrapped {key: value} object instead of a bare value (§ 5.3.2.6 —
 // see EXAMPLE 2 for LanguageProperty {"languageMap": {...}}, EXAMPLE 4
 // for JsonProperty {"json": ...}, EXAMPLE 5 for VocabProperty
 // {"vocab": ...}).
@@ -228,7 +228,7 @@ static void addPair(CorNode*     valuesArray,
 //
 // transformAttr - replace a CorArray-of-instances attr with the simplified
 //                 simplified-temporal shape. The attr's instances are grouped
-//                 by datasetId (§ 4.5.5: Attribute instances with distinct
+//                 by datasetId (§ 8.5: Attribute instances with distinct
 //                 datasetId are independent series). When there is exactly
 //                 one group (the default — i.e. all instances share the
 //                 same or no datasetId), the attr collapses to a single
@@ -276,7 +276,7 @@ static void transformAttr(CorNode* attrP, const char* timeProp, CorAlloc* allocP
   // Group instances by datasetId, lazily — buckets are created only as
   // instances are seen, so an upstream datasetId filter that excludes
   // the default-dataset rows doesn't leave an empty default bucket
-  // dangling in the response (§ 4.5.5).
+  // dangling in the response (§ 8.5).
   // Cap at 32 distinct series — typical entities have <10.
   enum { MAX_DATASETS = 32 };
   const char* dsId[MAX_DATASETS];        // NULL = default-dataset bucket

@@ -64,11 +64,11 @@
 #define LD_PARAM_SPLIT_ENTITIES        (1ULL << 41)
 #define LD_PARAM_NO_FORWARD            (1ULL << 42)  // discovery: local + CSR metadata, no forward
 #define LD_PARAM_HOPS                  (1ULL << 43)  // federation hop limit (proposed in ETSI TC DATA)
-#define LD_PARAM_DROP                  (1ULL << 44)  // Purge § 6.4.3.3 — restrictive attr list
-#define LD_PARAM_KEEP                  (1ULL << 45)  // Purge § 6.4.3.3 — exclusionary attr list
-#define LD_PARAM_JOIN                  (1ULL << 46)  // § 4.5.23 — flat | inline | @none
-#define LD_PARAM_JOIN_LEVEL            (1ULL << 47)  // § 4.5.23 — depth limit for linked-entity walk
-#define LD_PARAM_CONTAINED_BY          (1ULL << 48)  // § 5.7.1.4 — visited-set seed for cycle prevention in linked-entity retrieval
+#define LD_PARAM_DROP                  (1ULL << 44)  // Purge TS 104-176 § 7.2.3.3 — restrictive attr list
+#define LD_PARAM_KEEP                  (1ULL << 45)  // Purge TS 104-176 § 7.2.3.3 — exclusionary attr list
+#define LD_PARAM_JOIN                  (1ULL << 46)  // § 7.7 — flat | inline | @none
+#define LD_PARAM_JOIN_LEVEL            (1ULL << 47)  // § 7.7.4 — depth limit for linked-entity walk
+#define LD_PARAM_CONTAINED_BY          (1ULL << 48)  // § 5.2.6.5.1 — visited-set seed for cycle prevention in linked-entity retrieval
 // bit 49 was LD_PARAM_PAGE (non-spec ?page= shim) — removed; pagination is limit+offset
 #define LD_PARAM_FIRST_N               (1ULL << 50)  // § 6.4.7.3 — temporal pagination, ascending order limit
 #define LD_PARAM_OFFSET_N              (1ULL << 51)  // § 6.4.7.3 — temporal pagination offset (with firstN/lastN)
@@ -149,7 +149,7 @@
 
 #define LD_PARAMS_POST_ENTITIES  ( LD_PARAM_LOCAL )
 
-// GET /temporal/entities — § 5.7.4 / § 6.18.3.2.
+// GET /temporal/entities — § 11.3.3 / TS 104-176 § 8.2.3.1.
 // Multi-entity Query Temporal Evolution. Local-only first cut: distop-
 // only params (entityMap, entityMapLifetime, splitEntities) are
 // intentionally omitted — they will land with the temporal-distop phase.
@@ -195,7 +195,7 @@
   | LD_PARAM_AGGR_PERIOD_DURATION \
   )
 
-// DELETE /temporal/entities/{id}/attrs/{attr} — § 5.6.13 / § 6.21.3.1.
+// DELETE /temporal/entities/{id}/attrs/{attr} — § 11.2.4 / TS 104-176 § 8.5.3.1.
 #define LD_PARAMS_DELETE_TEMPORAL_ATTR  \
   ( LD_PARAM_DATASETID  \
   | LD_PARAM_GOAL       \
@@ -203,10 +203,10 @@
   | LD_PARAM_LOCAL      \
   )
 
-// GET /temporal/entities/{id} — § 5.7.3 / § 6.19.3.1.
+// GET /temporal/entities/{id} — § 11.3.2 / TS 104-176 § 8.3.3.1.
 // Note: q is NOT in the spec's URL-parameter table for this route — q
-// belongs to the multi-entity Query Temporal Evolution (§ 5.7.4 /
-// § 6.18.3.2) and to subscriptions (§ 4.9). Don't add it here.
+// belongs to the multi-entity Query Temporal Evolution (§ 11.3.3 /
+// TS 104-176 § 8.2.3.1) and to subscriptions (§ 7.2.3). Don't add it here.
 #define LD_PARAMS_GET_TEMPORAL_ENTITY  \
   ( LD_PARAM_ATTRS                \
   | LD_PARAM_OPTIONS              \
@@ -243,8 +243,8 @@
   | LD_PARAM_LOCAL   \
   )
 
-// Per-attribute CRUD on /entities/{id}/attrs/{attrId} (§ 5.6.4 / § 5.6.5 /
-// § 5.6.19 / § 6.7). GET is a pre-emptive addition (not in v1.9.1).
+// Per-attribute CRUD on /entities/{id}/attrs/{attrId} (§ 10.2.5 / § 10.2.7 /
+// § 10.2.11 / TS 104-176 § 7.5). GET is a pre-emptive addition (not in v1.9.1).
 #define LD_PARAMS_GET_ENTITY_ATTR         \
   ( LD_PARAM_TYPE        \
   | LD_PARAM_OPTIONS     \
@@ -271,17 +271,17 @@
 
 #define LD_PARAMS_DELETE_ENTITY   ( LD_PARAM_TYPE | LD_PARAM_LOCAL )
 
-// Purge Snapshots (§ 5.16.7) — only `q` is meaningful (selects which
+// Purge Snapshots (§ 16.7) — only `q` is meaningful (selects which
 // snapshots to purge based on members of the Snapshot data type).
 #define LD_PARAMS_PURGE_SNAPSHOTS  ( LD_PARAM_Q )
 
-// Create Snapshot (§ 5.16.1). splitEntities=false skips the split-mode
+// Create Snapshot (§ 16.2). splitEntities=false skips the split-mode
 // post-merge filter scan during capture (only valid if every entity is
 // fully held by one source — see --noSplitEntities broker flag for the
 // system-wide default).
 #define LD_PARAMS_POST_SNAPSHOT  ( LD_PARAM_SPLIT_ENTITIES )
 
-// Purge Entities (§ 5.6.21 / § 6.4.3.3)
+// Purge Entities (§ 10.2.12 / TS 104-176 § 7.2.3.3)
 #define LD_PARAMS_PURGE_ENTITIES  \
   ( LD_PARAM_ID          \
   | LD_PARAM_TYPE        \
@@ -308,7 +308,7 @@
   | LD_PARAM_LOCAL        \
   )
 
-// Discovery endpoints (§ 5.7.5 – § 5.7.10 / § 6.25 – § 6.28)
+// Discovery endpoints (§ 10.6.3 – § 10.6.8 / TS 104-176 § 7.15 – TS 104-176 § 7.18)
 #define LD_PARAMS_GET_TYPES        \
   ( LD_PARAM_DETAILS               \
   | LD_PARAM_LOCAL                 \
@@ -348,7 +348,7 @@
 
 #define LD_PARAMS_DELETE_SUBSCRIPTION  0
 
-// § 5.11 — CSR-subscription CRUD
+// § 12.4 — CSR-subscription CRUD
 #define LD_PARAMS_POST_CSOURCE_SUBSCRIPTIONS   0
 
 #define LD_PARAMS_GET_CSOURCE_SUBSCRIPTIONS    \

@@ -131,7 +131,7 @@ void ldSubscriptionCountersInject(CorNode* subP, LdSubCacheItem* itemP)
     corTreeChildAdd(notifP, corTreeString(corRest.kallocP, "lastFailure", isoBuf));
   }
 
-  // notification.status (§ 5.2.14.2): "ok" if the most recent attempt
+  // notification.status (§ 5.2.6.7.3): "ok" if the most recent attempt
   // succeeded, "failed" if it failed. Derived from the timestamps —
   // whichever lastSuccess/lastFailure is more recent wins. If neither
   // ever happened (timesSent>0 is the gate that got us here), default

@@ -67,7 +67,7 @@ static LdSubEntitySelector* entitySelectorsExtract(CorNode* entitiesP)
 
     LdSubEntitySelector* esP = (LdSubEntitySelector*) calloc(1, sizeof(LdSubEntitySelector));
 
-    // type — raw text kept for diagnostics. The parsed §4.17 tree
+    // type — raw text kept for diagnostics. The parsed §7.2.2 tree
     // comes from the parse-once side channel populated during
     // validation; the cache owns it from here on.
     CorNode* typeP = corTreeLookup(selP, "type");
@@ -150,7 +150,7 @@ static LdSubEntitySelector* entitySelectorsExtract(CorNode* entitiesP)
 // watchedDatasetSplit - split "attr@datasetId" entries of watchedAttrsV
 //
 // A watched entry may name ONE instance of an Attribute: "speed@urn:ds:1" is
-// watched only when the instance whose datasetId is urn:ds:1 is written. § 4.6.2
+// watched only when the instance whose datasetId is urn:ds:1 is written. § 5.2.2.3
 // keeps '@' out of a name, so the '@' is the split - and corJsonld has already
 // expanded the name alone, through ldWatchedDatasetSuffix (ldInit.c).
 //
@@ -276,7 +276,7 @@ static void entitySelectorsFree(LdSubEntitySelector* head)
       free(head->typePattern);
     }
 
-    // Parsed §4.17 expression is malloc-allocated (caller passed NULL
+    // Parsed §7.2.2 expression is malloc-allocated (caller passed NULL
     // to ldTypeExprParse so the tree survives request boundaries).
     ldTypeExprFree(head->typeExpr);
 
@@ -419,7 +419,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 
   LdSubCacheItem* itemP = (LdSubCacheItem*) calloc(1, sizeof(LdSubCacheItem));
 
-  // § 5.2.x throttling — guards the coalesce-to-latest dirty set (buffered into
+  // § 5.2.6.5.2 throttling — guards the coalesce-to-latest dirty set (buffered into
   // by request threads under the cache RDLOCK, drained by the periodic flush).
   pthread_mutex_init(&itemP->dirtyLock, NULL);
 
@@ -484,7 +484,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   }
 
   // csf — the Context Source Filter. Only a Context Source Registration
-  // Subscription consults it (§ 5.2.12); parsing it is harmless either way.
+  // Subscription consults it (§ 5.2.6.5.2); parsing it is harmless either way.
   CorNode* csfNodeP = corTreeLookup(itemP->subTree, "csf");
   if (csfNodeP != NULL && csfNodeP->type == CorString)
     itemP->csfExpr = ldQParse(csfNodeP->value.s, &cacheP->alloc);
@@ -592,7 +592,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   CorNode* uriP     = (endpointP != NULL) ? corTreeLookup(endpointP, LD_VOCAB_URI) : NULL;
   itemP->endpointUri = (uriP != NULL && uriP->type == CorString) ? uriP->value.s : NULL;
 
-  // § 5.2.15 endpoint.accept — application/json | application/ld+json |
+  // § 5.2.6.6.1 endpoint.accept — application/json | application/ld+json |
   // application/geo+json. Accepted both expanded and short forms.
   CorNode* acceptP = NULL;
   if (endpointP != NULL)
@@ -616,7 +616,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 #endif
   }
 
-  // § 5.2.12 / § 4.3.6.8 ngsildConformance — back-compat target version
+  // § 5.2.6.5.2 / § 9.5.3 ngsildConformance — back-compat target version
   CorNode* ncP = corTreeLookup(itemP->subTree, "ngsildConformance");
   itemP->conformanceMajor = 0;
   itemP->conformanceMinor = 0;
@@ -641,7 +641,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     else if (modAtP->type == CorString) itemP->modifiedAt = ldIsoToNanoseconds(modAtP->value.s);
   }
 
-  // § 5.2.15 endpoint.timeout — maximum ms to wait for a notification reply.
+  // § 5.2.6.6.1 endpoint.timeout — maximum ms to wait for a notification reply.
   CorNode* tmoP = (endpointP != NULL) ? corTreeLookup(endpointP, "timeout") : NULL;
   if (tmoP != NULL && (tmoP->type == CorInt || tmoP->type == CorFloat))
   {
@@ -650,7 +650,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
       itemP->timeoutMs = (int) ms;
   }
 
-  // § 5.2.15 endpoint.receiverInfo — KeyValuePair[] forwarded as outbound headers.
+  // § 5.2.6.6.1 endpoint.receiverInfo — KeyValuePair[] forwarded as outbound headers.
   CorNode* riP = (endpointP != NULL) ? corTreeLookup(endpointP, "receiverInfo") : NULL;
   if (riP != NULL && riP->type == CorArray)
     itemP->receiverInfo = riP;
@@ -664,13 +664,13 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   if ((mcP != NULL) && (mcP->type == CorObject))
     itemP->v2MqttCustom = mcP;
 
-  // § 5.2.15 endpoint.notifierInfo — KeyValuePair[] used by transport-
-  // specific protocol parameters (e.g. MQTT-QoS, MQTT-Version per § 7.2).
+  // § 5.2.6.6.1 endpoint.notifierInfo — KeyValuePair[] used by transport-
+  // specific protocol parameters (e.g. MQTT-QoS, MQTT-Version per TS 104-243 § 5.2).
   CorNode* niP = (endpointP != NULL) ? corTreeLookup(endpointP, "notifierInfo") : NULL;
   if (niP != NULL && niP->type == CorArray)
     itemP->notifierInfo = niP;
 
-  // § 5.2.14 notification.join + notification.joinLevel — linked-entity retrieval (§ 4.5.23)
+  // § 5.2.6.7.3 notification.join + notification.joinLevel — linked-entity retrieval (§ 7.7)
   CorNode* joinP     = (notifP != NULL) ? corTreeLookup(notifP, "join") : NULL;
   CorNode* joinLevelP = (notifP != NULL) ? corTreeLookup(notifP, "joinLevel") : NULL;
   if (joinP != NULL && joinP->type == CorString)
@@ -696,7 +696,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     }
   }
 
-  // notification.pick / notification.omit (§ 5.2.14, § 4.21). Same expansion
+  // notification.pick / notification.omit (§ 5.2.6.7.3, § 7.3.2). Same expansion
   // semantics as notifAttrsV — short attribute names get IRI-expanded; the
   // "id"/"type"/"scope" keywords pass through unchanged.
   CorNode* pickP = (notifP != NULL) ? corTreeLookup(notifP, "pick") : NULL;
@@ -715,19 +715,19 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     }
   }
 
-  // Subscription-level lang (§ 4.15) — applied to LanguageMap attrs at notify time.
+  // Subscription-level lang (§ 7.2.7) — applied to LanguageMap attrs at notify time.
   CorNode* langP = corTreeLookup(itemP->subTree, "lang");
   itemP->lang = (langP != NULL && langP->type == CorString) ? langP->value.s : NULL;
 
-  // localOnly (§ 5.2.12) - the local entities only: never fanned out to Context Sources (ldDistSub)
+  // localOnly (§ 5.2.6.5.2) - the local entities only: never fanned out to Context Sources (ldDistSub)
   CorNode* localOnlyP = corTreeLookup(itemP->subTree, "localOnly");
   itemP->localOnly = (localOnlyP != NULL) && (localOnlyP->type == CorBoolean) && (localOnlyP->value.b == true);
 
-  // splitEntities (§ 5.2.12) - the member, else the deployment's default (--subSplitEntities)
+  // splitEntities (§ 5.2.6.5.2) - the member, else the deployment's default (--subSplitEntities)
   CorNode* splitP = corTreeLookup(itemP->subTree, "splitEntities");
   itemP->splitEntities = ((splitP != NULL) && (splitP->type == CorBoolean)) ? splitP->value.b : ldSubSplitEntities;
 
-  // temporalQ (§ 5.2.12) - a Context Source Registration Subscription's: matched against a registration's
+  // temporalQ (§ 5.2.6.5.2) - a Context Source Registration Subscription's: matched against a registration's
   // observationInterval / managementInterval (ldCsrTemporalMatch). Validated by ldCheckSubscription.
   itemP->tqTimerel      = NULL;
   itemP->tqTimeproperty = NULL;
@@ -936,7 +936,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   }
 
   //
-  // § 5.8.1.4 — distributed-subscription mapping. Persisted as
+  // § 10.5.2.4 — distributed-subscription mapping. Persisted as
   //   _subordinates: [ {"id": <remoteSubId>, "regId": <regId>, "runNo": N}, ... ]
   //   _subordinateRunNo: N
   // alongside the rest of the sub doc. Read into cache fields and strip
@@ -1344,7 +1344,7 @@ static void cacheItemFree(LdSubCacheItem* itemP)
 
   ldSubCacheSubordinatesFree(itemP->subordinateP);
 
-  // § 5.2.x throttling — drop any still-buffered (un-flushed) dirty entries.
+  // § 5.2.6.5.2 throttling — drop any still-buffered (un-flushed) dirty entries.
   ldThrottleDirtyFree(itemP);
   pthread_mutex_destroy(&itemP->dirtyLock);
 

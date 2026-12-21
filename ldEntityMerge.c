@@ -54,7 +54,7 @@
 //
 // isNgsildNull - check if a node is the ngsi-ld null delete-marker
 //
-// Two shapes per § 4.5:
+// Two shapes per § 3.1:
 //   - the URI string "urn:ngsi-ld:null" (any URI-valued slot)
 //   - the JSON object {"@none": "urn:ngsi-ld:null"} (languageMap slot —
 //     because languageMap is itself an object, the URI cannot stand
@@ -142,8 +142,8 @@ static CorNode* targetDefaultInstance(CorNode* wrapperP)
 //
 // validateNoTypeChange - reject attempts to change an attribute's type via merge
 //
-// Per ETSI GS CIM 009 v1.9.1 § 5.6.4.4 (Partial Attribute update): "it is not
-// allowed to change the type of an Attribute". § 6.5.3.4 (PATCH Merge Entity)
+// Per TS 104-175 § 10.2.5.4 (Partial Attribute update): "it is not
+// allowed to change the type of an Attribute". TS 104-176 § 7.3.3.2 (PATCH Merge Entity)
 // states the same for format=simplified; this implementation applies the rule
 // unconditionally, as a Property whose type was flipped to Relationship would
 // be structurally inconsistent (the old hasValue stays around and there's no
@@ -313,7 +313,7 @@ static CorNode* buildInstanceFromScalar(const char* attrName,
 
     corTreeChildAdd(inst, corTreeString(targetAllocP, "type", "LanguageProperty"));
 
-    // The merge path replaces the whole "value" wholesale (§ 4.5.21 — see
+    // The merge path replaces the whole "value" wholesale (§ 8.4.3 — see
     // replaceWhole in rfc7396Merge). Pre-seed the constructed languageMap with
     // the target's existing entries so the single-lang URL-param update adds/
     // overrides just one key instead of wiping en, fr, etc.
@@ -472,7 +472,7 @@ static CorNode* buildInstanceFromScalar(const char* attrName,
 // contained an observedAt sub-attribute, inject the URL param observedAt
 // value (in nanoseconds) into the fragment instance — but only if the
 // fragment instance does not already carry an explicit observedAt. See
-// ETSI GS CIM 009 v1.9.1 § 5.6.17.4 and § 6.5.3.4 Table 1.
+// TS 104-175 § 10.2.9.4 and TS 104-176 § 7.3.3.2 Table 1.
 //
 // wrapperTarget / wrapperFragment are the dataset-keyed wrappers of a single
 // top-level attribute (e.g. {@none: {...}, "urn:ds:1": {...}}).
@@ -702,7 +702,7 @@ static bool typeHasValue(CorNode* typeP, const char* s)
 //
 // typeUnion - union fragment types into target's type member
 //
-// Per § 5.6.17.4, any fragment types not already present in the target are
+// Per § 10.2.9.4, any fragment types not already present in the target are
 // appended to the target's type list. Promotes a scalar target type to an
 // array if any new types are added.
 //
@@ -765,7 +765,7 @@ static bool typeUnion(CorNode* target, CorNode* fragType, CorAlloc* targetAllocP
 //
 // scopeReplace - replace target's scope with the fragment's scope
 //
-// Per § 5.6.17.4 the surgical-merge PATCH replaces scope outright when present
+// Per § 10.2.9.4 the surgical-merge PATCH replaces scope outright when present
 // in the fragment (no overwrite flag on the Merge Entity endpoint).
 //
 static bool scopeReplace(CorNode* target, CorNode* fragScope, CorAlloc* targetAllocP)
@@ -841,7 +841,7 @@ static bool mergeAttrWrapper(CorNode* target, CorNode* fragment, uint64_t ts, Co
   }
 
   //
-  // Per spec § 4.5.21: setting a Property's `value`, a Relationship's `object`,
+  // Per spec § 8.4.3: setting a Property's `value`, a Relationship's `object`,
   // a LanguageProperty's `languageMap` (and other type-specific primary value
   // members) to "urn:ngsi-ld:null" inside a merge means that instance is being
   // deleted. The recursive merge above already removed the null'd member from
@@ -1121,7 +1121,7 @@ static bool mergeApply(CorNode*       target,
       if (mergeAttrWrapper(tAttr, fragWrapper, ts, targetAllocP, deepValueMerge))
       {
         // mergeAttrWrapper may have stripped instances whose primary value
-        // member was set to "urn:ngsi-ld:null" (§ 4.5.21). When all instances
+        // member was set to "urn:ngsi-ld:null" (§ 8.4.3). When all instances
         // are gone, the attribute itself is gone — remove it from the target
         // and report this as "attributeDeleted" so subscriptions with
         // notificationTrigger=["attributeDeleted"] match (ETSI 046_22_*).

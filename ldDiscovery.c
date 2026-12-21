@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Discovery aggregation augmenters for § 5.7.11 modes 2/3:
+// Discovery aggregation augmenters for § 10.6.2 modes 2/3:
 // fold CSR-declared entity types and attributes (plus property/
 // relationship hints) into the aggregated result produced by the DB
 // plugin's typeList/attrList.
@@ -16,7 +16,7 @@
 // We therefore add missing entries, union the attribute lists, and
 // seed attrTypes with "Property" / "Relationship" where hinted, but
 // leave entityCount/attrCount reflecting local data only (spec
-// allows approximate counts — § 5.7.11).
+// allows approximate counts — § 10.6.2).
 //
 
 #include <string.h>                                     // strcmp

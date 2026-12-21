@@ -45,7 +45,7 @@ extern void ldEntityMapSetFilters(LdEntityMap* mapP, const char* type, const cha
 extern void ldEntityMapAddEntry(LdEntityMap* mapP, const char* entityId,
                                  const char** sourceIdV, int sourceCount);
 
-// ldEntityMapAddLinkedMap - add a (CSR id → remote EntityMap id) pair to linkedMaps (§ 5.14.4.4)
+// ldEntityMapAddLinkedMap - add a (CSR id → remote EntityMap id) pair to linkedMaps (§ 14.5.4)
 extern void ldEntityMapAddLinkedMap(LdEntityMap* mapP, const char* csrId, const char* remoteMapId);
 
 // ldEntityMapLinkedMapLookup - find the remote EntityMap id stored for a CSR
@@ -68,7 +68,7 @@ extern LdEntityMap* ldEntityMapLookup(LdEntityMapStore* storeP, const char* mapI
 // ldEntityMapRemove - remove and free a map by ID
 extern bool ldEntityMapRemove(LdEntityMapStore* storeP, const char* mapId);
 
-// ldEntityMapSetExpiresAt - overwrite a map's expiresAt (§ 5.14.2)
+// ldEntityMapSetExpiresAt - overwrite a map's expiresAt (§ 14.3)
 extern void ldEntityMapSetExpiresAt(LdEntityMap* mapP, uint64_t expiresAtNs);
 
 // ldEntityMapToTree - render an EntityMap as a CorNode tree for API output

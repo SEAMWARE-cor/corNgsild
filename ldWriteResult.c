@@ -48,7 +48,7 @@ void ldWriteResultUpdatedAdd(CorNode* updatedP, const char* attrName)
 
 // -----------------------------------------------------------------------------
 //
-// ldWriteResultNotUpdatedAdd - push a NotUpdatedDetails entry (§ 5.2.19)
+// ldWriteResultNotUpdatedAdd - push a NotUpdatedDetails entry (§ 5.2.6.8.4)
 //
 void ldWriteResultNotUpdatedAdd(CorNode* notUpdatedP, const char* attrName,
                                 const char* reason, const char* regId, int statusCode)

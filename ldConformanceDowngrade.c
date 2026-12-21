@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.3.6.8 backwards-compatibility transformations for outbound payloads.
+// § 9.5.3 backwards-compatibility transformations for outbound payloads.
 //
 #include <stdbool.h>                                     // bool
 #include <stdio.h>                                       // sscanf

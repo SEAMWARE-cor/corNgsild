@@ -49,7 +49,7 @@ NGSI-LD's three representations and the projections over them:
 - **GeoJSON** output — `ldToGeoJson`.
 - **LanguageProperty reduction** — `ldLangReduce`.
 - **temporal / aggregated values** — `ldToTemporalValues`, `ldToAggregatedValues`.
-- **pick / omit projection** (§ 4.21) — `ldPickOmit`, `LdProj.h`.
+- **pick / omit projection** (§ 7.3.2) — `ldPickOmit`, `LdProj.h`.
 
 ### Expression languages
 

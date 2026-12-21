@@ -6,25 +6,25 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// CSR-subscription matcher (§ 5.12) + CsourceNotification (§ 5.3.2)
+// CSR-subscription matcher (§ 9.4) + CsourceNotification (§ 5.2.6.9.2)
 // sender. First cut covers the initial-on-subscribe notification
-// required by § 5.11.2.4 / § 5.11.7. Event-driven notifications on
+// required by § 12.4.2.4 / § 12.4.7. Event-driven notifications on
 // CSR create/update/delete are a follow-up.
 //
 // Matching scope (v1):
 //   - entities[] selectors:  type, id, idPattern
 //   - attr list:             watchedAttributes ∪ notification.attributes
 //                            matched against propertyNames / relationshipNames
-//   - per § 5.12: at least one LdRegInfo must satisfy BOTH entity-side
+//   - per § 9.4: at least one LdRegInfo must satisfy BOTH entity-side
 //     AND attr-side within that same RegistrationInfo.
 //
-//   - csf: matched against the CSR's own Properties (§ 5.2.12 / § 5.11.2.4)
-//   - temporalQ: against the CSR's observationInterval / managementInterval (§ 5.2.12, ldCsrTemporalMatch)
+//   - csf: matched against the CSR's own Properties (§ 5.2.6.5.2 / § 12.4.2.4)
+//   - temporalQ: against the CSR's observationInterval / managementInterval (§ 5.2.6.5.2, ldCsrTemporalMatch)
 //
 // Deferred (documented as 501/no-op):
-//   - q (over CSR user-Properties per § 4.9)
+//   - q (over CSR user-Properties per § 7.2.3)
 //   - geoQ, scopeQ
-// Not applicable (§ 5.2.12 - ignored in a CSR Subscription): lang, localOnly, splitEntities
+// Not applicable (§ 5.2.6.5.2 - ignored in a CSR Subscription): lang, localOnly, splitEntities
 //
 #include <stdlib.h>                                    // realloc
 #include <regex.h>                                     // regexec
@@ -88,7 +88,7 @@ static bool strvContains(char** v, const char* needle)
 //
 // entitySelectorMatchesEntityInfo - one sub-side selector vs one reg-side entity-info
 //
-// Per § 5.12:
+// Per § 9.4:
 //   - type: if selector has type, EntityInfo type must equal it.
 //   - id:   if selector has id, EntityInfo id must be absent (reg covers all) OR equal.
 //   - idPattern: if selector has idPattern, EntityInfo id must match the regex
@@ -163,7 +163,7 @@ static bool subEntitySideMatchesInfo(LdSubCacheItem* subItemP, LdRegInfo* info)
 // subAttrSideMatchesInfo - sub's attr list vs reg's property/relationship names
 //
 // Sub's attr list = watchedAttributes ∪ notification.attributes.
-// Empty sub attr list   → all attrs match (per § 5.12).
+// Empty sub attr list   → all attrs match (per § 9.4).
 // Reg has no attr names → reg covers all attrs (within its entity scope).
 // Otherwise             → ANY name in sub's list must appear in reg's lists.
 //
@@ -197,7 +197,7 @@ static bool subAttrSideMatchesInfo(LdSubCacheItem* subItemP, LdRegInfo* info)
 
 // -----------------------------------------------------------------------------
 //
-// subMatchesReg - § 5.12: at least one LdRegInfo must satisfy both sides
+// subMatchesReg - § 9.4: at least one LdRegInfo must satisfy both sides
 //
 static bool subMatchesReg(LdSubCacheItem* subItemP, LdRegCacheItem* regItemP)
 {
@@ -205,7 +205,7 @@ static bool subMatchesReg(LdSubCacheItem* subItemP, LdRegCacheItem* regItemP)
     return false;
 
   //
-  // § 5.2.12 / § 5.11.2.4: the csf is matched against the registration's own
+  // § 5.2.6.5.2 / § 12.4.2.4: the csf is matched against the registration's own
   // Properties. A registration we cannot inspect cannot satisfy it.
   //
   if (subItemP->csfExpr != NULL)
@@ -215,8 +215,8 @@ static bool subMatchesReg(LdSubCacheItem* subItemP, LdRegCacheItem* regItemP)
   }
 
   //
-  // § 5.2.12: temporalQ - only here, in a Context Source Registration Subscription - is matched against the
-  // registration's observationInterval / managementInterval, as discovery matches it (§ 5.10.2.4)
+  // § 5.2.6.5.2: temporalQ - only here, in a Context Source Registration Subscription - is matched against the
+  // registration's observationInterval / managementInterval, as discovery matches it (§ 12.3.3.4)
   //
   if (subItemP->tqTimerel != NULL)
   {
@@ -289,7 +289,7 @@ static CorNode* csourceNotificationBuild(LdSubCacheItem* subItemP,
     // them so they don't leak into the notified registration.
     ldStripSysAttrs(regClone);
 
-    // § 5.11.7 — "implementations should return context source
+    // § 12.4.7 — "implementations should return context source
     // registration information relevant for the subscription, in
     // particular only matching RegistrationInfo elements." Walk the
     // cloned tree's "information" array in lockstep with the pre-
@@ -443,11 +443,11 @@ static void csourceNotificationPost(LdSubCacheItem* subItemP, CorNode* notificat
   if (linkBuf[0] != 0)
     corRestClientRequestHeader(&req, "Link", linkBuf);
 
-  // § 5.2.15 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
+  // § 5.2.6.6.1 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
   ldReceiverInfoHeadersAdd(&req, subItemP->receiverInfo, true);
 
   corRestClientRequestBody(&req, body, strlen(body));
-  // § 5.2.15 endpoint.timeout — per-sub override; default 10s
+  // § 5.2.6.6.1 endpoint.timeout — per-sub override; default 10s
   int reqTmoMs = (subItemP->timeoutMs > 0) ? subItemP->timeoutMs : 10000;
   corRestClientRequestTimeout(&req, 5000, reqTmoMs);
   corRestClientSend(&req, &resp);
@@ -830,7 +830,7 @@ void ldCsrSubOnRegUpdate(LdSubCache* regSubCacheP,
 
 // -----------------------------------------------------------------------------
 //
-// ldCsrSubPeriodicTick - § 5.11.7 periodic CSR-Subscription notifications.
+// ldCsrSubPeriodicTick - § 12.4.7 periodic CSR-Subscription notifications.
 //
 // Registered with the periodic-dispatch engine. Walks the CSR-Sub cache;
 // for each item with timeInterval > 0 whose lastNotification + interval

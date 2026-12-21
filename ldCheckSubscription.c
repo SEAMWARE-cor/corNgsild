@@ -60,7 +60,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// checkNotifierInfo - validate notification.endpoint.notifierInfo (§ 5.2.15 / § 7.2 Table 7.2-1)
+// checkNotifierInfo - validate notification.endpoint.notifierInfo (§ 5.2.6.6.1 / TS 104-243 § 5.2 Table 5.2-1)
 //
 // Each item must be {key:string, value:string}. MQTT-QoS must be 0/1/2;
 // MQTT-Version must be mqtt3.1.1 or mqtt5.0; MQTT-Retain (an extension) true or false.
@@ -329,7 +329,7 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
       DUPLICATE_CHECK(acceptP, "notification.endpoint.accept", childP);
       STRING_CHECK(childP, "Invalid Subscription", "'notification.endpoint.accept' must be a string");
 
-      // § 5.2.15 Endpoint: 'accept' shall be one of application/json,
+      // § 5.2.6.6.1 Endpoint: 'accept' shall be one of application/json,
       // application/ld+json or application/geo+json. An unsupported MIME type is
       // invalid input — reject it here rather than silently absorbing a body
       // format the notification machinery can't honour.
@@ -423,7 +423,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
       DUPLICATE_CHECK(formatP, "notification.format", childP);
       STRING_CHECK(childP, "Invalid Subscription", "'notification.format' must be a string");
 
-      // § 5.2.6 — format is an enum. Validate its VALUE only on a COMPLETE
+      // § 5.2.6.7.3 — format is an enum. Validate its VALUE only on a COMPLETE
       // document (create or the post-merge re-validation): a bad value in an
       // update fragment lands in the merged result and is caught there, so the
       // string is matched exactly once. A subscription notification carries an
@@ -470,7 +470,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
       ARRAY_CHECK(childP, "Invalid Subscription", "'notification.attributes' must be an array");
       EMPTY_ARRAY_CHECK(childP, "'notification.attributes' must not be empty");
 
-      // Each item must be a string. Per § 5.2.12 Table 5.2.12-1, the
+      // Each item must be a string. Per § 5.2.6.7.3 Table 5.2.6.5.2-1, the
       // attributes alias for pick disallows "id", "type", "scope".
       for (CorNode* attrP = childP->value.head; attrP != NULL; attrP = attrP->next)
       {
@@ -491,7 +491,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
         if (userName != NULL)
         {
           ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
-                  "'notification.attributes' must not include '%s' (§ 5.2.12)", userName);
+                  "'notification.attributes' must not include '%s' (§ 5.2.6.7.3)", userName);
           return false;
         }
       }
@@ -630,7 +630,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
     }
   }
 
-  // § 4.21 — pick / omit / attributes are mutually exclusive.
+  // § 7.3.2 — pick / omit / attributes are mutually exclusive.
   // attributes is the deprecated alias for pick; combining either with
   // attributes is BadRequestData.
   if (attributesP != NULL && pickP != NULL)
@@ -664,7 +664,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
     }
   }
 
-  // § 5.2.6 — showChanges cannot be true with the keyValues/simplified format
+  // § 5.2.6.7.3 — showChanges cannot be true with the keyValues/simplified format
   // (keyValues is the backward-compat synonym for simplified). showChanges adds
   // previousValue / previousLanguageMap sub-attributes, which the simplified
   // representation strips, so the combination is contradictory.
@@ -829,7 +829,7 @@ static bool checkEntitiesArray(CorNode* entitiesP)
   ARRAY_CHECK(entitiesP, "Invalid Subscription", "'entities' must be a JSON array");
   EMPTY_ARRAY_CHECK(entitiesP, "'entities' must not be empty");
 
-  // § 4.17 — parse each entities[].type into a malloc-allocated
+  // § 7.2.2 — parse each entities[].type into a malloc-allocated
   // LdTypeExpr and stash on corNgsild for the sub-cache to claim.
   // Allocate the side-channel sized to the array length; one slot
   // per entry, NULL slot = no type field. Old contents (e.g. left
@@ -866,7 +866,7 @@ static bool checkEntitiesArray(CorNode* entitiesP)
         }
         hasType = true;
 
-        // § 4.17 — a bare "*" is the match-any wildcard: it imposes no type
+        // § 7.2.2 — a bare "*" is the match-any wildcard: it imposes no type
         // constraint. Represent it as a NULL typeExpr (the sub-cache selector
         // then matches any entity type, like a selector with no type at all).
         // The raw "*" stays in the subscription tree for round-trip on GET.
@@ -876,7 +876,7 @@ static bool checkEntitiesArray(CorNode* entitiesP)
         }
         else
         {
-          // Parse the §4.17 expression up front. NULL allocator → malloc;
+          // Parse the §7.2.2 expression up front. NULL allocator → malloc;
           // tree outlives this request and is handed off to the sub cache.
           LdTypeExpr* expr = ldTypeExprParse(fieldP->value.s, NULL);
           if (expr == NULL)
@@ -1010,7 +1010,7 @@ static bool checkGeoQ(CorNode* geoQP, bool complete, CorAlloc* kaP)
     {
       DUPLICATE_CHECK(georelP, "geoQ.georel", childP);
       STRING_CHECK(childP, "Invalid Subscription", "'geoQ.georel' must be a string");
-      // The georel value must be a valid geo-relationship (§ 5.2.13 / clause
+      // The georel value must be a valid geo-relationship (§ 5.2.6.7.2 / clause
       // 7.2.4): near;maxDistance/minDistance, within, contains, intersects,
       // equals, disjoint, overlaps. An unparseable georel is otherwise stored
       // and then silently fails to compile at cache time, leaving a geoQ that
@@ -1051,7 +1051,7 @@ static bool checkGeoQ(CorNode* geoQP, bool complete, CorAlloc* kaP)
   // geometry and coordinates must be structurally consistent. Without this a
   // Polygon geometry paired with Point-shaped coordinates (or a malformed ring)
   // is stored as an unusable geoQ that silently matches nothing — leaving the
-  // subscription in an inconsistent state. § 5.2.13: coordinates is "a JSON
+  // subscription in an inconsistent state. § 5.2.6.7.2: coordinates is "a JSON
   // Array coherent with the geometry type" (and MAY be string-encoded for
   // JSON-LD compatibility). Reuse the full structural validator (range, ring
   // closure, ...), which wants the coordinates as a JSON string.
@@ -1080,7 +1080,7 @@ static bool checkGeoQ(CorNode* geoQP, bool complete, CorAlloc* kaP)
     return false;  // ldError already set by ldCheckGeoQuery
 
   //
-  // Normalize the string-encoded form to the GeoJSON array (§ 5.2.13 primary
+  // Normalize the string-encoded form to the GeoJSON array (§ 5.2.6.7.2 primary
   // form) IN THE STORED TREE, so the persisted subscription is canonical
   // regardless of which form the client sent — and so a cache rebuild after a
   // restart reads the same array. Parse into kaP (request lifetime, same as the
@@ -1116,8 +1116,8 @@ static bool checkGeoQ(CorNode* geoQP, bool complete, CorAlloc* kaP)
 //
 // -----------------------------------------------------------------------------
 //
-// temporalQCheck - a Context Source Registration Subscription's temporalQ (§ 5.2.12, TemporalParams § 5.2.6.7.4):
-// what it is matched with - a registration's observationInterval / managementInterval (§ 5.10.2.4) - takes timerel
+// temporalQCheck - a Context Source Registration Subscription's temporalQ (§ 5.2.6.5.2, TemporalParams § 5.2.6.7.4):
+// what it is matched with - a registration's observationInterval / managementInterval (§ 12.3.3.4) - takes timerel
 // (before, after, between), timeAt, endTimeAt (between: mandatory, after timeAt) and timeproperty (observedAt,
 // createdAt, modifiedAt, deletedAt). The members that select instances (lastN, ...) have nothing to select there.
 //
@@ -1207,7 +1207,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   //
   const bool complete = (op == LdOpCreateSubscription || op == LdOpCreateCsourceSubscription || merged);
 
-  // § 5.2 Subscription table: `notificationTrigger` "is not applicable and
+  // § 5.2.6.5.2 Subscription table: `notificationTrigger` "is not applicable and
   // shall be ignored if the Subscription data type is used for a Context
   // Source Registration Subscription". Strip silently on the CSR-sub paths
   // (create + update) so it never reaches storage. Entity-sub paths keep
@@ -1254,7 +1254,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
     const char* name = childP->name;
 
     //
-    // Delete-markers (TS 104-175 clause-8 / § 5.8.3) — see ldCheckRegistration
+    // Delete-markers (TS 104-175 clause-8 / § 10.5.3.4) — see ldCheckRegistration
     // for the rationale. On the update path the "urn:ngsi-ld:null" sentinel
     // deletes the member (→ internal CorNull → DB plugin $unset); raw JSON null
     // is rejected; 'notification' is mandatory and cannot be deleted. On create
@@ -1313,7 +1313,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
     else if (term == CorTermNotificationTrigger)
     {
       DUPLICATE_CHECK(notifTriggerP, "notificationTrigger", childP);
-      // § 5.2.12 — notificationTrigger is a String[] whose values must be one of
+      // § 5.2.6.5.2 — notificationTrigger is a String[] whose values must be one of
       // the defined triggers. A non-array, or an unknown token, otherwise reaches
       // the cache where it maps to a 0 bitmask and is silently coerced to the
       // DEFAULT trigger set — firing on changes the subscriber did not ask for.
@@ -1439,7 +1439,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
     else if (term == CorTermDatasetId)
     {
       // datasetId: array of URIs + "@none" — restricts which attribute instances
-      // are included in notifications (§ 5.8.6).
+      // are included in notifications (§ 10.5.7).
       if (childP->type != CorArray)
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'datasetId' must be a JSON array");
@@ -1456,7 +1456,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
     }
     else if (term == CorTermJsonldContext)
     {
-      // § 5.2.12 — jsonldContext is a URL from which the broker shall
+      // § 5.2.6.5.2 — jsonldContext is a URL from which the broker shall
       // retrieve the JSON-LD @context, so it must be dereferenceable —
       // http:// or https:// only. A URN, a bare short name, or anything
       // else is BadRequestData.
@@ -1471,7 +1471,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
     }
     else if (term == CorTermNgsildConformance)
     {
-      // § 5.2.12 / § 4.3.6.8: backwards-compat target. Format "M.m".
+      // § 5.2.6.5.2 / § 9.5.3: backwards-compat target. Format "M.m".
       STRING_CHECK(childP, "Invalid Subscription", "'ngsildConformance' must be a string");
       short m, n;
       if (!ldConformanceParse(childP->value.s, &m, &n))
@@ -1491,7 +1491,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   (void) typeP;
 
   //
-  // "id" — when present, must be a valid URI. Spec § 5.2.12 (Subscription)
+  // "id" — when present, must be a valid URI. Spec § 5.2.6.5.2 (Subscription)
   // says id is a "Valid URI" (mandatory on create, immutable on update).
   // Without this check the broker accepts garbage like ?id="invalidId"
   // (ETSI 028_03_01 / 028_03_02 — InvalidId / EmptyId).
@@ -1522,7 +1522,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   //
   // "entities" or "watchedAttributes" required in a COMPLETE document — at
   // Create, and when re-validating the merged result of a PATCH (a PATCH that
-  // deletes the whole selector must be rejected, § 5.2.12).
+  // deletes the whole selector must be rejected, § 5.2.6.5.2).
   //
   if (complete)
   {
@@ -1572,7 +1572,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
 
   //
   // timeInterval conflicts: watchedAttributes and throttling are incompatible
-  // with periodic subscriptions (§ 5.2.12)
+  // with periodic subscriptions (§ 5.2.6.5.2)
   //
   if (timeIntervalP != NULL && watchedAttrsP != NULL)
   {
@@ -1605,7 +1605,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   if (timeIntervalP != NULL)
   {
     NUMBER_CHECK(timeIntervalP, "Invalid Subscription", "'timeInterval' must be a number");
-    // § 5.2.12 — timeInterval must be "Greater than 0" (a zero period is invalid).
+    // § 5.2.6.5.2 — timeInterval must be "Greater than 0" (a zero period is invalid).
     if (((timeIntervalP->type == CorInt) && (timeIntervalP->value.i <= 0)) ||
         ((timeIntervalP->type == CorFloat) && (timeIntervalP->value.f <= 0.0)))
     {
@@ -1634,7 +1634,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   if (throttlingP != NULL)
   {
     NUMBER_CHECK(throttlingP, "Invalid Subscription", "'throttling' must be a number");
-    // § 5.2.12 — throttling must be "Greater than 0" (fractional values allowed).
+    // § 5.2.6.5.2 — throttling must be "Greater than 0" (fractional values allowed).
     if (((throttlingP->type == CorInt) && (throttlingP->value.i <= 0)) ||
         ((throttlingP->type == CorFloat) && (throttlingP->value.f <= 0.0)))
     {
@@ -1657,7 +1657,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
       return false;
     }
 
-    // § 5.2.12 — at create time, expiresAt must be in the future. Update is
+    // § 5.2.6.5.2 — at create time, expiresAt must be in the future. Update is
     // allowed to set a past timestamp (used to expire-immediately). The
     // post-merge re-validation ('merged') must NOT enforce this: a stored
     // expiresAt that has since elapsed legitimately rides along in the merged
@@ -1687,8 +1687,8 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   }
 
   //
-  // "q" must be a string holding a syntactically valid query (§ 5.2.12:
-  // "q ... as per clause 4.9"). ldQParse raises the 400 ProblemDetails
+  // "q" must be a string holding a syntactically valid query (§ 5.2.6.5.2:
+  // "q ... as per clause 7.2.3"). ldQParse raises the 400 ProblemDetails
   // itself on a syntax error; the parse tree is thrown away — the matcher
   // compiles its own at notification time.
   //
@@ -1736,7 +1736,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   }
 
   //
-  // csf (§ 5.2.12): a query string (§ 7.2.3), matched against registrations. Not checked, it was stored as it came and
+  // csf (§ 5.2.6.5.2): a query string (§ 7.2.3), matched against registrations. Not checked, it was stored as it came and
   // parsed again at cache time, where an error had nowhere to go: the create answered 201 with an error body
   //
   if (csfP != NULL)
@@ -1751,7 +1751,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   }
 
   //
-  // lang (§ 5.2.12, a language filter as per § 7.2.7): a string
+  // lang (§ 5.2.6.5.2, a language filter as per § 7.2.7): a string
   //
   if (langP != NULL)
   {
@@ -1765,7 +1765,7 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   }
 
   //
-  // localOnly, splitEntities (§ 5.2.12): booleans
+  // localOnly, splitEntities (§ 5.2.6.5.2): booleans
   //
   if ((localOnlyP != NULL) && (localOnlyP->type != CorBoolean))
   {
@@ -1779,13 +1779,13 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
   }
 
   //
-  // temporalQ (§ 5.2.12): "to be used only in Context Source Registration Subscriptions"
+  // temporalQ (§ 5.2.6.5.2): "to be used only in Context Source Registration Subscriptions"
   //
   if (temporalQP != NULL)
   {
     if ((op != LdOpCreateCsourceSubscription) && (op != LdOpUpdateCsourceSubscription))
     {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ' is for a Context Source Registration Subscription only (§ 5.2.12)");
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'temporalQ' is for a Context Source Registration Subscription only (§ 5.2.6.5.2)");
       return false;
     }
 

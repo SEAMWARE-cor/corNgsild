@@ -190,7 +190,7 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
 
   // Validate "type" if present — string or array of non-empty strings.
   // Any value beginning with '@' is a JSON-LD keyword (`@type`, `@id`,
-  // `@vocab`, …) and is never a valid entity type per § 4.6.2; reject
+  // `@vocab`, …) and is never a valid entity type per § 5.2.2.3; reject
   // those explicitly. Test ETSI 001_02_04 sends `"type": "type"` which
   // the core context's `"type": "@type"` term mapping expands into the
   // bare keyword — without this guard the broker happily stores the
@@ -201,7 +201,7 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
     {
       //
       // § 5.4.1 has the NGSI-LD Null remove the member it is the value of, but the Entity
-      // 'type' is mandatory (§ 5.2.4, 1..1) and can only be added to - an Entity without a
+      // 'type' is mandatory (§ 5.2.6.4.1, 1..1) and can only be added to - an Entity without a
       // type is not an Entity. Refuse the deletion instead of performing it.
       //
       if (strcmp(typeNodeP->value.s, LD_VOCAB_NGSILD_NULL) == 0)
@@ -337,7 +337,7 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
   }
 
   //
-  // Validate the entity-level expiresAt (§ 5.2.4: a DateTime)
+  // Validate the entity-level expiresAt (§ 5.2.6.4.1: a DateTime)
   //
   // Unvalidated it reached the merge as whatever the client sent, and the merge treats every
   // member it does not know as an Attribute - a scalar where a dataset-keyed wrapper is expected.
@@ -411,7 +411,7 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
         }
       }
 
-      // § 5.2.5 / § 4.5.5 — a single submitted multi-instance attribute must
+      // § 5.2.6.4.3 / § 8.5 — a single submitted multi-instance attribute must
       // have at most ONE default instance (no datasetId) and UNIQUE datasetIds.
       // (The § 8.5.3 tiebreaker is for conflicting instances assembled from
       // multiple Context Sources, not a single local write — so a conflicting

@@ -13,8 +13,8 @@
 // the broker's metrics layer (Prometheus counters, etc.) to bump a
 // success / failure counter without corNgsild depending on it.
 //
-// csrSub == true  → CSR-subscription notification (§ 5.11)
-// csrSub == false → entity-subscription notification (§ 5.8)
+// csrSub == true  → CSR-subscription notification (§ 12.4)
+// csrSub == false → entity-subscription notification (§ 10.5)
 // success         → HTTP 2xx reply received
 //
 #include <stdbool.h>                                // bool

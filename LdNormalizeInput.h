@@ -25,7 +25,7 @@
 // ensures every attribute is an CorObject with an explicit "type" field and
 // the appropriate value key (value, object, languageMap, ...).
 //
-// mergeMode: set to true for PATCH /entities/{id} (Merge Entity § 5.6.17) so
+// mergeMode: set to true for PATCH /entities/{id} (Merge Entity § 10.2.9) so
 // that a fragment attribute which is a plain object without a type/value key
 // is left untouched instead of being wrapped as a simplified Property — in
 // merge semantics, such an object is a partial fragment targeting existing
@@ -52,7 +52,7 @@ extern bool ldNormalizeInput(CorNode* entityP, CorAlloc* kaP, bool mergeMode, bo
 // Caller already knows the attr should be a GeoProperty, so this skips the
 // auto-detection ldNormalizeInput does and just performs the wrap. Used by
 // the CSR intake path for location / observationSpace / operationSpace which
-// arrive as bare GeoJSON Geometry on the wire (§ 5.2.9) but live as
+// arrive as bare GeoJSON Geometry on the wire (§ 5.2.6.5.3) but live as
 // normalized GeoProperty wrappers in storage and on output.
 //
 extern void ldWrapAsGeoProperty(CorNode* entityP, CorNode* childP, CorAlloc* kaP);

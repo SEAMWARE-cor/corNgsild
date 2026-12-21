@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.21 NGSI-LD Attribute Projection Language — recursive-descent parser.
+// § 7.3.2 NGSI-LD Attribute Projection Language — recursive-descent parser.
 //
 //   ProjectionTerm   = AttrName *1(LinkedEntityTerm) *(orOp ProjectionTerm)
 //   LinkedEntityTerm = "{" ProjectionTerm "}"

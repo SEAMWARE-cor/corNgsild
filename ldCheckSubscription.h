@@ -23,7 +23,7 @@
 //
 // ldCheckSubscription -
 //
-// 'merged' true ⇒ validating the COMPLETE merged result of a PATCH (§ 5.8.3):
+// 'merged' true ⇒ validating the COMPLETE merged result of a PATCH (§ 10.5.3.4):
 // enforce the same mandatory/consistency rules as Create, but tolerate the
 // server-owned read-only fields (status, …) the stored document carries.
 //

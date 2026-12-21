@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.5.5.2 — when an Entity arrives from a registered Context Source
+// § 8.5.2 — when an Entity arrives from a registered Context Source
 // with a top-level expiresAt, propagate it to each Attribute. If the
 // Attribute already carries an expiresAt further in the future, shorten
 // it to the entity-level value. Entity-level expiresAt itself is left

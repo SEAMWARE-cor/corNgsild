@@ -9,10 +9,10 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Probe a Context Source's /info/sourceIdentity endpoint (§ 5.15 /
-// § 6.33) and return its contextSourceAlias. Used at CSR-creation time
+// Probe a Context Source's /info/sourceIdentity endpoint (§ 15 /
+// TS 104-176 § 12.2) and return its contextSourceAlias. Used at CSR-creation time
 // to learn the target's Via pseudonym so dispatch can skip CSRs whose
-// alias is already in the incoming Via chain (§ 5.12 match rule:
+// alias is already in the incoming Via chain (§ 9.4.2 match rule:
 // "no registration shall match if the CSourceRegistration
 // contextSourceAlias can be found within the listing of previously
 // encountered Context Sources").

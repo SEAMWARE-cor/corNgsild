@@ -18,7 +18,7 @@
 //
 // ldPickOmit - apply pick/omit attribute projection to an entity (root form).
 //
-// Per § 6.3.6 the entity is reduced to ONLY the listed members; id/type/scope
+// Per § 7.3.2 the entity is reduced to ONLY the listed members; id/type/scope
 // count as Entity members and are NOT protected — they are stripped when not
 // in pickV (or are removed when in omitV). Only `@context` (added at render
 // time, not part of the stored entity) survives. This is the key difference
@@ -32,7 +32,7 @@ extern void ldPickOmit(CorNode* entityP, char** pickV, char** omitV);
 //
 // ldAttrsFilter - apply ?attrs= response filter (deprecated alias of pick)
 //
-// § 6.4.3.2 / § 5.10.2: `attrs` only filters Attributes — entity members
+// TS 104-176 § 7.2.3.1 / § 7.3.3: `attrs` only filters Attributes — entity members
 // (id, type, scope, @context, createdAt, modifiedAt, ...) are always
 // preserved. This is the key difference vs. ldPickOmit, which strips
 // id/type/scope when not listed in pickV.

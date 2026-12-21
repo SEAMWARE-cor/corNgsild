@@ -40,7 +40,7 @@ do                                                                              
 //
 // OBJECT_CHECK_IR - same as OBJECT_CHECK but emits InvalidRequest.
 //
-// § 4.9: a wrong-shape body (e.g. `[]` where an object is required) is
+// § 8.3.2: a wrong-shape body (e.g. `[]` where an object is required) is
 // InvalidRequest, not BadRequestData (which is reserved for semantic errors
 // inside a syntactically-valid payload).
 //

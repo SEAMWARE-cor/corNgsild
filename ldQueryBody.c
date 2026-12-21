@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Query-object translator (§ 5.2.23). See header for rationale.
+// Query-object translator (§ 5.2.6.5.1). See header for rationale.
 //
 // Scalars are passed through to ldParamHook as strings. Arrays of
 // strings are comma-joined. GeoQuery is exploded into its URL-param
@@ -221,7 +221,7 @@ static void collectFromEntities(CorNode* entsArr)
   }
 
   //
-  // The types in OR: "T1,T2" - each a type selection of its own, "(A;B),C" as the URL's type has it (§ 4.17)
+  // The types in OR: "T1,T2" - each a type selection of its own, "(A;B),C" as the URL's type has it (§ 7.2.2)
   //
   if (anyType == false)
   {
@@ -312,7 +312,7 @@ void ldEntitySelectorsRequestRelease(void)
 
 // -----------------------------------------------------------------------------
 //
-// collectFromGeoQ - explode a GeoQuery object (§ 5.2.13).
+// collectFromGeoQ - explode a GeoQuery object (§ 5.2.6.7.2).
 //
 static void collectFromGeoQ(CorNode* geoQ)
 {
@@ -393,10 +393,10 @@ bool ldQueryBodyToParams(CorNode* bodyP)
       continue;
     }
 
-    // § 5.2.21 TemporalQuery sub-object — flatten to URL-style params
+    // § 5.2.6.7.4 TemporalQuery sub-object — flatten to URL-style params
     // (timerel, timeAt, endTimeAt, lastN, timeproperty, aggrMethods,
     // aggrPeriodDuration). Used by POST /temporal/entityOperations/query
-    // (§ 5.7.4 / § 6.24.3.1).
+    // (§ 11.3.3 / TS 104-176 § 8.7.3.1).
     if (ldTermId(fP) == CorTermTemporalQ && fP->type == CorObject)
     {
       for (CorNode* tP = fP->value.head; tP != NULL; tP = tP->next)

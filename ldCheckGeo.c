@@ -302,7 +302,7 @@ static bool checkLinearRing(CorNode* ringP)
 
   // Self-intersection check intentionally NOT enforced. RFC 7946 § 3.1.6
   // says polygon rings SHOULD be simple (OGC SFA) but doesn't MUST it,
-  // and § 4.7 / 5.6.1.4 of NGSI-LD inherits that wording without
+  // and § 5.2.6.4.5 / 5.6.1.4 of NGSI-LD inherits that wording without
   // tightening. Real fixtures (ETSI 019_11 Berlin polygon) have
   // near-coincident vertices that produce mathematically-valid
   // self-intersections geometrically equivalent to a benign pentagon.

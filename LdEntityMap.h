@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// EntityMap (§ 5.2.39): a cached mapping of entity IDs to their source
+// EntityMap (§ 5.2.6.5.5): a cached mapping of entity IDs to their source
 // Context Source Registrations. Used for consistent pagination of
 // distributed query results.
 //
@@ -42,7 +42,7 @@ typedef struct LdEntityMapEntry
 //
 // LdEntityMapLink - one (CSR id → remote EntityMap id) mapping
 //
-// § 5.14.4.4: when a distributed EntityMap creation forwards POST /entityMap
+// § 14.5.4: when a distributed EntityMap creation forwards POST /entityMap
 // to a CSR, the CP returns its own (local-to-it) EntityMap. The local broker
 // records the (CSR.regId → remote-EntityMap.id) pair so that subsequent
 // pagination can re-use the CP's frozen snapshot instead of re-querying.

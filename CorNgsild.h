@@ -37,7 +37,7 @@
 //
 // LdExpiredEntity - a transient Entity a read found past its expiresAt
 //
-// § 5.2.4. Queued during the read, deleted in the post-response hook. Lives in
+// § 5.2.6.4.1. Queued during the read, deleted in the post-response hook. Lives in
 // the per-connection state, NOT a thread-local: the hook does not necessarily
 // run on the thread that served the request.
 //
@@ -77,17 +77,17 @@ typedef struct CorNgsild
   char*     mq;                // not NGSI-LD - NGSIv2's metadata query (the plugin's parameter), as the client sent it
   char*     coords;            // not NGSI-LD - NGSIv2's geo-query coordinates (the plugin's parameter), as the client sent them
 
-  // § 5.2.23 csf — the Context Source Filter. q-shaped, but matched against the
+  // § 5.2.6.5.1 csf — the Context Source Filter. q-shaped, but matched against the
   // Context Source REGISTRATIONS, never against the queried Entities.
   char*     csf;
   LdQNode*  csfExpr;           // parsed csf expression tree (or NULL)
 
   char*               pick;
   char**              pickV;     // top-level names, split + JSON-LD expanded
-  struct LdProjItem*  pickTree;  // § 4.21 NGSI-LD Attribute Projection Language —
+  struct LdProjItem*  pickTree;  // § 7.3.2 NGSI-LD Attribute Projection Language —
                                  // full tree (with linked-entity nesting), expanded.
 
-  // § 5.10.2 CSR Discovery: `attrs` is a deprecated synonym for pick+q.
+  // § 12.3.3 CSR Discovery: `attrs` is a deprecated synonym for pick+q.
   // Both accepted on that route, never together (handler returns 400).
   char*   attrs;
   char**  attrsV;        // split + JSON-LD expanded
@@ -98,7 +98,7 @@ typedef struct CorNgsild
 
   char*   lang;          // language filter for LanguageProperty reduction
 
-  // PATCH /entities/{id} (§ 6.5.3.4): default observedAt to inject into each
+  // PATCH /entities/{id} (TS 104-176 § 7.3.3.2): default observedAt to inject into each
   // merged attribute instance whose target already has an observedAt sub.
   // observedAtNs is 0 when the URL param is not set.
   char*      observedAt;
@@ -123,7 +123,7 @@ typedef struct CorNgsild
   char*      coordinates;  // reference geometry coordinates (JSON array string)
   char*      geoproperty;  // geoproperty to query (expanded IRI, or NULL for default "location")
 
-  // URL parameters — temporal query (§ 4.11)
+  // URL parameters — temporal query (§ 7.2.6)
   char*      timerel;      // "before" / "after" / "between" — NULL if no temporal query
   char*      timeAt;       // raw ISO 8601 DateTime string (mandatory when timerel set)
   uint64_t   timeAtNs;     // timeAt parsed to epoch nanoseconds (0 if unset)
@@ -134,7 +134,7 @@ typedef struct CorNgsild
   int        firstN;       // ?firstN= per-attribute instance limit, ascending order (0 = unset; § 6.4.7.3)
   int        offsetN;      // ?offsetN= temporal pagination offset (with firstN or lastN; § 6.4.7.3)
 
-  // URL parameters — aggregated temporal representation (§ 4.5.20)
+  // URL parameters — aggregated temporal representation (§ 5.3.2.7)
   char*      aggrMethods;        // raw CSV: e.g. "sum,avg,min"
   char**     aggrMethodsV;       // split (NULL-terminated)
   char*      aggrPeriodDuration; // ISO 8601 duration: PT1H, PT5M, P1D, ... (NULL = whole window)
@@ -172,7 +172,7 @@ typedef struct CorNgsild
                          // entityChange. Unconditional, as every member: a plugin is built without the COR_WITH_* flags
 
   // Set by ldDistOpLoopReap when a distributed write loop-blocked an
-  // exclusive/redirect forward (§ 6.3.18): the data is held externally and is
+  // exclusive/redirect forward (TS 104-176 § 6.4.11): the data is held externally and is
   // now unreachable. ldRenderHook rewrites a terminal 404 ResourceNotFound into
   // 508 Loop Detected when this is set (the entity was "not found" only because
   // its sole holder resolves back to us through the loop).
@@ -183,14 +183,14 @@ typedef struct CorNgsild
   bool    detailsSet;    // true if ?details was given (true or false)
   char*   core;          // ?core=<major.minor> (Serve @context, TS 104 175 13.4.3), checked: digits.digits
   bool    noOverwrite;   // true if ?options=noOverwrite (Append Attributes)
-  bool    deleteAll;     // true if ?deleteAll=true (Delete Attribute § 5.6.5)
+  bool    deleteAll;     // true if ?deleteAll=true (Delete Attribute § 10.2.7)
   bool    upsertUpdate;  // true if ?options=update on Batch Upsert (default is "replace")
 
-  // Purge Entities (§ 6.4.3.3)
+  // Purge Entities (TS 104-176 § 7.2.3.3)
   char**  dropV;         // ?drop=a,b — restrictive attr list (delete only these attrs)
   char**  keepV;         // ?keep=a,b — exclusionary attr list (delete everything except these)
 
-  // URL parameters — ordering (§ 4.23)
+  // URL parameters — ordering (§ 7.6)
   char*         orderBy;         // raw orderBy string
   LdOrderTerm*  orderByV;        // parsed terms (NULL-terminated array, expanded in ldExpandParams)
   int           orderByCount;    // number of terms
@@ -207,10 +207,10 @@ typedef struct CorNgsild
   bool    splitEntitiesSet;   // true if ?splitEntities= was present in URL
   bool    splitEntitiesVal;   // value of ?splitEntities= (only valid if splitEntitiesSet)
 
-  // URL parameters — linked entity retrieval (§ 4.5.23)
+  // URL parameters — linked entity retrieval (§ 7.7)
   char*   join;             // "flat" | "inline" | "@none" (default), NULL = absent
   int     joinLevel;        // depth limit for relationship walk; 0 = absent or @none
-  char**  containedByV;     // § 5.7.1.4 — entity ids already encountered (cycle prevention); NULL-terminated, NULL = absent
+  char**  containedByV;     // § 10.4.2.4 — entity ids already encountered (cycle prevention); NULL-terminated, NULL = absent
   int     containedByCount; // count for convenience
 
   // URL parameters — strings
@@ -242,7 +242,7 @@ typedef struct CorNgsild
   // its own errors[] before normal processing.
   CorNode* batchPreErrors;
 
-  // § 4.17 — parse-once cache for subscription entities[].type
+  // § 7.2.2 — parse-once cache for subscription entities[].type
   // expressions. Set by ldCheckSubscription (one slot per entities[]
   // entry, indexed left-to-right; NULL slots mean "no type field" or
   // "plain literal — no expression to keep"). Drained by
@@ -448,7 +448,7 @@ extern bool ldSplitEntities;
 
 // -----------------------------------------------------------------------------
 //
-// ldSubSplitEntities - the deployment's default of a Subscription's splitEntities (§ 5.2.12), default false
+// ldSubSplitEntities - the deployment's default of a Subscription's splitEntities (§ 5.2.6.5.2), default false
 // (--subSplitEntities). A query's default is ldSplitEntities - a different thing.
 //
 extern bool ldSubSplitEntities;
@@ -497,7 +497,7 @@ extern bool ldTimestampHighPrecision;
 
 
 
-// ldCsourceAliasBase - per-broker contextSourceAlias base (NGSI-LD § 5.7.5 /
+// ldCsourceAliasBase - per-broker contextSourceAlias base (NGSI-LD § 5.2.6.5.6 /
 // RFC 7230 pseudonym), used in Via headers for distributed-op loop detection.
 // Set by --csourceAlias CLI arg; without it, the authority (host:port) of the
 // advertised HTTP endpoint (ldBrokerHttpEndpoint, --httpEndpoint or the detected
@@ -520,7 +520,7 @@ extern long long ldBrokerStartTimeSec;
 
 // ldBrokerHttpEndpoint - this broker's externally-reachable HTTP base URL,
 // e.g. "http://localhost:1026". Used to build the notification.endpoint.uri
-// of derived subscriptions forwarded to remote Context Sources (§ 5.8.1.4)
+// of derived subscriptions forwarded to remote Context Sources (§ 10.5.2.4)
 // so their notifications loop back to this broker. Set once at startup
 // from --httpEndpoint (CLI) or auto-derived from --port. NULL disables
 // distributed-subscription fanout.
@@ -529,7 +529,7 @@ extern const char* ldBrokerHttpEndpoint;
 
 
 
-// ldContextSourceExtras - optional opaque JSON config (§ 5.2.40) rendered
+// ldContextSourceExtras - optional opaque JSON config (§ 5.2.6.5.6) rendered
 // verbatim under /info/sourceIdentity → "contextSourceExtras". The spec
 // is explicit that this content shall NOT be expanded as JSON-LD, so the
 // tree is parsed once at startup and cloned into the response arena on

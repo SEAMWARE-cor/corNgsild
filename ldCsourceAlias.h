@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Per-tenant Context Source Alias derivation + Via-header loop detection.
-// NGSI-LD § 5.7.5 (ContextSourceIdentity) requires the alias to identify
+// NGSI-LD § 5.2.6.5.6 (ContextSourceIdentity) requires the alias to identify
 // a specific Tenant within a registered Context Source — the same broker
 // process serving two tenants must surface two different aliases so that
 // loop detection in the multi-tenancy use case is sound.
