@@ -623,7 +623,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   if (ncP != NULL && ncP->type == CorString)
     ldConformanceParse(ncP->value.s, &itemP->conformanceMajor, &itemP->conformanceMinor);
 
-  // § 5.2.15 endpoint.cooldown — minimum delay (ms) before retrying after
+  // § 5.2.6.6.1 endpoint.cooldown — minimum delay (ms) before retrying after
   // a failure on the same endpoint. Convert to ns; 0 means "use the default".
   CorNode* coolP = (endpointP != NULL) ? corTreeLookup(endpointP, "cooldown") : NULL;
   if (coolP != NULL && (coolP->type == CorInt || coolP->type == CorFloat))
@@ -631,6 +631,14 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     double ms = (coolP->type == CorInt) ? (double) coolP->value.i : coolP->value.f;
     if (ms > 0)
       itemP->cooldownNs = (uint64_t) (ms * 1000000.0);
+  }
+
+  // modifiedAt - bumped only by a PATCH: a failure before it runs no cooldown (ldSubInCooldown)
+  CorNode* modAtP = corTreeLookup(itemP->subTree, LD_VOCAB_MODIFIED_AT);
+  if (modAtP != NULL)
+  {
+    if      (modAtP->type == CorInt)    itemP->modifiedAt = (uint64_t) modAtP->value.i;
+    else if (modAtP->type == CorString) itemP->modifiedAt = ldIsoToNanoseconds(modAtP->value.s);
   }
 
   // § 5.2.15 endpoint.timeout — maximum ms to wait for a notification reply.
@@ -1491,4 +1499,22 @@ void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP)
 
   if (stateP->status == itemP->status)
     itemP->failsInARow = stateP->failsInARow;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubInCooldown - inside the cooldown (§ 5.2.6.6.1 endpoint.cooldown, else --cooldownMillis) after its last failed
+// notification. A PATCH ends it: a failure before the subscription's modifiedAt (only a PATCH bumps it) counts not -
+// a failure in the PATCH request itself (same request time) does.
+//
+bool ldSubInCooldown(LdSubCacheItem* itemP, uint64_t now)
+{
+  if ((itemP->lastFailure == 0) || (itemP->lastFailure < itemP->modifiedAt))
+    return false;
+
+  uint64_t cool = (itemP->cooldownNs != 0) ? itemP->cooldownNs : ldDefaultCooldownNs;
+
+  return itemP->lastFailure + cool > now;
 }

@@ -72,7 +72,8 @@ typedef struct LdPernotItem
   // State
   LdPernotState          state;
   uint64_t               expiresAt;       // epoch nanoseconds (0 = never)
-  uint64_t               cooldownNs;      // notification.endpoint.cooldown (§ 5.2.15) in ns; 0 = use 30s default
+  uint64_t               cooldownNs;      // notification.endpoint.cooldown (§ 5.2.6.6.1) in ns; 0 = --cooldownMillis (default 0: none)
+  uint64_t               modifiedAt;      // the subscription's modifiedAt, epoch ns (0: none) - a failure before it (a PATCH since) runs no cooldown
   int                    timeoutMs;       // notification.endpoint.timeout  (§ 5.2.15) in ms; 0 = use 10s default
   CorNode*               receiverInfo;    // notification.endpoint.receiverInfo (§ 5.2.15) — Array of {key, value} from subTree, NULL if none
   char*                  notifJoin;       // notification.join (§ 5.2.14) — "flat" / "inline" / "@none" / NULL = absent
@@ -89,7 +90,6 @@ typedef struct LdPernotItem
   int                    lastFlushedSent;
   int                    lastFlushedFailed;
   int                    noMatch;         // queries that returned 0 entities
-  int                    consecutiveErrors;
 
   // Tenant - the one the subscription was created in: queried (opaque, for db.entityQuery) and
   // named on its notifications (NGSILD-Tenant; "" = the default tenant)

@@ -139,4 +139,12 @@ typedef struct LdSubRunState
 extern void ldSubRunStateSave(LdSubCacheItem* itemP, LdSubRunState* stateP);
 extern void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubInCooldown - inside the endpoint cooldown after the last failed notification (a PATCH since ends it)
+//
+extern bool ldSubInCooldown(LdSubCacheItem* itemP, uint64_t now);
+
 #endif  // CORNGSILD_LDSUBCACHE_OPS_H_

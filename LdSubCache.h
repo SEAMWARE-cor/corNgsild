@@ -182,7 +182,8 @@ typedef struct LdSubCacheItem
   int                       lastFlushedFailed;
   double                    throttling;       // minimum seconds between notifications
   int                       timeInterval;     // § 5.11.7 periodic CSR-Sub notification period in seconds (0 = change-driven only)
-  uint64_t                  cooldownNs;       // notification.endpoint.cooldown (§ 5.2.15) in ns; 0 = use 30s default
+  uint64_t                  cooldownNs;       // notification.endpoint.cooldown (§ 5.2.6.6.1) in ns; 0 = --cooldownMillis (default 0: none)
+  uint64_t                  modifiedAt;       // the subscription's modifiedAt, epoch ns (0: none) - a failure before it (a PATCH since) runs no cooldown
   int                       timeoutMs;        // notification.endpoint.timeout  (§ 5.2.15) in ms; 0 = use 10s default
   CorNode*                  receiverInfo;     // notification.endpoint.receiverInfo (§ 5.2.15) — Array of {key, value} from subTree, NULL if none
   CorNode*                  notifierInfo;     // notification.endpoint.notifierInfo (§ 5.2.15) — used by transport-specific params (e.g. MQTT-QoS per § 7.2)

@@ -513,16 +513,11 @@ static void sendCsourceNotification(LdSubCacheItem* subItemP,
   if (subItemP->endpointUri == NULL)
     COR_RVE("CSR-sub '%s': no endpoint URI - cannot notify", (subItemP->subId != NULL)? subItemP->subId : "?");
 
-  // § 5.2.15 endpoint.cooldown — skip if inside the cooldown window after
-  // the last failure. Default 30s when unspecified (same as entity subs).
-  if (subItemP->lastFailure > 0)
+  // § 5.2.6.6.1 endpoint.cooldown — none inside the cooldown after the last failure
+  if (ldSubInCooldown(subItemP, corRest.requestStartTime))
   {
-    uint64_t cool = (subItemP->cooldownNs != 0) ? subItemP->cooldownNs : ldDefaultCooldownNs;
-    if (subItemP->lastFailure + cool > corRest.requestStartTime)
-    {
-      COR_T(LdTCsrNotify, "CSR-sub '%s': inside cooldown - no notification", subItemP->subId);
-      return;
-    }
+    COR_T(LdTCsrNotify, "CSR-sub '%s': inside cooldown - no notification", subItemP->subId);
+    return;
   }
 
   if (corNgsild.csrPendingN >= corNgsild.csrPendingCap)
@@ -901,14 +896,9 @@ static void csrSubTickTenant(CsrSubTickCtx* tcP, uint64_t now)
     if (subItemP->lastNotification + intervalNs > now)
       continue;
 
-    // § 5.2.15 endpoint.cooldown — skip while inside the cooldown window
-    // after the last failure (default 30s, same as entity subs).
-    if (subItemP->lastFailure > 0)
-    {
-      uint64_t cool = (subItemP->cooldownNs != 0) ? subItemP->cooldownNs : ldDefaultCooldownNs;
-      if (subItemP->lastFailure + cool > now)
-        continue;
-    }
+    // § 5.2.6.6.1 endpoint.cooldown — none inside the cooldown after the last failure
+    if (ldSubInCooldown(subItemP, now))
+      continue;
 
     if (dueN == dueCap)
     {
