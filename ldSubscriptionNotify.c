@@ -80,6 +80,7 @@
 #include "corNgsild/ldTermId.h"                         // ldTermId, CorTerm*
 #include "corNgsild/ldTermClass.h"                      // ldTermClass, LD_TC_ENTITY_MEMBER
 #include "corNgsild/ldIdGenerate.h"                     // ldIdGenerate
+#include "corNgsild/ldSysTimestamp.h"                   // ldSysTimestampToIso
 #include "corRest/CorRestVerb.h"                        // CorRestVerb, corRestVerbFromString
 #include "corNgsild/ldNotifyV2.h"                       // ldNotifyV2Hook, LdNotifyBody
 #include "corNgsild/ldSubscriptionNotify.h"             // Own interface
@@ -396,18 +397,6 @@ static bool geoJsonGeomForced(LdSubCacheItem* itemP, const char* geomIri)
 
 // -----------------------------------------------------------------------------
 //
-// nsToIsoLocal - nanoseconds since the epoch as ISO 8601, milliseconds
-//
-static void nsToIsoLocal(uint64_t epochNs, char* buf, int bufSize)
-{
-  (void) bufSize;                        // corTimeIso writes at most 31 bytes
-  corTimeIso((int64_t) epochNs, 3, false, buf);   // milliseconds, left out when zero
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
 // previousKeyOf - the showChanges member for an Attribute of type typeStr: previousValue, previousObject, ...
 //
 // Type names differ in their first character but for 'L' (LanguageProperty, ListProperty, ListRelationship),
@@ -452,6 +441,33 @@ static void temporalPrevious(CorNode* instP, const char* typeStr, CorNode* prevP
   prevP->type    = CorString;
   prevP->value.s = text;
   ldNodeRename(prevP, (char*) ldTemporalPreviousKeyName(form));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// deletedMarkerTimes - an Attribute deletion's marker (an Entity update's, not an Entity deletion's) gets the
+// createdAt and modifiedAt of the instance it stands for - dsKey's in preValP, the Attribute before the change, in
+// storage form - when the subscription has sysAttrs: the system generated sub-attributes are provided (TS 104-175
+// clause 10.5.7). Left in storage form (nanoseconds), as the marker's deletedAt: ldEntityToApi renders all three.
+// A change with no preValue (batch and merge paths) has no times to give.
+//
+static void deletedMarkerTimes(CorNode* markerP, CorNode* preValP, const char* dsKey)
+{
+  if ((preValP == NULL) || (preValP->type != CorObject))
+    return;
+
+  CorNode* instP = corTreeLookup(preValP, dsKey);
+
+  if ((instP == NULL) || (instP->type != CorObject))
+    return;
+
+  CorNode* createdP  = corTreeLookup(instP, LD_VOCAB_CREATED_AT);
+  CorNode* modifiedP = corTreeLookup(instP, LD_VOCAB_MODIFIED_AT);
+
+  if (createdP != NULL)   corTreeChildAdd(markerP, corTreeClone(corRest.kallocP, createdP));
+  if (modifiedP != NULL)  corTreeChildAdd(markerP, corTreeClone(corRest.kallocP, modifiedP));
 }
 
 
@@ -514,7 +530,7 @@ static CorNode* deletedInstanceMarker(LdSubCacheItem* itemP, CorNode* instP, con
 
     if ((createdP != NULL) && (createdP->type == CorInt))
     {
-      nsToIsoLocal((uint64_t) createdP->value.i, iso, sizeof(iso));
+      ldSysTimestampToIso(createdP->value.i, iso, sizeof(iso));
       corTreeChildAdd(markerP, corTreeString(corRest.kallocP, LD_VOCAB_CREATED_AT, iso));
     }
     else if (createdP != NULL)
@@ -522,7 +538,7 @@ static CorNode* deletedInstanceMarker(LdSubCacheItem* itemP, CorNode* instP, con
 
     if ((modifiedP != NULL) && (modifiedP->type == CorInt))
     {
-      nsToIsoLocal((uint64_t) modifiedP->value.i, iso, sizeof(iso));
+      ldSysTimestampToIso(modifiedP->value.i, iso, sizeof(iso));
       corTreeChildAdd(markerP, corTreeString(corRest.kallocP, LD_VOCAB_MODIFIED_AT, iso));
     }
     else if (modifiedP != NULL)
@@ -699,7 +715,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     deletedIso[0] = 0;
     if (deletedAtNs != 0)
     {
-      nsToIsoLocal(deletedAtNs, deletedIso, sizeof(deletedIso));
+      ldSysTimestampToIso((long long) deletedAtNs, deletedIso, sizeof(deletedIso));
       corTreeChildAdd(out, corTreeString(corRest.kallocP, "deletedAt", deletedIso));
     }
 
@@ -714,7 +730,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
       if (srcCreated != NULL && srcCreated->type == CorInt)
       {
         char iso[48];
-        nsToIsoLocal((uint64_t) srcCreated->value.i, iso, sizeof(iso));
+        ldSysTimestampToIso(srcCreated->value.i, iso, sizeof(iso));
         corTreeChildAdd(out, corTreeString(corRest.kallocP, LD_VOCAB_CREATED_AT, iso));
       }
       else if (srcCreated != NULL)
@@ -722,7 +738,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
       if (srcModified != NULL && srcModified->type == CorInt)
       {
         char iso[48];
-        nsToIsoLocal((uint64_t) srcModified->value.i, iso, sizeof(iso));
+        ldSysTimestampToIso(srcModified->value.i, iso, sizeof(iso));
         corTreeChildAdd(out, corTreeString(corRest.kallocP, LD_VOCAB_MODIFIED_AT, iso));
       }
       else if (srcModified != NULL)
@@ -805,7 +821,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   //
   // Shape used:
   //   "<attr>": { "@none": { "type": <T>, "value": "urn:ngsi-ld:null",
-  //                          [ "deletedAt": <ns> when sysAttrs ] } }
+  //                          [ "createdAt", "modifiedAt" (the deleted instance's), "deletedAt": <ns> when sysAttrs ] } }
   //
   // The `value` key is renamed to object/languageMap/... by
   // restoreValueKey based on <T>. The showChanges block below appends
@@ -898,6 +914,9 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
           CorNode* marker = corTreeClone(corRest.kallocP, inst);
           ldNodeRename(marker, keyP->value.s);
 
+          if (itemP->sysAttrs == true)
+            deletedMarkerTimes(marker, preValP, keyP->value.s);
+
           if (existingAttr == NULL)
           {
             existingAttr = corTreeObject(corRest.kallocP, attrP->value.s);
@@ -911,6 +930,10 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
         // Whole-attribute deletion reported without instance detail (batch
         // and merge paths): a single @none instance carrying the marker.
         ldNodeRename(inst, (char*) "@none");
+
+        if (itemP->sysAttrs == true)
+          deletedMarkerTimes(inst, preValP, "@none");
+
         CorNode* wrapper = corTreeObject(corRest.kallocP, attrP->value.s);
         corTreeChildAdd(wrapper, inst);
         corTreeChildAdd(entityClone, wrapper);
