@@ -289,6 +289,7 @@ static CorNode* csourceNotificationBuild(LdSubCacheItem* subItemP,
     // nanosecond integers) are not part of a CsourceNotification payload; strip
     // them so they don't leak into the notified registration.
     ldStripSysAttrs(regClone);
+    ldRegCountersStrip(regClone);                  // the counters as stored (ldRegStatsFlush): not notified, as before
 
     // § 12.4.7 — "implementations should return context source
     // registration information relevant for the subscription, in
