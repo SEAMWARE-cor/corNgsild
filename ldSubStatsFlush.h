@@ -22,6 +22,7 @@
 
 #include "corNgsild/LdSubCache.h"                      // LdSubCache
 #include "corNgsild/LdPernotCache.h"                   // LdPernotCache
+#include "corNgsild/LdRegCache.h"                      // LdRegCache
 
 
 
@@ -64,5 +65,18 @@ extern int ldSubStatsFlush(void*              tenantP,
 extern int ldPernotStatsFlush(void*              tenantP,
                               LdPernotCache*     cacheP,
                               LdSubStatsFlushFn  flushFn);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegStatsFlush - the registrations' counters (§ 5.2.6.5.3: timesSent, timesFailed, lastSuccess, lastFailure) of one
+//                   registration cache, written as a subscription's are: the deltas since the last flush, and the times
+//                   that moved. flushFn is the storage's registration flush (DbRegistrationStatsFlushFunc; NULL: no-op),
+//                   called with lastNotification 0.
+//
+// Returns the registrations written, -1 if the arguments were bad.
+//
+extern int ldRegStatsFlush(void* tenantP, LdRegCache* cacheP, LdSubStatsFlushFn flushFn);
 
 #endif  // COR_NGSILD_LD_SUB_STATS_FLUSH_H

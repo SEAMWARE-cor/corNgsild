@@ -14,6 +14,8 @@
 #include "corNgsild/ldSubCache.h"                       // ldSubCacheRdLock, ldSubCacheUnlock, ldSubCacheItemPin/Unpin
 #include "corNgsild/LdPernotCache.h"                    // LdPernotCache, LdPernotItem
 #include "corNgsild/ldPernotCache.h"                    // ldPernotCacheRdLock, ldPernotCacheItemPin/Unpin
+#include "corNgsild/LdRegCache.h"                       // LdRegCache, LdRegCacheItem
+#include "corNgsild/ldRegCache.h"                       // ldRegCacheRdLock, ldRegCacheUnlock
 #include "corNgsild/ldSubStatsFlush.h"                  // Own interface
 
 
@@ -178,4 +180,53 @@ int ldPernotStatsFlush(void*              tenantP,
   free(snapV);
 
   return touched;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegStatsFlush -
+//
+// Unlike a subscription's, the storage calls are made under the cache's rdlock: a registration PATCH (wrlock) reads the
+// stored document, merges and stores it whole - a flush between its read and its write would be overwritten with the
+// counters it read. Holding the rdlock keeps the flush out of that window; it holds back only the registration writes
+// (create, PATCH, delete), rare, not the forwards, which read the cache under the rdlock too.
+//
+int ldRegStatsFlush(void* tenantP, LdRegCache* cacheP, LdSubStatsFlushFn flushFn)
+{
+  if (cacheP == NULL)
+    return -1;
+  if (flushFn == NULL)
+    return 0;
+
+  int written = 0;
+
+  ldRegCacheRdLock(cacheP);
+  for (LdRegCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
+  {
+    int      sent    = itemP->timesSent;
+    int      failed  = itemP->timesFailed;
+    uint64_t success = itemP->lastSuccess;
+    uint64_t failure = itemP->lastFailure;
+    int      dSent   = sent   - itemP->lastFlushedSent;
+    int      dFailed = failed - itemP->lastFlushedFailed;
+
+    if ((dSent == 0) && (dFailed == 0) && (success == itemP->lastFlushedSuccess) && (failure == itemP->lastFlushedFailure))
+      continue;
+
+    if (flushFn(tenantP, itemP->regId, dSent, dFailed, 0,
+                (success != itemP->lastFlushedSuccess) ? success : 0,
+                (failure != itemP->lastFlushedFailure) ? failure : 0) != 0)
+      continue;                                       // the same deltas next time
+
+    itemP->lastFlushedSent    = sent;
+    itemP->lastFlushedFailed  = failed;
+    itemP->lastFlushedSuccess = success;
+    itemP->lastFlushedFailure = failure;
+    written++;
+  }
+  ldRegCacheUnlock(cacheP);
+
+  return written;
 }

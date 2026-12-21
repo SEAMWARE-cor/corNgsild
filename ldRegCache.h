@@ -122,6 +122,14 @@ extern void ldRegCountersInject(CorNode* regP, LdRegCacheItem* itemP);
 
 // -----------------------------------------------------------------------------
 //
+// ldRegCountersStrip - the § 5.2.6.5.3 read-only members out of a registration's tree (a client's are ignored)
+//
+extern void ldRegCountersStrip(CorNode* regP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldRegCacheItemRemove - remove a registration from the cache by ID
 //
 extern bool ldRegCacheItemRemove(LdRegCache* cacheP, const char* regId);

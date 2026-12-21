@@ -172,10 +172,15 @@ typedef struct LdRegCacheItem
   // Expiration
   uint64_t               expiresAt;          // epoch nanoseconds (0 = never)
 
-  // Distributed-op counters (§ 5.2.6.5.3, read-only members: ldRegCountersInject renders them) - this broker's own,
-  // in memory; a PATCH carries them over (ldRegRunStateCarry)
+  // Distributed-op counters (§ 5.2.6.5.3, read-only members: ldRegCountersInject renders them) - counted in memory,
+  // from the values stored with the registration; written to the database by ldRegStatsFlush (the deltas since
+  // lastFlushed*), as a subscription's are; a PATCH carries them over (ldRegRunStateCarry)
   int                    timesSent;
   int                    timesFailed;
+  int                    lastFlushedSent;     // timesSent / timesFailed as last written to the database
+  int                    lastFlushedFailed;
+  uint64_t               lastFlushedSuccess;  // lastSuccess / lastFailure as last written
+  uint64_t               lastFlushedFailure;
   uint64_t               lastSuccess;        // epoch nanoseconds
   uint64_t               lastFailure;        // epoch nanoseconds
   uint64_t               modifiedAt;         // the registration's modifiedAt, epoch ns (0: none) - a failure before it (a PATCH since) runs no cooldown

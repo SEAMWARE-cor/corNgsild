@@ -538,6 +538,39 @@ int ldRegCacheItemsTotal(void)
 
 
 
+
+// -----------------------------------------------------------------------------
+//
+// regCountersLoad - a registration's counters as stored with it (§ 5.2.6.5.3 members, written by ldRegStatsFlush):
+// timesSent, timesFailed (integers), lastSuccess, lastFailure (epoch ns, or an ISO string) - counting goes on from
+// them, and they are what the database has (lastFlushed*)
+//
+static void regCountersLoad(LdRegCacheItem* itemP)
+{
+  CorNode* nP;
+
+  if (((nP = corTreeLookup(itemP->regTree, "timesSent"))   != NULL) && (nP->type == CorInt) && (nP->value.i > 0))  itemP->timesSent   = (int) nP->value.i;
+  if (((nP = corTreeLookup(itemP->regTree, "timesFailed")) != NULL) && (nP->type == CorInt) && (nP->value.i > 0))  itemP->timesFailed = (int) nP->value.i;
+
+  const char* tsNames[2] = { "lastSuccess", "lastFailure" };
+  uint64_t*   tsV[2]     = { &itemP->lastSuccess, &itemP->lastFailure };
+
+  for (int ix = 0; ix < 2; ix++)
+  {
+    if ((nP = corTreeLookup(itemP->regTree, tsNames[ix])) == NULL)
+      continue;
+
+    if      ((nP->type == CorInt) && (nP->value.i > 0))  *tsV[ix] = (uint64_t) nP->value.i;
+    else if (nP->type == CorString)                     *tsV[ix] = ldIsoToNanoseconds(nP->value.s);
+  }
+
+  itemP->lastFlushedSent    = itemP->timesSent;
+  itemP->lastFlushedFailed  = itemP->timesFailed;
+  itemP->lastFlushedSuccess = itemP->lastSuccess;
+  itemP->lastFlushedFailure = itemP->lastFailure;
+}
+
+
 // -----------------------------------------------------------------------------
 //
 // ldRegCacheItemAdd -
@@ -625,6 +658,9 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   itemP->operationSpaceP   = corTreeLookup(itemP->regTree, "operationSpace");
 
   // management.timeout (§ 5.2.6.6.6) — per-CSR request timeout in ms
+  // The counters as stored (ldRegStatsFlush wrote them): counting goes on from there
+  regCountersLoad(itemP);
+
   // modifiedAt - bumped only by a PATCH: a failure before it runs no cooldown (ldDistOpCsrInCooldown)
   CorNode* modAtP = corTreeLookup(itemP->regTree, LD_VOCAB_MODIFIED_AT);
   if (modAtP != NULL)
@@ -1729,15 +1765,39 @@ void ldRegCacheRelease(LdRegCache* cacheP)
 // -----------------------------------------------------------------------------
 //
 // ldRegRunStateCarry - the counters of a registration's old cache item onto the item rebuilt from its document (a PATCH,
-// another broker's change): they are this broker's own, kept in memory only. The cooldown does not come along - the new
-// item's modifiedAt decides it (ldDistOpCsrInCooldown).
+// another broker's change), with their flush watermarks: what this broker counted and did not write yet is written by
+// the next ldRegStatsFlush, not lost. The cooldown does not come along - the new item's modifiedAt decides it
+// (ldDistOpCsrInCooldown).
 //
 void ldRegRunStateCarry(LdRegCacheItem* fromP, LdRegCacheItem* toP)
 {
-  toP->timesSent   = fromP->timesSent;
-  toP->timesFailed = fromP->timesFailed;
-  toP->lastSuccess = fromP->lastSuccess;
-  toP->lastFailure = fromP->lastFailure;
+  toP->timesSent          = fromP->timesSent;
+  toP->timesFailed        = fromP->timesFailed;
+  toP->lastSuccess        = fromP->lastSuccess;
+  toP->lastFailure        = fromP->lastFailure;
+  toP->lastFlushedSent    = fromP->lastFlushedSent;
+  toP->lastFlushedFailed  = fromP->lastFlushedFailed;
+  toP->lastFlushedSuccess = fromP->lastFlushedSuccess;
+  toP->lastFlushedFailure = fromP->lastFlushedFailure;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegCountersStrip - the read-only members of § 5.2.6.5.3 out of a registration's tree: a client's are ignored ("shall
+// ignore them") - out of a create's and a PATCH's body before anything is stored; the stored ones before rendering
+//
+void ldRegCountersStrip(CorNode* regP)
+{
+  static const char* names[] = { "status", "timesSent", "timesFailed", "lastSuccess", "lastFailure", NULL };
+
+  for (int ix = 0; names[ix] != NULL; ix++)
+  {
+    CorNode* oldP = corTreeLookup(regP, names[ix]);
+    if (oldP != NULL)
+      corTreeChildRemove(regP, oldP);
+  }
 }
 
 
@@ -1750,14 +1810,7 @@ void ldRegRunStateCarry(LdRegCacheItem* fromP, LdRegCacheItem* toP)
 //
 void ldRegCountersInject(CorNode* regP, LdRegCacheItem* itemP)
 {
-  static const char* names[] = { "status", "timesSent", "timesFailed", "lastSuccess", "lastFailure", NULL };
-
-  for (int ix = 0; names[ix] != NULL; ix++)
-  {
-    CorNode* oldP = corTreeLookup(regP, names[ix]);
-    if (oldP != NULL)
-      corTreeChildRemove(regP, oldP);
-  }
+  ldRegCountersStrip(regP);
 
   if (itemP->timesSent == 0)
     return;
