@@ -32,7 +32,7 @@
 // LdNotifyStreamPut - keep one rendered Notification for the subscription's stream; false: not kept
 //
 // tenantP - the subscription's tenant (corNgsild.tenantP, the broker's type). csrSub - a context source
-// subscription's (§ 5.11). json - the Notification, one line.
+// subscription's (§ 12.4). json - the Notification, one line.
 //
 typedef bool (*LdNotifyStreamPut)(void* tenantP, const char* subId, bool csrSub, const char* json);
 

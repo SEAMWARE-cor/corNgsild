@@ -55,7 +55,7 @@ typedef enum LdNotifyOp
 #define LD_TRIGGER_ATTR_MODIFIED      0x10
 #define LD_TRIGGER_ATTR_DELETED       0x20
 
-// Default per § 5.2.12: attributeCreated + attributeUpdated only.
+// Default per § 5.2.6.5.2: attributeCreated + attributeUpdated only.
 #define LD_TRIGGER_DEFAULT            (LD_TRIGGER_ATTR_CREATED | LD_TRIGGER_ATTR_MODIFIED)
 
 
@@ -209,7 +209,7 @@ typedef CorNode* (*LdThrottleRetrieveFunc)(void* tenantP, const char* entityId, 
 
 // -----------------------------------------------------------------------------
 //
-// ldThrottleFlushStart - register the § 5.2.x throttling coalesce-to-latest
+// ldThrottleFlushStart - register the § 5.2.6.5.2 throttling coalesce-to-latest
 // flush with the periodic loop. cachesFn walks every tenant's caches (see
 // ldTenantCaches.h); retrieveFn re-queries an entity's latest state at flush time.
 //

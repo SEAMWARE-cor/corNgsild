@@ -471,7 +471,7 @@ void ldApiEntityToDbModel(CorNode* entityP, CorAlloc* faP, int64_t createdAt)
   }
 
   // Add timestamps to the entity itself. createdAt > 0 means preserve a stored
-  // value across a Replace (§ 6.5.3.3); 0 means this is a create — stamp 'now'.
+  // value across a Replace (§ 10.2.10.4); 0 means this is a create — stamp 'now'.
   uint64_t entityCreatedAt = (createdAt > 0) ? (uint64_t) createdAt : ts;
   timestampSet(entityP, entityCreatedAt, ts, faP);
 }

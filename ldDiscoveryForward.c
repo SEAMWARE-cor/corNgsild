@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Discovery § 5.7.11 mode 3: forward /types, /types/{type}, /attributes,
+// Discovery § 10.6.2 mode 3: forward /types, /types/{type}, /attributes,
 // /attributes/{attrId} to every non-auxiliary CSR that supports the matching retrieve
 // op (which is part of federationOps — the default op set). Parse each
 // response and merge it into the aggregation already carrying local
@@ -261,7 +261,7 @@ static void mergeEntityTypeArray(CorNode* agg, CorNode* respP, bool details)
 
 // -----------------------------------------------------------------------------
 //
-// mergeEntityTypeInfo - merge a single EntityTypeInfo (§ 5.2.26) into agg
+// mergeEntityTypeInfo - merge a single EntityTypeInfo (§ 5.2.6.10.4) into agg
 //
 static void mergeEntityTypeInfo(CorNode* agg, CorNode* respP)
 {
@@ -338,7 +338,7 @@ static void mergeAttributeArray(CorNode* agg, CorNode* respP, bool details)
 
 // -----------------------------------------------------------------------------
 //
-// mergeAttributeInfo - merge a single Attribute (§ 5.2.28) into agg
+// mergeAttributeInfo - merge a single Attribute (§ 5.2.6.10.1) into agg
 //
 static void mergeAttributeInfo(CorNode* agg, CorNode* respP)
 {
@@ -400,7 +400,7 @@ static LdRegCacheItem** regsPinned(LdRegCache* cacheP, int* nP)
       continue;
 
     //
-    // An auxiliary registration is never forwarded a discovery request: TS 104-175 § 4.3.6 / § 9 limit
+    // An auxiliary registration is never forwarded a discovery request: TS 104-175 § 4.3.3.2 / § 9 limit
     // auxiliary distributed operations to context information consumption (§ 10.4), and discovery is
     // § 10.6. Its operations default to federationOps like any registration's, so the op check below
     // would let it through. What it DECLARES is still listed - that is the Context Registry, which

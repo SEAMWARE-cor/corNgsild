@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// SnapshotNotification (§ 5.3.4 / § 5.16.6).
+// SnapshotNotification (§ 5.2.6.9.3 / § 16.8).
 //
 // Fired on every Snapshot status transition that the spec considers
 // observable: capture-finished (postSnapshot / cloneSnapshot), update
@@ -27,7 +27,7 @@
 //
 // itemP   : snapshot whose status changed
 // deleted : when true, the SnapshotNotification's expiresAt is forced
-//           to a past timestamp — § 5.3.4 says that condition signals
+//           to a past timestamp — § 5.2.6.9.3 says that condition signals
 //           "snapshot has been deleted" to the receiver.
 //
 extern void ldSnapshotNotify(LdSnapshotCacheItem* itemP, bool deleted);

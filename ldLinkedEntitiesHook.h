@@ -10,14 +10,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Optional callback fired during notification body shaping when the
-// subscription has notification.join set (§ 4.5.23 / § 5.2.14). The
+// subscription has notification.join set (§ 7.7 / § 5.2.6.7.3). The
 // implementation lives in the broker (it needs db.entityRetrieve and
 // the reg cache) and is registered at startup.
 //
 // dataArrayP : the notification "data" array of matched entities,
 //              mutated in place — flat: appends linked entities,
 //              inline: adds "entity" sub-attribute to Relationships.
-// mode       : "flat" or "inline" (per § 4.5.23.2 / § 4.5.23.3).
+// mode       : "flat" or "inline" (per § 7.7.2 / § 7.7.3).
 // joinLevel  : recursion depth; spec default is 1.
 // sysAttrs   : true if the subscription requested sysAttrs — controls
 //              whether createdAt/modifiedAt survive on linked entities.

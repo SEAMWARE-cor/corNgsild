@@ -28,7 +28,7 @@
 //
 // createdAt: entity-level createdAt to stamp, in nanoseconds. Pass 0 for a
 // create (stamp 'now'); on a Replace pass the stored entity's createdAt so it
-// survives the write (§ 6.5.3.3). Attribute-instance createdAt is always 'now'.
+// survives the write (§ 10.2.10.4). Attribute-instance createdAt is always 'now'.
 //
 extern void ldApiEntityToDbModel(CorNode* entityP, CorAlloc* faP, int64_t createdAt);
 

@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Payload-body validator for POST /ngsi-ld/v1/entityOperations/query (§ 5.2.23
+// Payload-body validator for POST /ngsi-ld/v1/entityOperations/query (§ 5.2.6.5.1
 // Query). Run as the route's 'payloadCheck' hook before the service routine.
 // The handler (ldQueryBodyToParams) is permissive — it extracts the filters it
 // recognises and forwards the rest, so a malformed body would slip through as a
@@ -278,7 +278,7 @@ static bool entitiesCheck(CorNode* entitiesP)
 
 // -----------------------------------------------------------------------------
 //
-// geoQCheck - validate the Query 'geoQ' (§ 5.2.13 GeoQuery) sub-object
+// geoQCheck - validate the Query 'geoQ' (§ 5.2.6.7.2 GeoQuery) sub-object
 //
 // geometry, coordinates and georel are mandatory; geoproperty is optional. The
 // geometry-type and coordinates-shape values are deep-checked by the handler's

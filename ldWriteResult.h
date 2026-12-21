@@ -26,7 +26,7 @@
 // response into ldWriteResultMerge() as it arrives (incrementally).
 //
 // updated[]     - array of attribute-name strings that were applied somewhere.
-// notUpdated[]  - array of NotUpdatedDetails objects (§ 5.2.19):
+// notUpdated[]  - array of NotUpdatedDetails objects (§ 5.2.6.8.4):
 //                   { "attributeName", "reason", "registrationId" }
 //                 Every entry keeps the registrationId of the leg it came from —
 //                 the merge never collapses entries across registrations, since

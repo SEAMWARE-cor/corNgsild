@@ -61,7 +61,7 @@ void ldSnapshotNotify(LdSnapshotCacheItem* itemP, bool deleted)
   if (endpointP == NULL || endpointP->type != CorString || endpointP->value.s[0] == 0)
     return;
 
-  // Build the SnapshotNotification body (§ 5.3.4).
+  // Build the SnapshotNotification body (§ 5.2.6.9.3).
   CorNode* notifP = corTreeObject(corRest.kallocP, NULL);
 
   uint64_t now    = corRest.requestStartTime;
@@ -99,7 +99,7 @@ void ldSnapshotNotify(LdSnapshotCacheItem* itemP, bool deleted)
   corRestClientRequestHeader(&req, "Content-Type", "application/json");
   ldTenantHeaderAdd(&req, corNgsild.tenantName);   // the snapshot's tenant (set with tenantP by the capture)
 
-  // § 5.16.6 / § 5.2.15 receiverInfo (ldReceiverInfoHeaders.h)
+  // § 16.8 / § 5.2.6.6.1 receiverInfo (ldReceiverInfoHeaders.h)
   ldReceiverInfoHeadersAdd(&req, corTreeLookup(itemP->tree, "receiverInfo"), true);
 
   corRestClientRequestBody(&req, body, strlen(body));

@@ -74,10 +74,10 @@ typedef struct LdPernotItem
   uint64_t               expiresAt;       // epoch nanoseconds (0 = never)
   uint64_t               cooldownNs;      // notification.endpoint.cooldown (§ 5.2.6.6.1) in ns; 0 = --cooldownMillis (default 0: none)
   uint64_t               modifiedAt;      // the subscription's modifiedAt, epoch ns (0: none) - a failure before it (a PATCH since) runs no cooldown
-  int                    timeoutMs;       // notification.endpoint.timeout  (§ 5.2.15) in ms; 0 = use 10s default
-  CorNode*               receiverInfo;    // notification.endpoint.receiverInfo (§ 5.2.15) — Array of {key, value} from subTree, NULL if none
-  char*                  notifJoin;       // notification.join (§ 5.2.14) — "flat" / "inline" / "@none" / NULL = absent
-  int                    notifJoinLevel;  // notification.joinLevel (§ 5.2.14) — depth; 0 = absent (use spec default 1)
+  int                    timeoutMs;       // notification.endpoint.timeout  (§ 5.2.6.6.1) in ms; 0 = use 10s default
+  CorNode*               receiverInfo;    // notification.endpoint.receiverInfo (§ 5.2.6.6.1) — Array of {key, value} from subTree, NULL if none
+  char*                  notifJoin;       // notification.join (§ 5.2.6.7.3) — "flat" / "inline" / "@none" / NULL = absent
+  int                    notifJoinLevel;  // notification.joinLevel (§ 5.2.6.7.3) — depth; 0 = absent (use spec default 1)
 
   // Timestamps + counters (updated by the pernot loop thread)
   uint64_t               lastNotification; // epoch nanoseconds

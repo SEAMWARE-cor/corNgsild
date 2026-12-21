@@ -13,8 +13,8 @@
 //
 // Multiple subsystems need a "wake every second, walk a list of items,
 // fire any whose timeInterval has elapsed" loop — periodic-notification
-// subscriptions (§ 5.8 timeInterval) and CSR-Subscription periodic
-// notifications (§ 5.11.7 timeInterval). They share the same cadence
+// subscriptions (§ 10.5 timeInterval) and CSR-Subscription periodic
+// notifications (§ 12.4.7 timeInterval). They share the same cadence
 // and the same throttling/cooldown/error-state shape.
 //
 // Rather than spawn a thread per consumer, each consumer registers a

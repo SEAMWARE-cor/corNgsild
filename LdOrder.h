@@ -11,7 +11,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// NGSI-LD Entity Ordering (§ 4.23). Parsed from the ?orderBy= URL param.
+// NGSI-LD Entity Ordering (§ 7.6). Parsed from the ?orderBy= URL param.
 //
 
 

@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Distributed subscription fan-out (NGSI-LD § 5.8.1.4).
+// Distributed subscription fan-out (NGSI-LD § 10.5.2.4).
 //
 // When a local subscription is created whose entity-filter overlaps a
 // registered Context Source, the broker forwards a derived sub to that

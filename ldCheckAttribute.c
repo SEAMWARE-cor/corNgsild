@@ -43,9 +43,9 @@
 
 // -----------------------------------------------------------------------------
 //
-// isWellKnownGeoName - match the three names spec § 4.7 reserves as GeoProperty
+// isWellKnownGeoName - match the three names spec § 5.2.6.4.1 reserves as GeoProperty
 //
-// Per § 4.7, `location`, `observationSpace`, `operationSpace` are well-known
+// Per § 5.2.6.4.1, `location`, `observationSpace`, `operationSpace` are well-known
 // GeoProperty attribute names — entities MUST NOT use them for any other
 // attribute type. The validator runs after parseHook expansion so we accept
 // both the short form (raw application/json bodies) and the @vocab-expanded
@@ -109,7 +109,7 @@ static const char* valueKeyForType(LdAttrType attrType)
 // of the attribute type must still be validated here. Otherwise an invalid value
 // (e.g. a non-DateTime observedAt) grafts unchecked onto the stored instance and
 // is silently coerced (a bad observedAt became 1970-01-01T00:00:00Z).
-//   § 5.2.4 observedAt is a DateTime · § 5.2.6 unitCode is a string ·
+//   § 5.2.4 observedAt is a DateTime · § 5.2.6.4.3 unitCode is a string ·
 //   datasetId is a URI string.
 //
 static bool checkPartialSubAttrs(CorNode* attrP, bool nullAllowed)
@@ -125,7 +125,7 @@ static bool checkPartialSubAttrs(CorNode* attrP, bool nullAllowed)
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid observedAt", "Attribute '%s': 'observedAt' must be a string", attrP->name);
       return false;
     }
-    // § 4.5.5.9 — in a merge/update fragment the NGSI-LD Null marker on observedAt
+    // § 5.4.1 — in a merge/update fragment the NGSI-LD Null marker on observedAt
     // removes the sub-attribute; accept it without the DateTime shape check (the
     // removal is applied downstream, as for any other sub-attribute).
     if (!(nullAllowed && strcmp(observedAtP->value.s, LD_VOCAB_NGSILD_NULL) == 0))
@@ -303,19 +303,19 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
 
   COR_LIB_T(LdTCheckAttr, "Checking attribute '%s', detected type: %s", attrP->name, ldAttrTypeToString(attrType));
 
-  // § 4.7 — `location`, `observationSpace`, `operationSpace` are well-known
+  // § 5.2.6.4.1 — `location`, `observationSpace`, `operationSpace` are well-known
   // GeoProperty names; an attribute carrying one of these names cannot be
   // declared as anything else. Skip when type is unknown (partial update).
   if (attrType != LdAttrNone && attrType != LdAttrGeoProperty && isWellKnownGeoName(attrP))
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute",
-            "Attribute '%s' is reserved by spec § 4.7 and must be of type GeoProperty (got %s)",
+            "Attribute '%s' is reserved by spec § 5.2.6.4.1 and must be of type GeoProperty (got %s)",
             attrP->name, ldAttrTypeToString(attrType));
     return false;
   }
 
   // `observedAt` / `unitCode` are core structural sub-attributes (§ 5.2.4 /
-  // § 5.2.6) — they have no meaning as a top-level Attribute name.
+  // § 5.2.6.4.3) — they have no meaning as a top-level Attribute name.
   if (isSubAttrOnlyName(attrP))
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Reserved Attribute Name",
@@ -332,7 +332,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
   }
 
   // urn:ngsi-ld:null on an attribute value or sub-attribute is the delete marker,
-  // permitted in the merge/update flows (§ 4.5.5.9). Computed here so the type-less
+  // permitted in the merge/update flows (§ 5.4.1). Computed here so the type-less
   // partial-fragment path honours it too (a bare {observedAt: "urn:ngsi-ld:null"}
   // removes observedAt), and reused for the value-marker check further down.
   const bool nullAllowed = (op == LdOpMergeEntity) || (op == LdOpBatchMerge) ||
@@ -402,8 +402,8 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
     return false;
   }
 
-  // urn:ngsi-ld:null on an attribute value is the delete marker (§ 4.5.5.9,
-  // § 5.6.6, § 5.6.2.4). Permitted for Merge Entity, Batch Merge, and
+  // urn:ngsi-ld:null on an attribute value is the delete marker (§ 5.4.1,
+  // § 8.4.3, § 10.2.3.4). Permitted for Merge Entity, Batch Merge, and
   // Update Entity / Update Attributes (the spec allows instance-level
   // deletion via null in those flows). Rejected for other ops (Create,
   // Append, Replace) where null markers have no defined meaning.
@@ -454,7 +454,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
   }
   // Inside a List value the sentinel can only be erroneous input: a single list
   // element is not a delete position (the merge/update flows delete a whole
-  // attribute via a top-level sentinel). § 4.5.5: an NGSI-LD Null encountered
+  // attribute via a top-level sentinel). § 8.2.3: an NGSI-LD Null encountered
   // anywhere it has no delete meaning is BadRequestData.
   else if ((attrType == LdAttrListProperty || attrType == LdAttrListRelationship) && valueNodeP->type == CorArray)
   {

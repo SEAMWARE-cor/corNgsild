@@ -159,7 +159,7 @@ static void storedDotsRestore(char* segment)
 
 // -----------------------------------------------------------------------------
 //
-// expandAttrPath - split a § 4.9 attrPath on raw dots, decode + expand each segment
+// expandAttrPath - split a § 7.2.3 attrPath on raw dots, decode + expand each segment
 //
 // First segment → term.attr, the rest → term.subPathV. All segments are
 // context aliases (sub-attribute names expand exactly like attribute
@@ -408,7 +408,7 @@ static int scanValueLen(const char* p)
   const char* start = p;
 
   // Stop at the AND/OR group separators, the paren close, and — for
-  // § 4.9 LinkedEntityRelation — the closing '}' of a sub-q. The
+  // § 7.2.3 LinkedEntityRelation — the closing '}' of a sub-q. The
   // surrounding parser handles each terminator separately.
   while (*p != 0 && *p != ';' && *p != '|' && *p != ')' && *p != '}')
     p++;
@@ -647,7 +647,7 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
   int attrLen = (int)(p - attrStart);
 
   //
-  // § 4.9 LinkedEntityRelation: attrName "{" sub-q "}" — sub-query is
+  // § 7.2.3 LinkedEntityRelation: attrName "{" sub-q "}" — sub-query is
   // evaluated against the target of the named Relationship attribute.
   // Detected before the normal operator scan so the term doesn't first
   // become an existence check that the surrounding expression has to
@@ -688,7 +688,7 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
   expandAttrPath(&nodeP->term, attrStart, attrLen, kaP);
 
   //
-  // § 4.9 "[...]" — path INTO the value. Dots separate members, %XX decoded per
+  // § 7.2.3 "[...]" — path INTO the value. Dots separate members, %XX decoded per
   // segment (a literal dot inside a member name travels %2E-encoded), and each
   // member name is a TERM, expanded with the request @context exactly as the
   // compound value's own keys were when it was stored (TS 104 175 clause 7: the
@@ -1249,7 +1249,7 @@ static LdQNode* qParse(const char* q, CorAlloc* kaP, QParseMode mode)
   }
 
   // Bieffekt: cache the relationship-follow depth on the root for the
-  // q-vs-joinLevel check (§ 4.5.23), so consumers need not re-walk the tree.
+  // q-vs-joinLevel check (§ 7.7), so consumers need not re-walk the tree.
   root->linkedDepth = linkedDepth(root);
 
   return root;
@@ -1283,7 +1283,7 @@ LdQNode* ldQParseStored(const char* q, CorAlloc* kaP)
 //
 // ldQStripLinked - the DB-evaluable "layer 0" of a q expression
 //
-// A § 4.9 LinkedEntityRelation sub-query (q=rel{...}) cannot be evaluated by
+// A § 7.2.3 LinkedEntityRelation sub-query (q=rel{...}) cannot be evaluated by
 // the storage layer — following the link to its (possibly distributed) target
 // needs the broker. So the DB query must return an INCLUSIVE candidate set,
 // with every linked sub-query deferred to the broker's post-filter

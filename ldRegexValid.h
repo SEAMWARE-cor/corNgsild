@@ -16,7 +16,7 @@
 // -----------------------------------------------------------------------------
 //
 // ldRegexValid - is 'pattern' a valid regular expression "as per IEEE 1003.2" (an idPattern, TS 104 175
-// § 5.2.8 / § 5.2.9)? An extended regular expression that regcomp compiles, and none of what POSIX leaves
+// § 5.2.6.6.2 / § 5.2.6.6.3)? An extended regular expression that regcomp compiles, and none of what POSIX leaves
 // UNDEFINED (XBD 9.4.6): a duplication symbol (*, +, ?, an interval) right after another one, or with
 // nothing to repeat - at the start, after '(' or '|'. glibc accepts those; a PCRE engine (MongoDB's)
 // refuses them - the answer must not depend on the database.

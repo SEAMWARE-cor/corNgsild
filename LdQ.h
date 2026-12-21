@@ -91,7 +91,7 @@ typedef struct LdQValue
 typedef struct LdQTerm
 {
   char*         attr;       // expanded attribute IRI (first path segment)
-  char**        subPathV;   // § 4.9 attrPath — expanded sub-attribute IRIs
+  char**        subPathV;   // § 7.2.3 attrPath — expanded sub-attribute IRIs
                             // (segments after the first '.'), or NULL.
                             // Path dots are separators on the wire; IRI
                             // dots travel %2E-encoded (ldQRender) and are
@@ -100,7 +100,7 @@ typedef struct LdQTerm
   bool          memberLeaf;  // the last subPathV segment is a member of the attribute (valueType,
                              // objectType, unitCode), not a sub-attribute: the term compares that
                              // member itself - it has no value of its own to look into
-  char**        valuePathV;  // § 4.9 "[...]" — path INTO the value: opaque
+  char**        valuePathV;  // § 7.2.3 "[...]" — path INTO the value: opaque
                              // JSON member names (NO context expansion /
                              // compaction), dot-separated inside the
                              // brackets, %XX round-trip-safe.
@@ -145,7 +145,7 @@ typedef enum LdQNodeType
   LdQTermNode,    // leaf: single comparison or existence check
   LdQAndNode,     // AND group (';' separated)
   LdQOrNode,      // OR group  ('|' separated)
-  LdQLinkedNode   // attrName "{" sub-q "}" — § 4.9 LinkedEntityRelation
+  LdQLinkedNode   // attrName "{" sub-q "}" — § 7.2.3 LinkedEntityRelation
 } LdQNodeType;
 
 

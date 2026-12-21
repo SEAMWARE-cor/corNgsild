@@ -356,7 +356,7 @@ static void wrapAsProperty(CorNode* entityP, CorNode* childP, CorAlloc* kaP)
 //
 // Public for callers that already know the target field is a GeoProperty
 // (typically CSR intake on location / observationSpace / operationSpace —
-// bare GeoJSON on the wire per § 5.2.9, but stored and rendered as the
+// bare GeoJSON on the wire per § 5.2.6.5.3, but stored and rendered as the
 // normalized GeoProperty wrapper).
 //
 void ldWrapAsGeoProperty(CorNode* entityP, CorNode* childP, CorAlloc* kaP)
@@ -402,7 +402,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
   if (attrP->type == CorInt || attrP->type == CorFloat || attrP->type == CorString || attrP->type == CorBoolean || attrP->type == CorNull)
   {
     // Leave NGSI-LD null delete-markers alone: they are never a Property value.
-    // In Merge Entity (PATCH § 5.6.17) they indicate deletion of the named
+    // In Merge Entity (PATCH § 10.2.9) they indicate deletion of the named
     // (sub-)attribute; in Create Entity they are rejected later by ldCheckEntity.
     if (attrP->type == CorString && strcmp(attrP->value.s, LD_VOCAB_NGSILD_NULL) == 0)
       return true;
@@ -541,7 +541,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
   // the class.
   //
   // ldCheckAttribute does not catch it: it treats LdAttrNone as a partial
-  // update fragment and accepts it deliberately (§ 5.6.x), which is right for
+  // update fragment and accepts it deliberately (§ 10.2), which is right for
   // a fragment carrying only sub-attributes and wrong for a bogus type.
   //
   {
@@ -620,7 +620,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
 
   // Case 4: Plain object value → simplified Property
   //
-  // In merge mode (PATCH § 5.6.17), a fragment attribute that is a plain
+  // In merge mode (PATCH § 10.2.9), a fragment attribute that is a plain
   // object without type or value key is a partial attribute fragment whose
   // children are sub-attributes to be merged into an existing attribute. Do
   // not wrap it — recurse into the sub-attributes so they get normalized in

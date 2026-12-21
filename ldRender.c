@@ -312,7 +312,7 @@ bool ldToSimplified(CorNode* entityP, CorAlloc* faP)
 
     if (ldIsEntityMember(childP) == false && childP->type == CorObject)
     {
-      // § 4.5.23 + § 4.5.4: join=inline attaches the linked Entity under
+      // § 7.7.2 + § 5.3.2.4: join=inline attaches the linked Entity under
       // `entity` on the Relationship instance. In simplified format with
       // join, the value of the Relationship is the inlined Entity (itself
       // simplified) — not the URI in `object`.

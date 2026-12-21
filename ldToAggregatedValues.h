@@ -19,7 +19,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldToAggregatedValues - § 4.5.20 aggregated temporal representation.
+// ldToAggregatedValues - § 5.3.2.7 aggregated temporal representation.
 //
 // Takes a temporal entity tree (each attr is a CorArray of instance objects),
 // the list of aggregation methods (e.g. ["avg","sum","min","max","count"]),
@@ -40,7 +40,7 @@
 // timeProp picks which timestamp axis is used for bucketing: "observedAt"
 // (default), "modifiedAt", or "createdAt".
 //
-// Methods recognised (per spec § 4.5.20): "avg", "sum", "min", "max",
+// Methods recognised (per spec § 5.3.2.7): "avg", "sum", "min", "max",
 // "totalCount" (alias "count"), "distinctCount", "stddev", "sumsq".
 //
 extern void ldToAggregatedValues(CorNode*      treeP,
@@ -87,7 +87,7 @@ extern bool ldIso8601DurationParse(const char* iso, LdDuration* durationP);
 //
 // ldAggrMethodValid - is 's' a recognised aggregation method?
 //
-// The § 3.2.7 closed enum (avg, distinctCount, max, min, stddev, sum, sumsq,
+// The § 5.3.2.7 closed enum (avg, distinctCount, max, min, stddev, sum, sumsq,
 // totalCount) plus the broker's documented "count" alias for totalCount.
 //
 extern bool ldAggrMethodValid(const char* s);

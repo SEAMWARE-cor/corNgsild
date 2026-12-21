@@ -56,7 +56,7 @@ static bool inStringV(const char* name, char** strV)
 //
 // pickOmitImpl - shared body. Always pure pick/omit semantics.
 //
-// Per § 6.3.6: "the Entity is reduced down to only contain the listed Entity
+// Per § 7.3.2: "the Entity is reduced down to only contain the listed Entity
 // members" — `id`/`type`/`scope` count as Entity members and ARE filtered if
 // the user didn't list them. Only `@context` is left alone (added at render
 // time, not part of the storage entity).
@@ -104,9 +104,9 @@ void ldPickOmit(CorNode* entityP, char** pickV, char** omitV)
 
 // -----------------------------------------------------------------------------
 //
-// ldAttrsFilter - § 6.4.3.2 / § 5.10.2 ?attrs= response filter
+// ldAttrsFilter - TS 104-176 § 7.2.3.1 / § 7.3.3 ?attrs= response filter
 //
-// Unlike pick (§ 6.3.6), `attrs` only filters Attributes — entity members
+// Unlike pick (§ 7.3.2), `attrs` only filters Attributes — entity members
 // (id, type, scope, @context, createdAt, modifiedAt, ...) are always
 // preserved. The filter walks the entity's children once and removes any
 // non-keyword child whose name is not in attrsV.

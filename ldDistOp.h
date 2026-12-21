@@ -58,15 +58,15 @@ extern bool ldDistOpLoopDetected(const char* ownAlias);
 //
 // ldDistOpCsrWouldLoop - true if forwarding to this CSR would create a loop
 //
-// § 5.12 match rule: "no registration shall match if the CSourceRegistration
+// § 9.4.2 match rule: "no registration shall match if the CSourceRegistration
 // contextSourceAlias can be found within the listing of previously
 // encountered Context Sources". Dispatcher per-CSR pre-check:
 //   - csr->csourceAlias unknown (NULL) → false (can't decide, proceed).
 //   - csr->csourceAlias in incoming Via chain → true (skip this CSR).
 //   - csr->csourceAlias equals our own alias → true (pointing at self).
 //
-// Both comparisons run on the alias SCOPED TO THE TENANT THE FORWARD WILL CARRY (§ 5.7.5) —
-// see ldCsrAliasForForward. A CSR with a § 5.2.9 tenant rewrite is scoped already (that is
+// Both comparisons run on the alias SCOPED TO THE TENANT THE FORWARD WILL CARRY (§ 5.2.6.5.6) —
+// see ldCsrAliasForForward. A CSR with a § 5.2.6.5.3 tenant rewrite is scoped already (that is
 // the tenant it was probed with); one without carries the caller's tenant, which has to be
 // appended before comparing against ownAlias, itself "<base>:<tenant>".
 //
@@ -100,8 +100,8 @@ extern bool ldDistOpEndpointIsSelf(const char* endpoint);
 //         for POST/PATCH/PUT with a body; skipped for GET/DELETE).
 //       * Inherited Via headers from the incoming request.
 //       * Own-alias Via entry.
-//       * NGSILD-Tenant from csr->tenant (§ 5.2.9 rewrite).
-//       * contextSourceInfo entries (§ 5.2.22 / 5.2.23), with
+//       * NGSILD-Tenant from csr->tenant (§ 5.2.6.5.3 rewrite).
+//       * contextSourceInfo entries (§ 5.2.6.6.4 / 5.2.23), with
 //         well-known keys (accept / contentType) mapped to real HTTP
 //         headers and banned keys (Content-Length, Host, NGSILD-Tenant,
 //         jsonldContext, ngsildConformance) silently dropped.
@@ -138,9 +138,9 @@ extern int ldDistOpSendReceive(LdRegCacheItem*  csr,
 
 // ldDistOpSendReceiveEx - same as ldDistOpSendReceive but also injects
 // an additional set of request headers (e.g. NGSILD-EntityMap on
-// distributed entity-map pagination per § 6.4.3.2 / § 5.14.4.4).
+// distributed entity-map pagination per TS 104-176 § 7.2.3.1 / § 14.5.4).
 // Pass extraHeaderV=NULL, extraHeaderCount=0 for no extras.
-// § 5.2.34 management.cooldown — endpoint declined until cooldown elapses
+// § 5.2.6.6.6 management.cooldown — endpoint declined until cooldown elapses
 extern bool ldDistOpCsrInCooldown(LdRegCacheItem* csr);
 
 // management.localOnly (§ 5.2.6.6.6, § 8.6): url with local=true added, for the resources that take it (176 § 6.4.11)
@@ -277,7 +277,7 @@ extern char* ldDistOpWarnings(LdDistOpBatchItem* itemV, LdDistOpBatchResult* res
 
 // -----------------------------------------------------------------------------
 //
-// ldDistOpBatchErrorAdd - append one BatchEntityError (§ 5.2.17) to errors[]
+// ldDistOpBatchErrorAdd - append one BatchEntityError (§ 5.2.6.8.2) to errors[]
 //
 // Used by the decision-matrix at the end of every distributed write op to
 // carry per-CSR failures into the 207/409 response body. The error object
@@ -354,7 +354,7 @@ typedef struct LdDistOpEntry
   LdRegInfo*        riP;          // matched info entry; NULL when not per-RI
   int               modeIdx;      // 0..groupCount-1 (caller maps to detach / opConf semantics)
 
-  // Loop accounting — Build fills these (§ 6.3.18 / § 9.7). wouldLoop is true
+  // Loop accounting — Build fills these (TS 104-176 § 6.4.11 / § 9.7). wouldLoop is true
   // when forwarding to this CSR would loop (our own alias already in the Via,
   // or the CSR resolves back to us / a transited broker). errorMode mirrors the
   // group's opConflict (exclusive/redirect surface errors; inclusive is silent),
@@ -424,7 +424,7 @@ extern void ldDistOpEntriesPerform(
 
 // -----------------------------------------------------------------------------
 //
-// ldDistOpLoopReap - drop loop-blocked entries before Perform (§ 6.3.18)
+// ldDistOpLoopReap - drop loop-blocked entries before Perform (TS 104-176 § 6.4.11)
 //
 // For entity-level / single-attribute callers whose built entries each map to a
 // precise target (the whole entity, or one attribute), this removes every entry

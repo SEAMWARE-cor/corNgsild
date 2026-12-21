@@ -327,7 +327,7 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
     else if (modAtP->type == CorString) itemP->modifiedAt = ldIsoToNanoseconds(modAtP->value.s);
   }
 
-  // § 5.2.15 endpoint.timeout — max ms to wait for a notification reply.
+  // § 5.2.6.6.1 endpoint.timeout — max ms to wait for a notification reply.
   CorNode* tmoP = (endpointP != NULL) ? corTreeLookup(endpointP, "timeout") : NULL;
   if (tmoP != NULL && (tmoP->type == CorInt || tmoP->type == CorFloat))
   {
@@ -336,12 +336,12 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
       itemP->timeoutMs = (int) ms;
   }
 
-  // § 5.2.15 endpoint.receiverInfo — KeyValuePair[] forwarded as outbound headers.
+  // § 5.2.6.6.1 endpoint.receiverInfo — KeyValuePair[] forwarded as outbound headers.
   CorNode* riP = (endpointP != NULL) ? corTreeLookup(endpointP, "receiverInfo") : NULL;
   if (riP != NULL && riP->type == CorArray)
     itemP->receiverInfo = riP;
 
-  // § 5.2.14 notification.join + notification.joinLevel — linked-entity retrieval (§ 4.5.23)
+  // § 5.2.6.7.3 notification.join + notification.joinLevel — linked-entity retrieval (§ 7.7)
   CorNode* joinP     = (notifP != NULL) ? corTreeLookup(notifP, "join") : NULL;
   CorNode* joinLevelP = (notifP != NULL) ? corTreeLookup(notifP, "joinLevel") : NULL;
   if (joinP != NULL && joinP->type == CorString)

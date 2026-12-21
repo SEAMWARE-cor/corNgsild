@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// In-memory cache of NGSI-LD Snapshots (§ 5.16, § 5.2.41).
+// In-memory cache of NGSI-LD Snapshots (§ 16, § 5.2.6.5.4).
 //
 // The cache holds metadata only — the snapshot tree (id, status,
 // query criteria, timestamps, priority) and a borrowed pointer to

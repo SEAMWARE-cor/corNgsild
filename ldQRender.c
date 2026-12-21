@@ -211,7 +211,7 @@ static int renderTerm(LdQTerm* term, CorLdContext* contextP, CorAlloc* allocP, c
   int n = 0;
 
   //
-  // § 4.9 attrPath — append the sub-attribute segments, each compacted
+  // § 7.2.3 attrPath — append the sub-attribute segments, each compacted
   // (or %-encoded — IRI dots become %2E, keeping the raw '.' unambiguous
   // as the path separator) and joined with '.'.
   //
@@ -236,7 +236,7 @@ static int renderTerm(LdQTerm* term, CorLdContext* contextP, CorAlloc* allocP, c
   }
 
   //
-  // § 4.9 "[...]" — value-path members are terms (expanded by ldQParse), so they
+  // § 7.2.3 "[...]" — value-path members are terms (expanded by ldQParse), so they
   // are compacted back like the sub-attribute segments above: IRI dots become
   // %2E when a segment cannot be compacted, the joining dots stay raw. "*" is
   // the wildcard, rendered as it is.
@@ -355,7 +355,7 @@ static int renderNode(LdQNode* nodeP, CorLdContext* contextP, CorAlloc* allocP, 
 
   if (nodeP->type == LdQLinkedNode)
   {
-    // § 4.9 LinkedEntityRelation: attrName "{" sub-q "}"
+    // § 7.2.3 LinkedEntityRelation: attrName "{" sub-q "}"
     const char* attr = ldCompactOrEncode(nodeP->linked.relName, contextP, allocP, qGrammarOnly);
     int n = 0;
 

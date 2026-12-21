@@ -29,7 +29,7 @@ typedef enum LdOp
 {
   LdOpNone                           = 0,
 
-  // Entity write ops (§ 4.20)
+  // Entity write ops (§ 9.2)
   LdOpCreateEntity                   = 1ULL <<  0,
   LdOpUpdateEntity                   = 1ULL <<  1,
   LdOpAppendAttrs                    = 1ULL <<  2,
@@ -75,33 +75,33 @@ typedef enum LdOp
   LdOpQueryRegistration              = 1ULL << 32,
   LdOpDeleteRegistration             = 1ULL << 33,
 
-  // Context Source Registration Subscription ops (§ 5.11)
+  // Context Source Registration Subscription ops (§ 12.4)
   LdOpCreateCsourceSubscription      = 1ULL << 34,
   LdOpUpdateCsourceSubscription      = 1ULL << 35,
   LdOpRetrieveCsourceSubscription    = 1ULL << 36,
   LdOpQueryCsourceSubscription       = 1ULL << 37,
   LdOpDeleteCsourceSubscription      = 1ULL << 38,
 
-  // Temporal API (§ 5.6.11-§ 5.6.16, § 5.7.3, § 5.7.4). Per § 4.20
-  // Table 4.20-2 these are NOT in any default group — a CSR must
+  // Temporal API (§ 11.2.2-§ 11.2.7, § 11.3.2, § 11.3.3). Per § 9.2
+  // Table 9.2-2 these are NOT in any default group — a CSR must
   // explicitly list them in operations[] to receive temporal forwards.
-  LdOpUpsertTemporal                 = 1ULL << 39,   // § 5.6.11 — POST /temporal/entities
-  LdOpAppendAttrsTemporal            = 1ULL << 40,   // § 5.6.12 — POST /temporal/entities/{id}/attrs
-  LdOpDeleteAttrsTemporal            = 1ULL << 41,   // § 5.6.13 — DELETE /temporal/entities/{id}/attrs/{attr}
-  LdOpUpdateAttrInstanceTemporal     = 1ULL << 42,   // § 5.6.14 — PATCH instance
-  LdOpDeleteAttrInstanceTemporal     = 1ULL << 43,   // § 5.6.15 — DELETE instance
-  LdOpDeleteTemporal                 = 1ULL << 44,   // § 5.6.16 — DELETE /temporal/entities/{id}
-  LdOpRetrieveTemporal               = 1ULL << 45,   // § 5.7.3 — GET /temporal/entities/{id}
-  LdOpQueryTemporal                  = 1ULL << 46,   // § 5.7.4 — GET /temporal/entities
-  LdOpCreateEntityMapQueryTemporal   = 1ULL << 47,   // § 5.14.5 — entity-map for temporal query
+  LdOpUpsertTemporal                 = 1ULL << 39,   // § 11.2.2 — POST /temporal/entities
+  LdOpAppendAttrsTemporal            = 1ULL << 40,   // § 11.2.3 — POST /temporal/entities/{id}/attrs
+  LdOpDeleteAttrsTemporal            = 1ULL << 41,   // § 11.2.4 — DELETE /temporal/entities/{id}/attrs/{attr}
+  LdOpUpdateAttrInstanceTemporal     = 1ULL << 42,   // § 11.2.5 — PATCH instance
+  LdOpDeleteAttrInstanceTemporal     = 1ULL << 43,   // § 11.2.6 — DELETE instance
+  LdOpDeleteTemporal                 = 1ULL << 44,   // § 11.2.7 — DELETE /temporal/entities/{id}
+  LdOpRetrieveTemporal               = 1ULL << 45,   // § 11.3.2 — GET /temporal/entities/{id}
+  LdOpQueryTemporal                  = 1ULL << 46,   // § 11.3.3 — GET /temporal/entities
+  LdOpCreateEntityMapQueryTemporal   = 1ULL << 47,   // § 14.6 — entity-map for temporal query
 
-  // Snapshot ops (§ 5.16). Implicitly local; not forwardable.
-  LdOpCreateSnapshot                 = 1ULL << 48,   // § 5.16.1
-  LdOpCloneSnapshot                  = 1ULL << 49,   // § 5.16.2
-  LdOpRetrieveSnapshot               = 1ULL << 50,   // § 5.16.3
-  LdOpUpdateSnapshot                 = 1ULL << 51,   // § 5.16.4
-  LdOpDeleteSnapshot                 = 1ULL << 52,   // § 5.16.5
-  LdOpPurgeSnapshots                 = 1ULL << 53,   // § 5.16.7
+  // Snapshot ops (§ 16). Implicitly local; not forwardable.
+  LdOpCreateSnapshot                 = 1ULL << 48,   // § 16.2
+  LdOpCloneSnapshot                  = 1ULL << 49,   // § 16.3
+  LdOpRetrieveSnapshot               = 1ULL << 50,   // § 16.4
+  LdOpUpdateSnapshot                 = 1ULL << 51,   // § 16.5
+  LdOpDeleteSnapshot                 = 1ULL << 52,   // § 16.6
+  LdOpPurgeSnapshots                 = 1ULL << 53,   // § 16.7
 
   // Service Execution (coraine, GR CIM-055) - Invoke Entity Service: POST /entities/{id}/services/{name}.
   // Its body is the service's input, the executor's JSON - never expanded (ldParseHook).
@@ -116,7 +116,7 @@ typedef enum LdOp
 
 // -----------------------------------------------------------------------------
 //
-// Operation groups (§ 4.20 Table 4.20-2).
+// Operation groups (§ 9.2 Table 9.2-2).
 //
 // A CSR's operations[] may contain atomic op names OR these group names.
 // At parse time each group name is resolved to the OR of its member
@@ -177,7 +177,7 @@ extern LdOp ldOpFromName(const char* name);
 
 // -----------------------------------------------------------------------------
 //
-// ldOpGroupMaskFromName - resolve a § 4.20 group name to its OR-mask
+// ldOpGroupMaskFromName - resolve a § 9.2 group name to its OR-mask
 //
 // Returns 0 when the name is not a known group. Used alongside
 // ldOpFromName by the CSR operations[] parser — entries that aren't

@@ -136,7 +136,7 @@ static bool preExpandCheckSelectorTypes(CorNode* entitiesP, const char* title)
 // longer empty by the time the post-expansion validator (ldCheckEntity) runs —
 // so both the scalar "" and the array [""] forms slip past its empty-string
 // checks. Catching this on the raw tree (the same trick as the CSR guard above)
-// is the only reliable place. § 4.6.2: an entity type is an NGSI-LD Name, which
+// is the only reliable place. § 5.2.2.3: an entity type is an NGSI-LD Name, which
 // must begin with a Letter and so cannot be empty.
 //
 // Returns true (and raises ldError) if an empty type was found.
@@ -212,7 +212,7 @@ static bool preExpandCheckEntityTypes(CorNode* bodyP)
 // Called AFTER corLdExpandTree has already stripped the @context from the
 // permitted positions (root of an object body, first-level of each array
 // element). Anything left with the name "@context" is embedded and must
-// be rejected per § 4.5.1 / § 5.5.7.
+// be rejected per § 5.3.2.2 / § 8.2.4.
 //
 // Returns the offending node, or NULL if none found.
 //
@@ -538,7 +538,7 @@ static void ldParseHook(void)
   bool    isLdJson = (ct != NULL && strncasecmp(ct, "application/ld+json", 19) == 0);
 
   //
-  // Array bodies (batch ops § 5.6.7 / 5.6.8 / 5.6.9 / 5.6.10 / 5.6.20)
+  // Array bodies (batch ops § 10.3.2 / 5.6.8 / 5.6.9 / 5.6.10 / 5.6.20)
   // can't carry a root @context — JSON arrays have no keys. For
   // Content-Type `application/ld+json` the @context then lives on each
   // element; a missing @context on ANY element is BadRequestData. See
@@ -551,7 +551,7 @@ static void ldParseHook(void)
   // Per-element check policy:
   //   non-batch  → whole request 400 (one missing @context = whole body bad)
   //   batch      → per-entity error in batchPreErrors, batch handler folds
-  //                them into its errors[] (§ 6.14.3.1 multi-status response)
+  //                them into its errors[] (TS 104-176 § 7.7.3.1 multi-status response)
   uint64_t ldOp = (corRest.serviceP != NULL) ? corRest.serviceP->ldOp : 0;
   bool     isBatchOp = (ldOp & LD_OP_GROUP_BATCH) != 0;
 
@@ -804,7 +804,7 @@ static void ldParseHook(void)
     }
   }
 
-  // § 4.6.2 / § 4.6.4 — name + content validation on the raw, pre-
+  // § 5.2.2.3 / § 5.2.2.5 — name + content validation on the raw, pre-
   // expansion entity tree. Only for entity payloads — Subscription /
   // CSR carry idPattern regexes and other strings that legitimately
   // include spec-forbidden chars.
@@ -831,7 +831,7 @@ static void ldParseHook(void)
     }
   }
 
-  // § 5.2.2 / § 6.3.4 — pre-resolve every URL referenced by an in-body
+  // § 5.2.6.3 / TS 104-176 § 6.2.4 — pre-resolve every URL referenced by an in-body
   // @context. corLdExpandTree silently falls back to the broker's core
   // context when a download fails; without this check that produces a
   // (wrongly-)successful 201 with the entity stored under the default
@@ -881,7 +881,7 @@ static void ldParseHook(void)
     }
   }
 
-  // § 6.3.4 — same check for batch array bodies (043_01_04). Each
+  // TS 104-176 § 6.2.4 — same check for batch array bodies (043_01_04). Each
   // element carries its own @context; an unreachable URL on any
   // element becomes a per-entity error in the batch response. The
   // batch handler then folds batchPreErrors into errors[] and the
@@ -931,7 +931,7 @@ static void ldParseHook(void)
   }
 
   // Capture the raw in-body @context node BEFORE corLdExpandTree strips
-  // it. § 5.5.5 / § 5.8.1.4: a Subscription with an inline-array or
+  // it. § 8.2.2 / § 10.5.2.4: a Subscription with an inline-array or
   // inline-object @context becomes an ImplicitlyCreated @context whose
   // served URL is the subscription's `jsonldContext`. postSubscriptions
   // reads userContextBody to do that auto-population. A bare-string
@@ -940,12 +940,12 @@ static void ldParseHook(void)
   if (atCtx != NULL && (atCtx->type == CorArray || atCtx->type == CorObject))
     corNgsild.userContextBody = atCtx;
 
-  // § 4.17 — for Subscription and Query bodies, an entities[].type may carry a
+  // § 7.2.2 — for Subscription and Query bodies, an entities[].type may carry a
   // type-selection expression like "(Building|Tower)". JSON-LD's
   // @vocab fallback would otherwise rewrite it to
-  // "<vocab>(Building|Tower)" — a polluted IRI that no §4.17 parser
+  // "<vocab>(Building|Tower)" — a polluted IRI that no §7.2.2 parser
   // can recover (046_16_01). Decouple every entities[].type whose
-  // value contains a §4.17 operator BEFORE expansion so JSON-LD
+  // value contains a §7.2.2 operator BEFORE expansion so JSON-LD
   // never sees it, then reattach after. Same pattern the top-level
   // `type` field uses above.
   struct {
@@ -972,7 +972,7 @@ static void ldParseHook(void)
           prev = c;
         }
         if (tP == NULL || tP->type != CorString || tP->value.s == NULL) continue;
-        // A bare "*" (§ 4.17 match-any wildcard) and any value carrying a
+        // A bare "*" (§ 7.2.2 match-any wildcard) and any value carrying a
         // type-selection operator must be shielded from JSON-LD @vocab
         // expansion, which would otherwise rewrite them to a polluted IRI.
         bool hasOp = (strcmp(tP->value.s, "*") == 0);
@@ -1063,8 +1063,8 @@ static void ldParseHook(void)
   }
 
   //
-  // § 4.5.1: "Attributes shall not contain any embedded @context."
-  // § 5.5.7: user @context shall not be embedded into NGSI-LD Attributes and
+  // § 5.3.2.2: "Attributes shall not contain any embedded @context."
+  // § 8.2.4: user @context shall not be embedded into NGSI-LD Attributes and
   // shall not contain JSON-LD Scoped Contexts — they could rebind Core
   // terms (type, value, observedAt, ...) and corrupt the data model.
   //
@@ -1080,7 +1080,7 @@ static void ldParseHook(void)
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Embedded @context",
               "@context is only allowed at the top of an entity (root for an object body, "
               "first-level of each element for a batch array) — embedding it inside an "
-              "attribute, sub-attribute, or value is forbidden by § 4.5.1 / § 5.5.7");
+              "attribute, sub-attribute, or value is forbidden by § 5.3.2.2 / § 8.2.4");
       corNgsild.contextError = true;
       return;
     }
@@ -1402,7 +1402,7 @@ static void ldRenderHook(void)
   }
 
   //
-  // § 6.3.18 loop-detection: a single-entity write that ended in 404
+  // TS 104-176 § 6.4.11 loop-detection: a single-entity write that ended in 404
   // ResourceNotFound only because a loop-blocked exclusive/redirect
   // registration is the sole holder of the data is really 508 Loop Detected —
   // the entity wasn't "not found", it's unreachable through the loop.
@@ -1524,13 +1524,13 @@ static void ldRenderHook(void)
       }
     }
 
-    // § 4.5.8: simplified temporal representation. Runs after ldEntityToApi
+    // § 5.3.2.6: simplified temporal representation. Runs after ldEntityToApi
     // (which is a no-op on temporal trees — attrs are CorArrays, skipped) so
     // the resulting object-shaped attrs aren't re-mangled by ldEntityToApi.
     if (corNgsild.format == LdFormatTemporalValues)
       ldToTemporalValues(treeP, corNgsild.timeproperty, corRest.kallocP, &corRest.kalloc);
 
-    // § 4.5.20: aggregated temporal representation. Numeric Property only
+    // § 5.3.2.7: aggregated temporal representation. Numeric Property only
     // for now. Same renderHook position as temporalValues — runs after
     // ldEntityToApi so the bucketed-object attrs aren't re-mangled.
     if (corNgsild.format == LdFormatAggregatedValues && corNgsild.aggrMethodsV != NULL)
@@ -1562,7 +1562,7 @@ static void ldRenderHook(void)
       ldObjectListWrap(treeP, corRest.kallocP);
   }
 
-  // § 6.3.4 Accept negotiation already ran at the top of this hook —
+  // TS 104-176 § 6.2.2 Accept negotiation already ran at the top of this hook —
   // here we only need the GeoJSON branch decision for the format
   // path (the unacceptable-Accept case has already returned).
   CorMimeType acceptType    = corAcceptParse(corRest.in.accept);
@@ -1724,7 +1724,7 @@ static void ldRenderHook(void)
   {
     // Advertise the context via Link header whenever it is NOT in the body
     // (application/json, and application/geo+json with Prefer: body=json).
-    // § 6.3.5: when the @context is already inline in the body (ld+json, or
+    // TS 104-176 § 6.2.3: when the @context is already inline in the body (ld+json, or
     // the default geo+json) a Link header is duplicative and trips
     // conformance tests that split the Link header by comma to count
     // pagination relations (031_02_*, 041_03_*, 046_14_01).

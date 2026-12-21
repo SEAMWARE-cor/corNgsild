@@ -18,7 +18,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldCsrTemporalMatch - does a Context Source Registration match a temporal query (§ 5.10.2.4)?
+// ldCsrTemporalMatch - does a Context Source Registration match a temporal query (§ 12.3.3.4)?
 //
 // timeproperty picks the registration's interval: observedAt (or NULL) its observationInterval; createdAt,
 // modifiedAt, deletedAt its managementInterval. A registration without that interval does not match. The interval

@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Multi-source attribute-instance conflict resolution per § 4.5.5.3.
+// Multi-source attribute-instance conflict resolution per § 8.5.3.
 //
 // When the broker assembles a split-mode response from multiple Context
 // Sources, the same (attribute name, datasetId) pair may arrive from
@@ -22,7 +22,7 @@
 //   3. Otherwise, the latest modifiedAt wins.
 //   4. Tie / no tiebreaker → keep the existing one (deterministic).
 //
-// Auxiliary CSRs (§ 4.3.6.2) only fill gaps and don't go through this
+// Auxiliary CSRs (§ 9.3.2) only fill gaps and don't go through this
 // algorithm — they are merged after the main pass on attrs still
 // missing from the assembled entity.
 //
@@ -36,7 +36,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldDistInstanceShouldReplace - pairwise § 4.5.5.3 comparator
+// ldDistInstanceShouldReplace - pairwise § 8.5.3 comparator
 //
 // Returns true if `srcInstP` should replace `destInstP` as the surviving
 // instance for a given (attrName, datasetId). The caller is expected to
@@ -60,7 +60,7 @@ extern bool ldDistInstanceIsExpired(CorNode* instP, int64_t nowNs);
 
 // -----------------------------------------------------------------------------
 //
-// ldDistExpiresAtReconcile - § 4.5.5.3 entity-level expiresAt across versions
+// ldDistExpiresAtReconcile - § 8.5.3 entity-level expiresAt across versions
 //
 // The non-reified expiresAt at the Entity level is reconciled separately from
 // the Attribute instances (which ldDistInstanceShouldReplace handles):
@@ -75,11 +75,11 @@ extern bool ldDistInstanceIsExpired(CorNode* instP, int64_t nowNs);
 // already means "some version had none", so it is never re-added.
 //
 // Each version's own entity-level expiresAt has already cascaded onto its
-// Attributes by then (§ 4.5.5.2, ldExpiresAtPropagate), so shortening or
+// Attributes by then (§ 8.5.2, ldExpiresAtPropagate), so shortening or
 // dropping the Entity-level value leaves the per-Attribute expiry in place —
 // which is the point of the cascade.
 //
-// Auxiliary sources (§ 4.3.6.2) fill gaps only and stay out of the § 4.5.5.3
+// Auxiliary sources (§ 9.3.2) fill gaps only and stay out of the § 8.5.3
 // algorithm, this reconciliation included.
 //
 extern void ldDistExpiresAtReconcile(CorNode* destP, CorNode* srcP);
@@ -99,7 +99,7 @@ extern void ldDistExpiresAtReconcile(CorNode* destP, CorNode* srcP);
 // as a bare String when it comes out as a single Scope.
 //
 // Called once per merged-in version with 'destP' the running assembly and 'srcP' the
-// further version. Auxiliary sources (§ 4.3.6.2) fill gaps only and stay out of it.
+// further version. Auxiliary sources (§ 9.3.2) fill gaps only and stay out of it.
 //
 extern void ldDistScopeMerge(CorNode* destP, CorNode* srcP, CorAlloc* allocP);
 
@@ -107,7 +107,7 @@ extern void ldDistScopeMerge(CorNode* destP, CorNode* srcP, CorAlloc* allocP);
 
 // -----------------------------------------------------------------------------
 //
-// ldDistMergeSourceInto - § 4.5.5.3 for a WHOLE version of an Entity
+// ldDistMergeSourceInto - § 8.5.3 for a WHOLE version of an Entity
 //
 // The one place the algorithm above is applied. `destP` is the version
 // assembled so far, `srcP` one further version (the local copy, or what one

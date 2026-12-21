@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Sort a CorArray of entities in-place per NGSI-LD orderBy terms (§ 4.23).
+// Sort a CorArray of entities in-place per NGSI-LD orderBy terms (§ 7.6).
 // Entities are in storage format: each attr is a dataset-keyed wrapper
 // { "@none": { type, value, ... } }.
 //
@@ -68,7 +68,7 @@ static int strCollate(const char* a, const char* b)
 
 // -----------------------------------------------------------------------------
 //
-// valueRank - type-based sort rank per § 4.23.2
+// valueRank - type-based sort rank per § 7.6.2.2
 //
 // Numbers < Strings < Object < Array < Boolean < Null < Missing
 //
@@ -98,7 +98,7 @@ static int valueRank(CorNode* valP)
 // Two shapes are supported:
 //
 //   - Current-state (storage): attrWrapper → "@none" → { type, value }
-//   - Temporal API (§ 5.7.3):  attrArray → [ { type, value, observedAt, ... }, ... ]
+//   - Temporal API (§ 11.3.2):  attrArray → [ { type, value, observedAt, ... }, ... ]
 //
 // For the temporal shape we walk the array and pick the instance with the
 // largest observedAt (falling back to modifiedAt, then to the last array

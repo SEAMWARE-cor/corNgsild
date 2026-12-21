@@ -9,11 +9,11 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// CSR-Subscription matcher + CsourceNotification (§ 5.3.2) sender.
+// CSR-Subscription matcher + CsourceNotification (§ 5.2.6.9.2) sender.
 //
 // The matcher walks per-tenant LdRegCache, comparing a CSR-sub's
 // entity selector / watchedAttributes / notification.attributes
-// against each LdRegInfo per § 5.12. Matching CSRs are POSTed to
+// against each LdRegInfo per § 9.4. Matching CSRs are POSTed to
 // the sub's endpoint as a single CsourceNotification with the
 // given triggerReason.
 //
@@ -44,7 +44,7 @@ typedef struct CsrSubPending
 
 // -----------------------------------------------------------------------------
 //
-// ldCsrSubInitialNotify - dispatch the § 5.11.2.4 initial notification
+// ldCsrSubInitialNotify - dispatch the § 12.4.2.4 initial notification
 //
 // Called from postCsourceSubscriptions right after the sub is added
 // to regSubCacheP. Finds all currently-registered CSRs in regCacheP
@@ -67,11 +67,11 @@ extern void ldCsrSubPendingDiscard(void);
 
 // -----------------------------------------------------------------------------
 //
-// ldCsrSubOnRegCreate - dispatch § 5.11.7 notifications on CSR creation
+// ldCsrSubOnRegCreate - dispatch § 12.4.7 notifications on CSR creation
 //
 // Called from postCsourceRegistration after the new CSR is added to the
 // reg cache. Walks regSubCacheP; for each CSR-sub that matches the new
-// CSR per § 5.12, fires a single CsourceNotification carrying the CSR
+// CSR per § 9.4, fires a single CsourceNotification carrying the CSR
 // with triggerReason="newlyMatching".
 //
 extern void ldCsrSubOnRegCreate(LdSubCache* regSubCacheP, LdRegCacheItem* regItemP);
@@ -80,7 +80,7 @@ extern void ldCsrSubOnRegCreate(LdSubCache* regSubCacheP, LdRegCacheItem* regIte
 
 // -----------------------------------------------------------------------------
 //
-// ldCsrSubOnRegDelete - dispatch § 5.11.7 notifications on CSR deletion
+// ldCsrSubOnRegDelete - dispatch § 12.4.7 notifications on CSR deletion
 //
 // Called from deleteCsourceRegistration BEFORE the item is removed
 // from the reg cache — the matcher reads regItemP's pre-parsed fields,
@@ -111,7 +111,7 @@ extern char** ldCsrSubMatchingSubIds(LdSubCache* regSubCacheP, LdRegCacheItem* r
 
 // -----------------------------------------------------------------------------
 //
-// ldCsrSubOnRegUpdate - § 5.11.7 fan-out on CSR update
+// ldCsrSubOnRegUpdate - § 12.4.7 fan-out on CSR update
 //
 // Called from patchCsourceRegistration AFTER the reg cache has been
 // refreshed with the post-update tree. Classifies each CSR-sub by
@@ -133,7 +133,7 @@ extern void ldCsrSubOnRegUpdate(LdSubCache* regSubCacheP,
 
 // -----------------------------------------------------------------------------
 //
-// ldCsrSubPeriodicLoopRegister - § 5.11.7 periodic CSR-Sub notifications.
+// ldCsrSubPeriodicLoopRegister - § 12.4.7 periodic CSR-Sub notifications.
 //
 // Registers a tick callback with the shared periodic-dispatch engine
 // (ldPeriodicLoop). Each second, the engine fires the callback which

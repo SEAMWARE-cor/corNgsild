@@ -120,7 +120,7 @@ static bool triggerMatches(LdSubCacheItem* itemP, LdNotifyOp op, int reasonsMask
   //
   // Entity create also triggers attributeCreated (all attrs are new) and
   // entity delete also triggers attributeDeleted (all attrs are gone).
-  // The spec is silent on the symmetry — § 5.2.12 only says entityUpdated
+  // The spec is silent on the symmetry — § 5.2.6.5.2 only says entityUpdated
   // = attrCreated + attrUpdated + attrDeleted — but the ETSI 046_22_12/13
   // fixtures expect the create/delete symmetry, so we follow them. When the
   // spec clarifies, we can revisit.
@@ -156,7 +156,7 @@ static bool selectorMatches(LdSubEntitySelector* selP, const char* entityId, Cor
   if ((selP->id != NULL) && ((entityId == NULL) || (strcmp(entityId, selP->id) != 0)))
     return false;
 
-  // Type check — use the parsed § 4.17 expression so (A|B), A&B and
+  // Type check — use the parsed § 7.2.2 expression so (A|B), A&B and
   // !A operators match correctly. typeExpr is set whenever type is.
   if (selP->typeExpr != NULL && !ldEntityMatchType(entityTypeP, selP->typeExpr))
     return false;
@@ -549,7 +549,7 @@ static CorNode* deletedInstanceMarker(LdSubCacheItem* itemP, CorNode* instP, con
   }
 
   //
-  // showChanges (§ 5.8.6 / § 5.2.14.1): the instance's value before the deletion. Storage keeps every primary
+  // showChanges (§ 10.5.7 / § 5.2.6.7.3): the instance's value before the deletion. Storage keeps every primary
   // key as "value"; the previous<X> name comes from the type. Not in the simplified format
   //
   if (itemP->showChanges && (itemP->format != LdFormatSimplified))
@@ -688,7 +688,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   uint64_t        deletedAtNs = penP->deletedAtNs;
 
   //
-  // Entity delete (§ 5.8.6): {id, type, deletedAt}. sysAttrs adds
+  // Entity delete (§ 10.5.7): {id, type, deletedAt}. sysAttrs adds
   // createdAt/modifiedAt from the pre-delete snapshot.
   //
   // When the subscription matched via attributeDeleted (because deleting
@@ -748,7 +748,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     int triggerMask = (itemP->triggerMask != 0) ? itemP->triggerMask : LD_TRIGGER_DEFAULT;
     // Emit per-attribute null markers (and showChanges previousX) when
     // attributeDeleted is in the trigger mask OR the subscription uses
-    // showChanges (§ 5.2.14.1) — entityDeleted+showChanges still wants
+    // showChanges (§ 5.2.6.7.3) — entityDeleted+showChanges still wants
     // each attribute rendered with its previous value (ETSI 046_37..39).
     if (((triggerMask & LD_TRIGGER_ATTR_DELETED) != 0) || itemP->showChanges)
     {
@@ -815,7 +815,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   CorNode* entityClone = corTreeClone(corRest.kallocP, entityP);
 
   //
-  // Attribute-delete markers (§ 5.8.6): for every attributeDeleted change
+  // Attribute-delete markers (§ 10.5.7): for every attributeDeleted change
   // in the report, inject the attribute back into the clone (the live
   // entity no longer has it).
   //
@@ -828,7 +828,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   // previousValue/previousObject/previousLanguageMap onto the wrapper
   // when its trigger applies.
   //
-  // SPEC NOTE — § 5.8.6 says the bare string  "<attr>": "urn:ngsi-ld:null"
+  // SPEC NOTE — § 10.5.7 says the bare string  "<attr>": "urn:ngsi-ld:null"
   // is the minimum representation, with the object form required only when
   // sysAttrs / showChanges / datasetId triggers it. The ETSI test suite
   // (the 13 attribute-deletion fixtures under data/subscriptions/expectations
@@ -884,7 +884,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
       // Build the deleted-instance node: { type, value/lmap=null, [deletedAt] }.
       CorNode* inst = corTreeObject(corRest.kallocP, NULL);
       corTreeChildAdd(inst, corTreeString(corRest.kallocP, "type", typeStr));
-      // Per § 5.8.6, LanguageProperty deletion uses `languageMap:
+      // Per § 10.5.7, LanguageProperty deletion uses `languageMap:
       // {"@none": "urn:ngsi-ld:null"}`, not the bare null marker. All
       // other types put the null marker directly as the value.
       if (strcmp(typeStr, "LanguageProperty") == 0)
@@ -943,7 +943,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   }
 
   //
-  // datasetId filter (§ 5.8.6): if the subscription specifies a datasetId
+  // datasetId filter (§ 10.5.7): if the subscription specifies a datasetId
   // list, keep only matching instances within each attribute wrapper.
   // Must run BEFORE ldEntityToApi (which unwraps the dataset-keyed storage
   // format). In storage, each attr is { "@none": {...}, "urn:ds:1": {...} }.
@@ -991,7 +991,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
   }
 
   //
-  // showChanges (§ 5.8.6 / § 5.2.14.1): every instance a change wrote gets its value from before the change -
+  // showChanges (§ 10.5.7 / § 5.2.6.7.3): every instance a change wrote gets its value from before the change -
   // previousValue, previousObject, ... - in the default and concise formats (not in the simplified one).
   // Which instances: those a deletion removed (the change's "datasetIds", deleteAll's being all of them),
   // otherwise those ldInstanceWritten says the change wrote. They are picked here, while the Attributes
@@ -1277,7 +1277,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     v2AlterationTypeAdd(entityClone, penP);
 #endif
 
-  // notification.pick / notification.omit (§ 5.2.14, § 4.21) — entity-member
+  // notification.pick / notification.omit (§ 5.2.6.7.3, § 7.3.2) — entity-member
   // projection on the notification body. Applied before format conversion
   // so the chosen format operates on the already-reduced entity.
   //
@@ -1293,7 +1293,7 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
     corNgsild.geometryPropertyExpanded = reqGeomIri;
   }
 
-  // Subscription-level lang (§ 4.15) — collapse LanguageMap attrs to the
+  // Subscription-level lang (§ 7.2.7) — collapse LanguageMap attrs to the
   // selected language before format conversion.
   if (itemP->lang != NULL && itemP->lang[0] != 0)
     ldLangReduce(entityClone, itemP->lang, &corRest.kalloc);
@@ -1478,19 +1478,19 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
     corRestClientRequestHeader(&req, "Ngsild-Attribute-Format", ldFormatToString(itemP->format));
 
   // The Link header carries @context ONLY when it is not already in the body
-  // (§ 5.8.6 / § 6.3.5): plain json, or geo+json with Prefer body=json. For
+  // (§ 10.5.7 / TS 104-176 § 6.2.4): plain json, or geo+json with Prefer body=json. For
   // ld+json and default geo+json the @context is inline, so a Link would be a
   // duplicate (046_14_01 asserts its absence).
   if ((link != NULL) && !ctxInBody)
     corRestClientRequestHeader(&req, "Link", link);
 
-  // § 5.2.15 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
+  // § 5.2.6.6.1 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
   ldReceiverInfoHeadersAdd(&req, itemP->receiverInfo, true);
 
   if (body != NULL)   // NULL: a custom notification with no body (its payload null)
     corRestClientRequestBody(&req, body, strlen(body));
 
-  // § 5.2.15 endpoint.timeout — per-sub override; default 10s. A custom notification's own timeout over both.
+  // § 5.2.6.6.1 endpoint.timeout — per-sub override; default 10s. A custom notification's own timeout over both.
   int reqTmoMs = (itemP->timeoutMs > 0) ? itemP->timeoutMs : 10000;
 
   if ((v2BodyP != NULL) && (v2BodyP->timeoutMs > 0))
@@ -1669,7 +1669,7 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
     corTreeChildAdd(dataArray, buildNotifDataEntry(itemP, entries[i]));
   corTreeChildAdd(notification, dataArray);
 
-  // § 5.2.14 notification.join — linked-entity retrieval (§ 4.5.23).
+  // § 5.2.6.7.3 notification.join — linked-entity retrieval (§ 7.7).
   // Hook is installed by the broker (it owns db.* and the reg cache);
   // a no-op when the broker hasn't registered or join is "@none".
   if (itemP->notifJoinActive && ((ldNotifyFilterHook == NULL) || (strcmp(itemP->notifJoin, "inline") != 0)))
@@ -1746,7 +1746,7 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
   else
     corLdCompactTree(notification, &corRest.kalloc);
 
-  // § 5.2.12 / § 4.3.6.8: backwards-compat downgrade of entity payloads
+  // § 5.2.6.5.2 / § 9.5.3: backwards-compat downgrade of entity payloads
   // when the subscription requested an older NGSI-LD version.
   if (itemP->conformanceMajor != 0 || itemP->conformanceMinor != 0)
   {
@@ -1755,15 +1755,15 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
       ldConformanceDowngrade(dataP, itemP->conformanceMajor, itemP->conformanceMinor, corRest.kallocP);
   }
 
-  // § 5.2.14: when endpoint.accept is application/geo+json, replace the
+  // § 5.2.6.7.3: when endpoint.accept is application/geo+json, replace the
   // `data` array with a FeatureCollection. Each entity becomes a Feature
   // with id at the top level, geometry from the GeoProperty, and the rest
   // of the entity as `properties`.
   bool acceptGeoJson = (itemP->endpointAccept == CorMimeGeoJson);
   bool acceptLdJson  = (itemP->endpointAccept == CorMimeLdJson);
 
-  // ld+json notification body: per § 5.8.6 + § 6.3.5, each entity in data[]
-  // (and the FeatureCollection / each Feature for geo+json — § 6.3.7) shall
+  // ld+json notification body: per § 10.5.7 + TS 104-176 § 6.2.4, each entity in data[]
+  // (and the FeatureCollection / each Feature for geo+json — TS 104-176 § 6.4.4) shall
   // carry @context inline. Plain application/json puts @context in the Link
   // header only; we emit that further down regardless of body shape.
   // ETSI 046_19, 046_20.
@@ -1792,7 +1792,7 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
   // json, or geo+json with Prefer body=json).
   bool ctxInBody = acceptLdJson || (acceptGeoJson && !notifPreferBodyJson);
 
-  // ld+json: @context inline on each entity in data[] (§ 5.8.6 / § 6.3.5). On an event stream the core
+  // ld+json: @context inline on each entity in data[] (§ 10.5.7 / TS 104-176 § 6.2.4). On an event stream the core
   // context's URL when the subscription names none: an event has no Link header to say it.
   const char* inlineCtx = itemP->contextUrl;
 #if COR_WITH_EVENT_STREAM
@@ -2050,7 +2050,7 @@ void ldSubscriptionNotifyBatch(LdSubCache*           cacheP,
       continue;
     }
 
-    // § 5.2.x throttling — a throttled sub does NOT send from this (synchronous,
+    // § 5.2.6.5.2 throttling — a throttled sub does NOT send from this (synchronous,
     // change-driven) path. Each match is BUFFERED into the coalesce-to-latest
     // dirty set; the periodic flush is the sole sender, so a burst's final state
     // is never dropped (the old behaviour did `continue` here = tail-loss) and
@@ -2205,7 +2205,7 @@ int ldSubscriptionNotifyAssembled(LdSubCache* cacheP, LdSubCacheItem* itemP, Cor
 
 // -----------------------------------------------------------------------------
 //
-// § 5.2.x throttling — coalesce-to-latest flush
+// § 5.2.6.5.2 throttling — coalesce-to-latest flush
 //
 // A throttled subscription never sends from the synchronous change-driven path
 // (ldSubscriptionNotifyBatch buffers its matches into the dirty set). This

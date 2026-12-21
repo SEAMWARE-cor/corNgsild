@@ -63,7 +63,7 @@ bool        ldTimestampHighPrecision = false;
 // ldNotifyValueChangeOnly - --notifyValueChangeOnly CLI flag (default false).
 //
 // Default (false) is NGSI-LD compliant: every update operation fires a
-// notification (the trigger is operation-based — § 5.2.6 notificationTrigger —
+// notification (the trigger is operation-based — § 5.2.6.5.2 notificationTrigger —
 // and modifiedAt always changes). When true, a notification is suppressed for an
 // update that leaves the attribute *value* unchanged, even if sub-attributes or
 // timestamps changed. Non-spec optimization, off by default.
@@ -348,7 +348,7 @@ void ldParamHook(const char* name, const char* value)
 
   if (strcmp(name, "id") == 0)
   {
-    // § 4.1 / § 5.7.2.4 — each id MUST be a URI. Reject up front
+    // § 4.1 / § 10.4.3.4 — each id MUST be a URI. Reject up front
     // so the rest of the request doesn't quietly return an empty
     // result for "invalidUri".
     corNgsild.id  = (char*) value;
@@ -377,7 +377,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "idPattern") == 0)
   {
-    // § 4.1 / § 5.7.2.4 — idPattern is a POSIX regex. Compile-test
+    // § 4.1 / § 10.4.3.4 — idPattern is a POSIX regex. Compile-test
     // it now so a syntax error surfaces as 400 BadRequestData here,
     // not as a 500 from the DB layer when it tries to use it.
     char errBuf[160];
@@ -418,10 +418,10 @@ void ldParamHook(const char* name, const char* value)
     corNgsild.datasetId  = (char*) value;
     corNgsild.datasetIdV = ldParamSplit((char*) value, faP);
 
-    // § 4.5.5: a datasetId is a URI. The param may be a comma-list — every
+    // § 8.5: a datasetId is a URI. The param may be a comma-list — every
     // value must be a valid URI (ldCheckUri raises the 400 on the first bad one).
     // The reserved keyword '@none' selects instances that have no datasetId
-    // (§ 6.18.3.2 / § 6.19.3.1) and is exempt from the URI check.
+    // (TS 104-176 § 8.2.3.1 / TS 104-176 § 8.3.3.1) and is exempt from the URI check.
     for (int ix = 0; corNgsild.datasetIdV != NULL && corNgsild.datasetIdV[ix] != NULL; ix++)
     {
       if (strcmp(corNgsild.datasetIdV[ix], "@none") == 0)
@@ -467,7 +467,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "pick") == 0)
   {
-    // § 4.21 NGSI-LD Attribute Projection Language. Parse with brace
+    // § 7.3.2 NGSI-LD Attribute Projection Language. Parse with brace
     // awareness so `pick=id,locatedAt{id,name}` builds a nested tree.
     // pickV[] is derived from the top level for back-compat with code
     // that still walks a flat array.
@@ -485,7 +485,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "attrs") == 0)
   {
-    // § 5.10.2 CSR Discovery honors `attrs` as a deprecated synonym for pick.
+    // § 12.3.3 CSR Discovery honors `attrs` as a deprecated synonym for pick.
     // On other routes the bitmask LD_PARAMS_* gates whether attrs is allowed.
     corNgsild.attrs  = (char*) value;
     corNgsild.attrsV = ldParamSplit((char*) value, faP);
@@ -530,7 +530,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "limit") == 0)
   {
-    // § 6.3.10: non-negative. limit=0 is valid only with count=true — that
+    // TS 104-176 § 6.4.7: non-negative. limit=0 is valid only with count=true — that
     // cross-param dependency is checked in ldParamsValidate.
     if (!intParam("limit", value, &corNgsild.limit, 0)) return;
   }
@@ -552,7 +552,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "format") == 0)
   {
-    // § 6.3.18: 'format' must be one of the spec-defined values; an
+    // TS 104-176 § 6.3.6: 'format' must be one of the spec-defined values; an
     // unknown value is InvalidRequest, not silently ignored (which would
     // bury the error behind a downstream "not supported" 422).
     // temporal=true preserves today's behaviour: the URL ?format= here still
@@ -596,7 +596,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "csf") == 0)
   {
-    // csf (Context Source Filter) is q-shaped — § 5.2.23 / § 7.2.3 — but it
+    // csf (Context Source Filter) is q-shaped — § 5.2.6.5.1 / § 7.2.3 — but it
     // selects Context Source REGISTRATIONS, not Entities. Its own field: a
     // request may carry both q and csf, and they filter different things.
     corNgsild.csf     = (char*) value;
@@ -720,7 +720,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "kind") == 0)
   {
-    // § 5.13.3: only "Hosted", "Cached", "ImplicitlyCreated" are valid.
+    // § 13.3: only "Hosted", "Cached", "ImplicitlyCreated" are valid.
     if (value == NULL ||
         (strcmp(value, "Hosted")            != 0 &&
          strcmp(value, "Cached")            != 0 &&
@@ -734,7 +734,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "join") == 0)
   {
-    // § 4.5.23 — accepted values are "flat", "inline", "@none". Anything
+    // § 7.7 — accepted values are "flat", "inline", "@none". Anything
     // else is BadRequestData. "@none" parses but stays semantically inert
     // (no relationship walk).
     if (value == NULL ||
@@ -750,7 +750,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "joinLevel") == 0)
   {
-    // § 4.5.23 — strictly positive integer. 0 / negatives / non-numeric are
+    // § 7.7.4 — strictly positive integer. 0 / negatives / non-numeric are
     // BadRequestData (the spec implies "depth", which is meaningless at zero).
     // That is what the comment always said; atoi only delivered two thirds of
     // it, taking "3x" as 3. intParam says it and means it, and names the value
@@ -759,7 +759,7 @@ void ldParamHook(const char* name, const char* value)
   }
   else if (strcmp(name, "containedBy") == 0)
   {
-    // § 5.7.1.4 — entity ids already encountered while traversing the
+    // § 5.2.6.5.1 — entity ids already encountered while traversing the
     // entity graph. Empty array is explicitly forbidden.
     if (value == NULL || value[0] == 0)
     {
@@ -813,10 +813,10 @@ void ldParamHook(const char* name, const char* value)
     if (strstr(wrapped, ",update,") != NULL)
       corNgsild.upsertUpdate = true;
 
-    // § 6.3.18: validate every comma-separated token; an unknown one is
+    // TS 104-176 § 6.3.6: validate every comma-separated token; an unknown one is
     // InvalidRequest, not silently ignored.
-    // Tokens spec'd across § 6.3.18 / batch ops § 5.6.7-11 / temporal § 5.7.3+ /
-    // pagination § 5.5.4 / TRoE § 5.5.5. Per-route applicability is enforced
+    // Tokens spec'd across TS 104-176 § 6.3.6 / batch ops § 10.3 / temporal § 11.3.2+ /
+    // pagination § 7.4 / TRoE TS 104-176 § 6.4.3. Per-route applicability is enforced
     // downstream — this list only rejects truly unknown tokens (typos / malicious
     // input) per spec's "InvalidRequest" rather than silently dropping them.
     static const char* validOptions[] = {
@@ -1029,7 +1029,7 @@ void ldParamHook(const char* name, const char* value)
 
       // § 7.6.2.3 trailing path: "attr[member]" / "attr[a.b]" addresses a
       // sub-item inside the attribute's compound JSON value. Split it off the
-      // attribute name here — before name expansion, whose § 4.6.2 name check
+      // attribute name here — before name expansion, whose § 5.2.2.3 name check
       // would reject the '['. The bracket members are terms, expanded in
       // ldExpandParams like the attribute name; stored on the term for the sort
       // comparator.

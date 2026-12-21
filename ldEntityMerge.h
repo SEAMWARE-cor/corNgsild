@@ -82,7 +82,7 @@ typedef struct LdMergeReport
 //
 // Returns true on success, false on semantic error (ldError set by callee).
 //
-// Merge rules (ETSI GS CIM 009 v1.9.1 § 5.5.12 / § 5.6.17, RFC 7396):
+// Merge rules (TS 104-175 § 8.4.3 / § 10.2.9, RFC 7396):
 //   * A first-level fragment member with value "urn:ngsi-ld:null" deletes the
 //     named attribute (if present). Reason: "attributeDeleted".
 //   * A fragment attribute that is absent from target is appended. Reason:

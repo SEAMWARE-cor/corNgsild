@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.3.6.5 / § 6.3.18 — when a contextSourceInfo or
+// § 9.5.1 / TS 104-176 § 6.5.4 — when a contextSourceInfo or
 // notification.endpoint.receiverInfo entry has value "urn:ngsi-ld:request",
 // the broker substitutes the value of the same-named HTTP header on
 // the triggering request. Returns the verbatim value otherwise, or

@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 5.2.x throttling — the coalesce-to-latest dirty set of a throttled
+// § 5.2.6.5.2 throttling — the coalesce-to-latest dirty set of a throttled
 // subscription. A match landing inside the per-subscription throttling window
 // is BUFFERED here (deduped by entity id) instead of dropped; the periodic
 // flush re-queries the latest state and sends one coalesced notification when

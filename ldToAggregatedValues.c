@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// § 4.5.20 — aggregated temporal representation. See header for the shape.
+// § 5.3.2.7 — aggregated temporal representation. See header for the shape.
 //
 // Numeric-Property-only first cut: the spec also defines aggregations for
 // Boolean (totalCount/distinctCount only) and string (totalCount/distinct-
@@ -39,7 +39,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// ldAggrMethodValid - is 's' a recognised aggregation method (§ 3.2.7)?
+// ldAggrMethodValid - is 's' a recognised aggregation method (§ 5.3.2.7)?
 //
 bool ldAggrMethodValid(const char* s)
 {
@@ -229,7 +229,7 @@ static char* nsToIso(uint64_t ns, CorAlloc* faP)
 //
 // Bucket - per-period accumulator.
 //
-// Per § 4.5.19.1 (tables 1 and 3) each method is valid only for certain
+// Per § 5.3.2.7 (tables 1 and 3) each method is valid only for certain
 // value types. The bucket carries three parallel sub-accumulators so that
 // methods can read whichever is appropriate:
 //
@@ -360,7 +360,7 @@ static void bucketAddNumber(Bucket* b, double v, CorAlloc* faP)
 
 
 
-// Per § 4.5.19.1 note: "true is considered as a value of 1, false as 0".
+// Per § 5.3.2.7 note: "true is considered as a value of 1, false as 0".
 static void bucketAddBool(Bucket* b, bool v, CorAlloc* faP)
 {
   bucketAddNumber(b, v ? 1.0 : 0.0, faP);
@@ -449,7 +449,7 @@ static CorNode* emitValueArray(const char*  method,
 {
   CorNode* arr = corTreeArray(allocP, method);
 
-  // § 4.5.19.1 table 3: Relationships only support totalCount and
+  // § 5.3.2.7 table 3: Relationships only support totalCount and
   // distinctCount; everything else is N/A.
   bool isRelationship = (strcmp(attrType, "Relationship") == 0);
 
@@ -557,7 +557,7 @@ static void aggregateAttr(CorNode*     attrP,
   CorNode* typeP = corTreeLookup(firstP, "type");
   const char* attrType = (typeP != NULL && typeP->type == CorString) ? typeP->value.s : "Property";
 
-  // § 4.5.19.1 covers only Property (table 1) and Relationship (table 3).
+  // § 5.3.2.7 covers only Property (table 1) and Relationship (table 3).
   // GeoProperty / LanguageProperty / VocabProperty / List* / Json are
   // left as-is in this slice.
   bool isProperty     = (strcmp(attrType, "Property")     == 0);
@@ -574,7 +574,7 @@ static void aggregateAttr(CorNode*     attrP,
   // be unset; aggregating over the full data range is the natural default.)
   // An explicit query upper bound (endTimeAt) is a real boundary the client
   // asked for, so a period may be clipped to it. A winEnd DERIVED from the
-  // data below is not: § 4.5.19.1 element 3 is "the end DateTime of the
+  // data below is not: § 5.3.2.7 element 3 is "the end DateTime of the
   // corresponding period", and a period does not end where the samples
   // happen to stop (ETSI TS 104-175 021_17_0x pins exactly this).
   bool     endExplicit = (endNs != 0);
@@ -597,7 +597,7 @@ static void aggregateAttr(CorNode*     attrP,
     // window includes that sample (the per-instance gate below uses a
     // half-open [start,end) check — without the bump, an attr whose
     // latest instance lands exactly on the implicit end would lose a
-    // bucket and be off-by-one vs. § 4.5.19.1).
+    // bucket and be off-by-one vs. § 5.3.2.7).
     if (winEnd   == 0) winEnd   = latest + 1;
     if (winStart == 0) winStart = earliest == UINT64_MAX ? 0 : earliest;
   }
@@ -638,7 +638,7 @@ static void aggregateAttr(CorNode*     attrP,
     boundary = next;
   }
 
-  // Bucket the instances. Per § 4.5.19.1:
+  // Bucket the instances. Per § 5.3.2.7:
   //   Property:     Number / Boolean / String / Array / Object — different
   //                 sub-accumulators per kind (the bucket holds all three).
   //   Relationship: object URI → string sub-accumulator only.

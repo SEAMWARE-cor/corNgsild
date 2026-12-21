@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Distributed-subscription fan-out — NGSI-LD § 5.8.1.4.
+// Distributed-subscription fan-out — NGSI-LD § 10.5.2.4.
 //
 #include <stdio.h>                                     // snprintf
 #include <stdlib.h>                                    // malloc, calloc
@@ -227,7 +227,7 @@ static void endpointForRemote(CorNode* notifP, bool dropUri)
 //
 // A Context Source may hold a part of an entity only: the members that filter on the entity's content - q, geoQ,
 // scopeQ and x-ngsiv2-jexlExpression - are removed, and so are the notification's attributes, pick and omit. The broker filters the
-// entity it assembles from every source (postExNotification). It merges the parts by § 4.5.5.3, which needs
+// entity it assembles from every source (postExNotification). It merges the parts by § 8.5.3, which needs
 // each attribute whole and its modifiedAt: the subordinate notifies normalized, with sysAttrs - and none of
 // the members that reshape a notification (join, joinLevel, endpoint accept, the NGSIv2 renderings), which
 // the broker applies when it notifies the subscriber.
@@ -507,7 +507,7 @@ int ldDistSubFanout(LdSubCacheItem*      itemP,
   if (ldDistributed == false)
     return 0;
 
-  // localOnly (§ 5.2.12): the subscription pertains to the local entities only - no subordinates
+  // localOnly (§ 5.2.6.5.2): the subscription pertains to the local entities only - no subordinates
   if (itemP->localOnly == true)
     return 0;
 
@@ -872,7 +872,7 @@ int ldDistSubOnRegCreate(LdSubCache*          subCacheP,
   {
     if (itemP->subId == NULL || itemP->entitySelectors == NULL)
       continue;
-    if (itemP->localOnly == true)                                      // § 5.2.12: local entities only
+    if (itemP->localOnly == true)                                      // § 5.2.6.5.2: local entities only
       continue;
     if (!regHasMatchingType(itemP, regItemP))
       continue;

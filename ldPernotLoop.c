@@ -122,7 +122,7 @@ static bool pernotSendNotification(LdPernotItem* itemP, CorNode* entityArray, Co
   }
   corTreeChildAdd(notification, dataArray);
 
-  // § 5.2.14 notification.join — linked-entity retrieval (§ 4.5.23)
+  // § 5.2.6.7.3 notification.join — linked-entity retrieval (§ 7.7)
   if (itemP->notifJoin != NULL && strcmp(itemP->notifJoin, "@none") != 0 &&
       ((ldNotifyFilterHook == NULL) || (strcmp(itemP->notifJoin, "inline") != 0)))
   {
@@ -223,11 +223,11 @@ static bool pernotSendNotification(LdPernotItem* itemP, CorNode* entityArray, Co
     corRestClientRequestHeader(&req, "Link", linkBuf);
   }
 
-  // § 5.2.15 endpoint.receiverInfo (ldReceiverInfoHeaders.h) - a periodic tick has no triggering request
+  // § 5.2.6.6.1 endpoint.receiverInfo (ldReceiverInfoHeaders.h) - a periodic tick has no triggering request
   ldReceiverInfoHeadersAdd(&req, itemP->receiverInfo, false);
 
   corRestClientRequestBody(&req, body, strlen(body));
-  // § 5.2.15 endpoint.timeout — per-sub override; default 10s
+  // § 5.2.6.6.1 endpoint.timeout — per-sub override; default 10s
   int reqTmoMs = (itemP->timeoutMs > 0) ? itemP->timeoutMs : 10000;
   corRestClientRequestTimeout(&req, 5000, reqTmoMs);
 

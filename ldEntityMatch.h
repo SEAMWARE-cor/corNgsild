@@ -85,7 +85,7 @@ extern bool ldEntityMatchSelectors(const char* entityId, CorNode* typeP, LdEntit
 //
 // LdQEntityFetchFunc - callback that resolves a Relationship target id
 //
-// Used by ldEntityMatchQ to evaluate § 4.9 LinkedEntityRelation
+// Used by ldEntityMatchQ to evaluate § 7.2.3 LinkedEntityRelation
 // sub-queries (q=rel{sub-q}) against the *target* of the Relationship.
 // corNgsild stays free of db.* coupling — the broker passes a fetcher
 // that wraps db.entityRetrieve (or a dist-op fallback). Returning

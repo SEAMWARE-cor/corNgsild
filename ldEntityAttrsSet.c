@@ -130,7 +130,7 @@ static inline bool isNgsildNull(const CorNode* nodeP)
 //   - bare string  "value": "urn:ngsi-ld:null"   (Property, Relationship,
 //                                                 GeoProperty, ...)
 //   - LanguageProperty:  "value": { "@none": "urn:ngsi-ld:null" }
-//     per § 4.5.5.9 — the languageMap container's @none entry carries the
+//     per § 5.4.1 — the languageMap container's @none entry carries the
 //     marker; presence of that single entry means the attribute is being
 //     deleted.
 //
@@ -411,7 +411,7 @@ static void applyScope(CorNode* target, CorNode* fragScope, bool overwrite, CorA
   removeChild(target, tScope, allocP);
 
   //
-  // § 5.2.5: scope is "a String or Array of Strings" — a single scope renders
+  // § 5.2.7: scope is "a String or Array of Strings" — a single scope renders
   // as a bare String, not a one-element Array. Collapse when the union left
   // exactly one value (e.g. target "/x" ∪ fragment "/x").
   //
@@ -552,7 +552,7 @@ void ldEntityAttrsSet(CorNode* target, CorNode* fragment,
       CorNode* tInstP = corTreeLookup(tAttrP, fInstP->name);
 
       //
-      // Instance-level null-marker (§ 5.6.2.4 Update Attributes): the
+      // Instance-level null-marker (§ 10.2.3.4 Update Attributes): the
       // primary value member of an instance set to "urn:ngsi-ld:null"
       // means delete that dsKey from the target.
       //

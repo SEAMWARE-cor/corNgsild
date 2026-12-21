@@ -9,19 +9,19 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Per-tenant Context Source Registration cache (NGSI-LD § 5.9 / § 5.10).
+// Per-tenant Context Source Registration cache (NGSI-LD § 12.2 / § 12.3).
 //
 // Mirrors the LdSubCache shape: a linked list of LdRegCacheItem, one per
 // registration, each holding the raw CorNode tree (used for rendering on
 // GET) plus pre-parsed shortcuts used to match registrations against
-// incoming Discovery (§ 5.10.2) and — later — distributed-dispatch
-// requests (§ 4.3.6).
+// incoming Discovery (§ 12.3.3) and — later — distributed-dispatch
+// requests (§ 9).
 //
 // The raw CorNode tree is in @context-expanded form (as stored in DB).
 // Pre-parsed fields exist to avoid re-parsing on every request.
 //
 // First cut covers CRUD and Discovery. Mode-specific conflict checks
-// (exclusive / redirect / auxiliary, § 5.9.2) are done by walking the
+// (exclusive / redirect / auxiliary, § 12.2.2.4) are done by walking the
 // itemList. The dispatcher itself (5.5.13, 5.7.x) is a separate later
 // feature — this cache is the data substrate it will consume.
 //
@@ -40,7 +40,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// LdRegMode - distributed-operation modes (§ 4.3.6 / § 5.2.9 mode field)
+// LdRegMode - distributed-operation modes (§ 9.3 / § 5.2.6.5.3 mode field)
 //
 typedef enum LdRegMode
 {
@@ -67,10 +67,10 @@ typedef struct LdRegIdPattern
 
 // -----------------------------------------------------------------------------
 //
-// LdRegEntityInfo - pre-parsed EntityInfo (§ 5.2.8)
+// LdRegEntityInfo - pre-parsed EntityInfo (§ 5.2.6.6.2)
 //
 // The entityInfoV linked list comes from one RegistrationInfo.entities[]
-// (§ 5.2.10).  Each entry has a mandatory `type` (multi-type allowed via
+// (§ 5.2.6.6.5).  Each entry has a mandatory `type` (multi-type allowed via
 // JSON array — flattened into multiple LdRegEntityInfo entries here),
 // plus optional `id` (URI) or `idPattern` (regex).
 //
@@ -86,7 +86,7 @@ typedef struct LdRegEntityInfo
 
 // -----------------------------------------------------------------------------
 //
-// LdRegInfo - pre-parsed RegistrationInfo (§ 5.2.10)
+// LdRegInfo - pre-parsed RegistrationInfo (§ 5.2.6.6.5)
 //
 // One LdRegInfo per element of the registration's information[] array.
 // At least one of entityInfoV / attributeNamesV is required by spec.
@@ -118,7 +118,7 @@ typedef struct LdRegCacheItem
   // Pre-parsed matching shortcuts
   LdRegInfo*             infoV;              // linked list of RegistrationInfo entries
   LdRegMode              mode;               // inclusive / exclusive / redirect / auxiliary
-  uint64_t               operationsMask;     // OR of supported LdOp bits (§ 4.20 Table 4.20-1/2).
+  uint64_t               operationsMask;     // OR of supported LdOp bits (§ 9.2 Table 9.2-1/2).
                                              // When the registration omits operations[] the
                                              // parser pre-seeds LD_OP_GROUP_FEDERATION so match
                                              // time is a single AND with no defaulting.
@@ -131,10 +131,10 @@ typedef struct LdRegCacheItem
   char*                  probedAlias;        // strdup'd alias from /info/sourceIdentity
                                              // probe; owned by the item (free on release).
                                              // NULL if not probed or probe failed.
-  char*                  tenant;             // § 5.2.9 tenant rewrite — forwarded requests get
+  char*                  tenant;             // § 5.2.6.5.3 tenant rewrite — forwarded requests get
                                              // NGSILD-Tenant: <tenant> (NULL = keep sender's tenant)
 
-  // contextSourceInfo (§ 5.2.22) — arbitrary KV pairs added to every
+  // contextSourceInfo (§ 5.2.6.6.4) — arbitrary KV pairs added to every
   // forwarded request's HTTP headers. Use cases: API keys, auth
   // tokens, Accept overrides. Interleaved key/value pairs in a
   // NULL-terminated char* array (kv[0]=key, kv[1]=val, kv[2]=key, ...).
@@ -149,24 +149,24 @@ typedef struct LdRegCacheItem
   // use (lazy) or when no @context source is available.
   struct CorLdContext*    forwardCtxP;
 
-  // scope (§ 5.2.9) — scopes (or scope patterns, § 4.18) this Context
+  // scope (§ 5.2.6.5.3) — scopes (or scope patterns, § 5.2.7) this Context
   // Source covers. NULL-terminated string array. NULL means wildcard
   // (CSR matches regardless of entity scope).
   char**                 scopeV;
 
-  // Geo coverage (§ 5.2.9). CorNode pointers into regTree, borrowed. All
+  // Geo coverage (§ 5.2.6.5.3). CorNode pointers into regTree, borrowed. All
   // three are full GeoJSON Geometry objects with "type" and "coordinates".
   // Match-time filtering is performed in the dispatch loop via the
   // registered db.geoMatchFunc (shared plugin GEOS) — corNgsild has no
   // direct GEOS dependency, it routes through that function pointer.
   CorNode*               locationP;           // where the source has Entities
-  CorNode*               observationSpaceP;   // union of observationSpaces (§ 4.7)
-  CorNode*               operationSpaceP;     // union of operationSpaces (§ 4.7)
+  CorNode*               observationSpaceP;   // union of observationSpaces (§ 5.2.6.5.3)
+  CorNode*               operationSpaceP;     // union of operationSpaces (§ 5.2.6.5.3)
 
-  // management.timeout (§ 5.2.34) — max ms before a forwarded request is
+  // management.timeout (§ 5.2.6.6.6) — max ms before a forwarded request is
   // assumed failed. 0 = plugin default (no per-CSR override).
   int                    timeoutMs;
-  int                    cooldownMs;         // management.cooldown (§ 5.2.34) in ms; 0 = no cooldown
+  int                    cooldownMs;         // management.cooldown (§ 5.2.6.6.6) in ms; 0 = no cooldown
   bool                   localOnly;          // management.localOnly (§ 5.2.6.6.6, § 8.6): every forward asks local scope
 
   // Expiration
@@ -198,7 +198,7 @@ typedef struct LdRegCacheItem
 //
 // LdCsrGeoMatchFunc - geoQ ↔ CSR geo-coverage match callback
 //
-// Used by CSR Discovery (§ 5.10.2.4) and DistOp dispatch (§ 4.3.6) to
+// Used by CSR Discovery (§ 12.3.3.4) and DistOp dispatch (§ 9) to
 // filter the cache by overlap with the request's geoQ. The implementation
 // lives in the broker (uses GEOS via the shared plugin code); corNgsild
 // only carries the function pointer.

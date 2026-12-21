@@ -9,9 +9,9 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Backwards-compatibility transformation per § 4.3.6.8.
+// Backwards-compatibility transformation per § 9.5.3.
 //
-// Subscriptions (§ 5.2.12) and CSRs (§ 4.3.6.6) may declare a target
+// Subscriptions (§ 5.2.6.5.2) and CSRs (§ 9.5.2) may declare a target
 // NGSI-LD spec version they expect via `ngsildConformance` (e.g. "1.5").
 // When the target is older than the broker's native version, fields
 // introduced after the target must be removed or reformatted before
@@ -41,7 +41,7 @@ extern bool ldConformanceParse(const char* str, short* majorOut, short* minorOut
 //
 // targetMajor/targetMinor 0/0 → no-op.
 //
-// Per § 4.3.6.8 Tables 4.3.6.8-1/2/3:
+// Per § 9.5.3 Tables 4.3.6.8-1/2/3:
 //   < 1.9  : strip entity expiresAt, attr expiresAt, attr valueType
 //   < 1.8  : reformat ListRelationship → Relationship (first object),
 //            JsonProperty/VocabProperty/ListProperty → Property

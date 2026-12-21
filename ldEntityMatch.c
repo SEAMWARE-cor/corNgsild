@@ -278,8 +278,8 @@ static CorNode* getAttrValue(CorNode* entityP, const char* attrName)
   if (wrapperP == NULL)
     return NULL;
 
-  // Simplified scalar — CSR user-Properties are always in simplified form per § 5.2.9 (a top-level
-  // `csourceProperty1: "aValue"` is the wire shape; no NGSI-LD Property wrapper). § 5.10.2.4 `?q=` filters
+  // Simplified scalar — CSR user-Properties are always in simplified form per § 5.2.6.5.3 (a top-level
+  // `csourceProperty1: "aValue"` is the wire shape; no NGSI-LD Property wrapper). § 12.3.3.4 `?q=` filters
   // on these directly. Treat the scalar as the value itself.
   if (wrapperP->type != CorObject)
     return wrapperP;
@@ -336,7 +336,7 @@ static CorNode* attrInstanceOf(CorNode* containerP, const char* attrName)
 //
 // These two resolve the instance list instead. Both non-multi shapes count as a
 // single instance: the flat API wrapper ({type,value,...}) and the bare scalar
-// (a CSR simplified user-Property, § 5.2.9).
+// (a CSR simplified user-Property, § 5.2.6.5.3).
 //
 static int attrInstanceCountOf(CorNode* containerP, const char* attrName)
 {
@@ -565,7 +565,7 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
   }
 
   //
-  // § 4.9 attrPath — descend through the sub-attribute segments: the
+  // § 7.2.3 attrPath — descend through the sub-attribute segments: the
   // value (or existence) under test is the LAST segment's, looked up
   // inside the previous segment's instance object.
   //
@@ -624,7 +624,7 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
     return false;
 
   //
-  // § 4.9 "[...]" — descend INTO the value through opaque member names.
+  // § 7.2.3 "[...]" — descend INTO the value through opaque member names.
   //
   for (int i = 0; i < term->valuePathN; i++)
   {
@@ -771,7 +771,7 @@ static bool matchTerm(CorNode* entityP, LdQTerm* term)
 //
 // valueP is the value under test (scalar or array); array values use "any
 // element matches" for == / pattern / ordering and "no element matches" for
-// != / notPattern (§ 4.9). Existence ops are resolved by the caller.
+// != / notPattern (§ 7.2.3). Existence ops are resolved by the caller.
 //
 static bool qLeafCompare(LdQTerm* term, CorNode* valueP)
 {
@@ -860,7 +860,7 @@ static bool qLeafCompare(LdQTerm* term, CorNode* valueP)
       //
       // An array of strings is walked element by element. That is not a
       // ListProperty nicety: a languageMap value may BE an array of strings
-      // (§ 5.2.x), and `description[*]~=pain` has to see "pain" inside
+      // (§ 5.2.6.4.6), and `description[*]~=pain` has to see "pain" inside
       // ["schmerz","pain"] - query_q_langprop_alllang pins it.
       //
       // The guard that was missing: an array with no string in it at all is a
@@ -1201,7 +1201,7 @@ bool ldEntityMatchQEx(CorNode* entityP, LdQNode* node,
   if (node->type == LdQLinkedNode)
   {
     // Need both a fetcher and a target id; either missing → false
-    // (linking entity excluded). Spec § 4.5.23 limits linked retrieval
+    // (linking entity excluded). Spec § 7.7 limits linked retrieval
     // to locally-stored entities or annotated objectType — same gate
     // applies here.
     const char* targetId = findRelationshipTargetId(entityP, node->linked.relName);

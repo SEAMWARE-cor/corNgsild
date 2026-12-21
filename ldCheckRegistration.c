@@ -6,10 +6,10 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Validation of CSourceRegistration payloads (NGSI-LD § 5.2.9 / § 5.9.2).
+// Validation of CSourceRegistration payloads (NGSI-LD § 5.2.6.5.3 / § 12.2.2).
 //
 // Mode-specific conflict checks (exclusive/redirect overlap, "entity already
-// exists locally with any registered attribute" — § 5.9.2) need access to
+// exists locally with any registered attribute" — § 12.2.2.4) need access to
 // the registration cache and the entity store, so they live in the service
 // routines, not here.
 //
@@ -45,7 +45,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// checkEntityInfo - validate one EntityInfo object (§ 5.2.8)
+// checkEntityInfo - validate one EntityInfo object (§ 5.2.6.6.2)
 //
 // type is mandatory (string or string[]); id and idPattern are optional.
 // id takes precedence over idPattern.
@@ -65,7 +65,7 @@ static bool checkEntityInfo(CorNode* entP)
     else if (ldTermId(fP) == CorTermIdPattern)  idPatP = fP;
     else
     {
-      // EntityInfo (§ 5.2.8) is a closed set: type, id, idPattern.
+      // EntityInfo (§ 5.2.6.6.2) is a closed set: type, id, idPattern.
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
               "'entities[]' item has unknown member '%s' (allowed: type, id, idPattern)", fP->name);
       return false;
@@ -112,7 +112,7 @@ static bool checkEntityInfo(CorNode* entP)
       return false;
     }
 
-    // § 5.2.8 — idPattern is a "Regular expression as per IEEE 1003.2". Reject a
+    // § 5.2.6.6.2 — idPattern is a "Regular expression as per IEEE 1003.2". Reject a
     // pattern that won't compile rather than store one that can never match.
     char errBuf[160];
     if (ldRegexValid(idPatP->value.s, errBuf, sizeof(errBuf)) == false)
@@ -217,7 +217,7 @@ static bool checkExclusiveStructure(CorNode* infoArrayP)
 
 // -----------------------------------------------------------------------------
 //
-// checkInformationArray - validate the "information" array (§ 5.2.10)
+// checkInformationArray - validate the "information" array (§ 5.2.6.6.5)
 //
 // Each element must have at least one of: entities, attributeNames. The
 // deprecated propertyNames / relationshipNames are still accepted (and later
@@ -247,7 +247,7 @@ static bool checkInformationArray(CorNode* infoArrayP)
       else if (ldTermId(fP) == CorTermRelationshipNames)  relsP      = fP;
       else
       {
-        // RegistrationInfo (§ 5.2.10) is a closed set.
+        // RegistrationInfo (§ 5.2.6.6.5) is a closed set.
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
                 "'information[]' element has unknown member '%s' "
                 "(allowed: entities, attributeNames, propertyNames, relationshipNames)", fP->name);
@@ -340,11 +340,11 @@ static void regInfoMergeAttributeNames(CorNode* infoArrayP)
 
 // -----------------------------------------------------------------------------
 //
-// checkContextSourceInfo - validate optional KeyValuePair[] (§ 5.2.22 / § 4.3.6.6)
+// checkContextSourceInfo - validate optional KeyValuePair[] (§ 5.2.6.6.4 / § 9.5.2)
 //
 // Each entry must be {"key": "<string>", "value": "<string>"}. The well-known
 // keys (accept, contentType, jsonldContext, ngsildConformance) have specific
-// allowed values per § 4.3.6.6.
+// allowed values per § 9.5.2.
 //
 static bool checkContextSourceInfo(CorNode* arrP)
 {
@@ -363,7 +363,7 @@ static bool checkContextSourceInfo(CorNode* arrP)
       else if (ldTermId(fP) == CorTermValue)  valueP = fP;
       else
       {
-        // KeyValuePair (§ 5.2.22) is a closed set: key, value.
+        // KeyValuePair (§ 5.2.6.6.4) is a closed set: key, value.
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
                 "'contextSourceInfo' item has unknown member '%s' (allowed: key, value)", fP->name);
         return false;
@@ -376,7 +376,7 @@ static bool checkContextSourceInfo(CorNode* arrP)
     STRING_CHECK(keyP,   "Invalid Registration", "'contextSourceInfo.key' must be a string");
     STRING_CHECK(valueP, "Invalid Registration", "'contextSourceInfo.value' must be a string");
 
-    // Well-known keys — § 4.3.6.6
+    // Well-known keys — § 9.5.2
     if (strcmp(keyP->value.s, "accept") == 0 || strcmp(keyP->value.s, "contentType") == 0)
     {
       if (strcmp(valueP->value.s, "application/json") != 0 &&
@@ -463,7 +463,7 @@ static bool isIsoDuration(const char* s)
 //
 // checkTimeInterval - validate an observationInterval / managementInterval
 //
-// TimeInterval shape (§ 5.2.11):
+// TimeInterval shape (§ 5.2.6.7.1):
 //   { "startAt": <DateTime>, "endAt": <DateTime>? }
 // startAt is mandatory; endAt is optional. When both present, startAt < endAt.
 //
@@ -633,7 +633,7 @@ static bool checkManagement(CorNode* mgmtP)
     }
     else
     {
-      // RegistrationManagementInfo (§ 5.2.34) is a closed set.
+      // RegistrationManagementInfo (§ 5.2.6.6.6) is a closed set.
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
               "'management' has unknown member '%s' (allowed: cacheDuration, timeout, cooldown, localOnly)", fP->name);
       return false;
@@ -647,10 +647,10 @@ static bool checkManagement(CorNode* mgmtP)
 
 // -----------------------------------------------------------------------------
 //
-// checkDatasetIdArray - validate top-level datasetId (§ 5.2.9)
+// checkDatasetIdArray - validate top-level datasetId (§ 5.2.6.5.3)
 //
 // Array of valid URIs; the literal "@none" is also accepted to denote the
-// default Attribute instance (§ 4.5.5).
+// default Attribute instance (§ 8.5).
 //
 static bool checkDatasetIdArray(CorNode* dsP)
 {
@@ -675,7 +675,7 @@ static bool checkDatasetIdArray(CorNode* dsP)
 
 // -----------------------------------------------------------------------------
 //
-// isAuxiliaryAllowedOp - subset allowed for auxiliary mode (§ 5.9.2)
+// isAuxiliaryAllowedOp - subset allowed for auxiliary mode (§ 12.2.2.4)
 //
 // auxiliary registrations are retrieve-only and may only declare:
 //   - "retrieveOps" group, or
@@ -692,14 +692,14 @@ static bool isAuxiliaryAllowedOp(const char* name)
 
 // -----------------------------------------------------------------------------
 //
-// isKnownRegistrationOp - any individual op or op-group named in § 4.20
+// isKnownRegistrationOp - any individual op or op-group named in § 9.2
 //
 // Tables 4.20-1 and 4.20-2 define the closed set of names that may appear
 // in a CSourceRegistration's `operations` array. Names not in either table
 // (incl. typos like "createEntityz" or batch sub-variants like "deleteAttr")
 // shall be rejected.
 //
-// Some ops in Table 4.20-1 are not yet implemented in this broker but the
+// Some ops in Table 9.2-1 are not yet implemented in this broker but the
 // validator still accepts them — declaring them in a registration is fine,
 // even if a forwarded request to one of them will today fall through to
 // the regular not-implemented path.
@@ -710,11 +710,11 @@ static bool isKnownRegistrationOp(const char* name)
   if (ldOpFromName(name)         != LdOpNone) return true;
   if (ldOpGroupMaskFromName(name) != 0)        return true;
 
-  // Spec § 4.20 names not (yet) modelled as LdOp enum values.
+  // Spec § 9.2 names not (yet) modelled as LdOp enum values.
   static const char* extra[] = {
-    // EntityMap (§ 5.7.x)
+    // EntityMap (§ 14)
     "retrieveEntityMap", "updateEntityMap", "deleteEntityMap", "createEntityMapQueryEntity",
-    // Source identity (§ 5.11.x)
+    // Source identity (§ 15)
     "retrieveContextSourceIdentity",
     NULL
   };
@@ -731,10 +731,10 @@ static bool isKnownRegistrationOp(const char* name)
 
 // -----------------------------------------------------------------------------
 //
-// checkOperations - validate `operations` (§ 5.2.9 / § 4.20)
+// checkOperations - validate `operations` (§ 5.2.6.5.3 / § 9.2)
 //
 // For auxiliary mode the subset is restricted (retrieve-only). For other
-// modes every item must be a name listed in Table 4.20-1 or Table 4.20-2.
+// modes every item must be a name listed in Table 9.2-1 or Table 9.2-2.
 //
 static bool checkOperations(CorNode* opsP, const char* modeStr)
 {
@@ -762,7 +762,7 @@ static bool checkOperations(CorNode* opsP, const char* modeStr)
       if (!isKnownRegistrationOp(sP->value.s))
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
-                "'operations' contains unknown operation or operation-group name '%s' (see § 4.20)",
+                "'operations' contains unknown operation or operation-group name '%s' (see § 9.2)",
                 sP->value.s);
         return false;
       }
@@ -826,7 +826,7 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
   for (CorNode* childP = regP->value.head; childP != NULL; childP = childP->next)
   {
     //
-    // Delete-markers (TS 104-175 clause-8 / § 5.9.3). On the update path the
+    // Delete-markers (TS 104-175 clause-8 / § 12.2.3.4). On the update path the
     // "urn:ngsi-ld:null" sentinel string means "delete this member": convert it
     // to an internal CorNull (which the DB plugin turns into a $unset) and skip
     // the per-field type validation below — the marker node persists in the
@@ -946,7 +946,7 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
   if (infoP != NULL && strcmp(modeStr, "exclusive") == 0 && checkExclusiveStructure(infoP) == false)
     return false;
 
-  // expiresAt — DateTime + must be in the future (§ 5.9.2)
+  // expiresAt — DateTime + must be in the future (§ 12.2.2.4)
   if (expiresAtP != NULL)
   {
     STRING_CHECK(expiresAtP, "Invalid Registration", "'expiresAt' must be a DateTime string");
@@ -970,7 +970,7 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
   if (contextSrcInfoP != NULL && checkContextSourceInfo(contextSrcInfoP) == false)
     return false;
 
-  // operations — § 5.2.9 / § 4.20. Auxiliary mode (§ 5.9.2) further
+  // operations — § 5.2.6.5.3 / § 9.2. Auxiliary mode (§ 12.2.2.4) further
   // restricts to retrieve-only; other modes accept any spec-named op or group.
   if (operationsP != NULL && checkOperations(operationsP, modeStr) == false)
     return false;
@@ -997,7 +997,7 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
 
   #undef NONEMPTY_STRING
 
-  // scope — string or string[] (§ 4.19)
+  // scope — string or string[] (§ 5.2.7)
   if (scopeP != NULL && checkScope(scopeP) == false)
     return false;
 
@@ -1013,21 +1013,21 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
     }
   }
 
-  // observationInterval / managementInterval — TimeInterval objects (§ 5.2.11)
+  // observationInterval / managementInterval — TimeInterval objects (§ 5.2.6.7.1)
   if (observationIntervalP != NULL && checkTimeInterval(observationIntervalP, "observationInterval", op == LdOpCreateRegistration) == false)
     return false;
   if (managementIntervalP != NULL && checkTimeInterval(managementIntervalP, "managementInterval", op == LdOpCreateRegistration) == false)
     return false;
 
-  // management — RegistrationManagementInfo (§ 5.2.34)
+  // management — RegistrationManagementInfo (§ 5.2.6.6.6)
   if (managementP != NULL && checkManagement(managementP) == false)
     return false;
 
-  // datasetId — array of valid URIs (or "@none") (§ 5.2.9 / § 4.5.5)
+  // datasetId — array of valid URIs (or "@none") (§ 5.2.6.5.3 / § 8.5)
   if (datasetIdP != NULL && checkDatasetIdArray(datasetIdP) == false)
     return false;
 
-  // location / observationSpace / operationSpace — GeoJSON geometry (§ 5.2.9 / § 4.7).
+  // location / observationSpace / operationSpace — GeoJSON geometry (§ 5.2.6.5.3 / § 5.2.6.4.5).
   // ldCheckGeo enforces type ∈ Point/LineString/Polygon/Multi*, coordinate
   // shape per type, lat/lon ranges, and polygon-ring closure.
   if (locationP         != NULL && ldCheckGeo(locationP)         == false)  return false;

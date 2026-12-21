@@ -520,7 +520,7 @@ CorNode* ldEntityMapToTree(LdEntityMap* mapP)
   }
   corTreeChildAdd(treeP, emObj);
 
-  // linkedMaps: { "<csrId>": "<remoteMapId>", ... }  (§ 5.14.4.4)
+  // linkedMaps: { "<csrId>": "<remoteMapId>", ... }  (§ 14.5.4)
   CorNode* linkedObj = corTreeObject(corRest.kallocP, "linkedMaps");
   for (LdEntityMapLink* linkP = mapP->linkedHead; linkP != NULL; linkP = __atomic_load_n(&linkP->next, __ATOMIC_ACQUIRE))
   {

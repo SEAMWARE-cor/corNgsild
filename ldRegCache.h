@@ -123,10 +123,10 @@ extern void ldRegCacheRelease(LdRegCache* cacheP);
 //
 // ldRegCacheMatchForRetrieve - find CSRs that match a single-entity retrieve
 //
-// Walks cacheP->itemList, applies the § 5.12 matching algorithm against
+// Walks cacheP->itemList, applies the § 9.4 matching algorithm against
 // each item filtered by mode (caller picks exclusive / redirect /
 // inclusive / auxiliary in turn so the dispatcher can sequence the
-// passes per § 5.6 / § 5.7).
+// passes per § 10.2 / § 10.4).
 //
 // Match conditions per RegistrationInfo:
 //   - The EntityInfo's type matches entityType (or entityType is NULL,
@@ -157,7 +157,7 @@ extern int ldRegCacheMatchForRetrieve(LdRegCache*       cacheP,
 // -----------------------------------------------------------------------------
 //
 // ldRegCacheMatchForRetrieveScoped - like ldRegCacheMatchForRetrieve but
-// also filters by the entity's scope (§ 5.2.9 csr.scope vs entity scope).
+// also filters by the entity's scope (§ 5.2.6.5.3 csr.scope vs entity scope).
 // entityScopeV is a NULL-terminated string array of the entity's scope
 // values; pass NULL to skip scope filtering (= same behaviour as the
 // non-scoped variant).
@@ -214,7 +214,7 @@ typedef struct ProbePending
 
 // -----------------------------------------------------------------------------
 //
-// ldRegCacheMatchForDiscovery - § 5.10.2 Query Context Source Registrations.
+// ldRegCacheMatchForDiscovery - § 12.3.3 Query Context Source Registrations.
 //
 // Walks every non-expired CSR in the cache regardless of mode and returns
 // those with at least one RegistrationInfo matching the filters, each
@@ -223,12 +223,12 @@ typedef struct ProbePending
 //
 // typeV:      NULL = ignore; else NULL-terminated expanded IRIs
 // entityIdV:  NULL or empty = ignore; else NULL-terminated list of exact
-//             URIs (OR — match any). Maps to ?id=A,B (§ 6.4.3.2 comma list).
+//             URIs (OR — match any). Maps to ?id=A,B (TS 104-176 § 9.2.3.1 comma list).
 // idPattern:  NULL = ignore; else POSIX regex matched request-side against
 //             each EntityInfo.id
 // attrsV:     NULL = ignore; else NULL-terminated expanded attribute IRIs
 //             matched against RegistrationInfo.propertyNames /
-//             relationshipNames (§ 5.12). `attrs` and `pick` in the HTTP
+//             relationshipNames (§ 9.4). `attrs` and `pick` in the HTTP
 //             binding both map to this parameter.
 //
 extern int ldRegCacheMatchForDiscovery(LdRegCache*       cacheP,
@@ -242,10 +242,10 @@ extern int ldRegCacheMatchForDiscovery(LdRegCache*       cacheP,
 
 // -----------------------------------------------------------------------------
 //
-// ldRegInfoDiscoveryMatches - § 5.12 match of a single RegistrationInfo
+// ldRegInfoDiscoveryMatches - § 9.4 match of a single RegistrationInfo
 // against the discovery filters: AND across (type, entityIdV, idRegex,
 // attrsV). entityIdV is OR-of (any of). Used by getCsourceRegistrations
-// to filter the response's information[] array (§ 5.10.2.5) so only
+// to filter the response's information[] array (§ 12.3.3.5) so only
 // matching entries are returned.
 //
 extern bool ldRegInfoDiscoveryMatches(LdRegInfo*     riP,
@@ -262,7 +262,7 @@ extern bool ldRegInfoDiscoveryMatches(LdRegInfo*     riP,
 //
 // opBit is a single LdOp bit (e.g. LdOpCreateEntity), typically the
 // matched service's own ldOp (corRest.serviceP->ldOp). Inlined to a
-// single AND — operationsMask already carries the § 4.20 default
+// single AND — operationsMask already carries the § 9.2 default
 // (federationOps) when the registration omits operations[].
 //
 static inline bool ldRegOpSupported(const LdRegCacheItem* itemP, LdOp opBit)

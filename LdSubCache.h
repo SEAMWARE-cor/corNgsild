@@ -59,7 +59,7 @@ typedef struct LdSubEntitySelector
   char*                       type;         // expanded IRI as text (borrowed from
                                             // subTree) — kept for diagnostics and
                                             // for the plain-string fast path
-  LdTypeExpr*                 typeExpr;     // parsed § 4.17 type-selection
+  LdTypeExpr*                 typeExpr;     // parsed § 7.2.2 type-selection
                                             // expression; non-NULL whenever
                                             // `type` is set. Use this for
                                             // matching — `type` is only the
@@ -80,7 +80,7 @@ typedef struct LdSubEntitySelector
 // LdSubSubordinate - one derived subscription forwarded to a remote CSR
 //
 // When a local subscription's entity filter overlaps a registered Context
-// Source (§ 5.8.1.4), the broker forwards a derived sub to that source.
+// Source (§ 10.5.2.4), the broker forwards a derived sub to that source.
 // The mapping below lets the originating broker propagate later PATCH /
 // DELETE to the remote copy and re-dispatch incoming notifications back
 // to the parent's subscriber.
@@ -98,7 +98,7 @@ typedef struct LdSubSubordinate
 // -----------------------------------------------------------------------------
 //
 // LdThrottleEntry - one buffered (coalesced) entity in a throttled sub's
-// dirty set. § 5.2.x throttling: a match landing INSIDE the window is buffered
+// dirty set. § 5.2.6.5.2 throttling: a match landing INSIDE the window is buffered
 // here (deduped by entity id) instead of dropped; the periodic flush re-queries
 // the latest state and sends one coalesced notification when the window elapses.
 // Storing the id (not a value clone) keeps the hot buffer path O(1) per update;
@@ -131,7 +131,7 @@ typedef struct LdSubCacheItem
   char**                    watchedDsV;     // parallel to watchedAttrsV: the datasetId of an "attr@datasetId"
                                             // entry, NULL for a plain name (NULL array = no such entry)
   LdQNode*                  qExpr;          // parsed q-filter tree (NULL if no q)
-  LdQNode*                  csfExpr;        // parsed csf, matched against the CSR itself. § 5.2.12
+  LdQNode*                  csfExpr;        // parsed csf, matched against the CSR itself. § 5.2.6.5.2
                                             // applies it to a Context Source Registration
                                             // Subscription only — on an entity Subscription it is ignored
   LdScopeExpr*              scopeExpr;      // parsed scopeQ (NULL if no scopeQ)
@@ -150,15 +150,15 @@ typedef struct LdSubCacheItem
   int                       failsInARow;    // failed notifications since the last success - this run only, not stored
 
   // Subscription state (borrowed pointers into subTree)
-  LdSubStatus               status;         // § 5.2.12 lifecycle (enum — wire form converted at parse/render)
+  LdSubStatus               status;         // § 5.2.6.5.2 lifecycle (enum — wire form converted at parse/render)
   char*                     endpointUri;    // notification.endpoint.uri
-  CorMimeType              endpointAccept; // notification.endpoint.accept (§ 5.2.15) — CorMimeJson default
+  CorMimeType              endpointAccept; // notification.endpoint.accept (§ 5.2.6.6.1) — CorMimeJson default
   char*                     contextUrl;     // jsonldContext URL for notification compaction
-  // ngsildConformance (§ 5.2.12 / § 4.3.6.8) — request notifications conformant
+  // ngsildConformance (§ 5.2.6.5.2 / § 9.5.3) — request notifications conformant
   // to an older NGSI-LD spec version. 0/0 = absent (no downgrade).
   short                     conformanceMajor;
   short                     conformanceMinor;
-  LdFormat                  format;         // notification format (§ 5.2.14) — LdFormatNone = normalized default
+  LdFormat                  format;         // notification format (§ 5.2.6.7.3) — LdFormatNone = normalized default
   bool                      sysAttrs;       // notification.sysAttrs (default false)
   bool                      showChanges;    // notification.showChanges (default false) — implies previousValue/Object/LanguageMap
   bool                      onlyChangedAttrs;  // notification.x-ngsiv2-onlyChangedAttrs - only the attributes the update wrote
@@ -181,17 +181,17 @@ typedef struct LdSubCacheItem
   int                       lastFlushedSent;
   int                       lastFlushedFailed;
   double                    throttling;       // minimum seconds between notifications
-  int                       timeInterval;     // § 5.11.7 periodic CSR-Sub notification period in seconds (0 = change-driven only)
+  int                       timeInterval;     // § 12.4.7 periodic CSR-Sub notification period in seconds (0 = change-driven only)
   uint64_t                  cooldownNs;       // notification.endpoint.cooldown (§ 5.2.6.6.1) in ns; 0 = --cooldownMillis (default 0: none)
   uint64_t                  modifiedAt;       // the subscription's modifiedAt, epoch ns (0: none) - a failure before it (a PATCH since) runs no cooldown
-  int                       timeoutMs;        // notification.endpoint.timeout  (§ 5.2.15) in ms; 0 = use 10s default
-  CorNode*                  receiverInfo;     // notification.endpoint.receiverInfo (§ 5.2.15) — Array of {key, value} from subTree, NULL if none
-  CorNode*                  notifierInfo;     // notification.endpoint.notifierInfo (§ 5.2.15) — used by transport-specific params (e.g. MQTT-QoS per § 7.2)
-  char*                     notifJoin;        // notification.join (§ 5.2.14) — "flat" / "inline" / "@none" / NULL = absent
+  int                       timeoutMs;        // notification.endpoint.timeout  (§ 5.2.6.6.1) in ms; 0 = use 10s default
+  CorNode*                  receiverInfo;     // notification.endpoint.receiverInfo (§ 5.2.6.6.1) — Array of {key, value} from subTree, NULL if none
+  CorNode*                  notifierInfo;     // notification.endpoint.notifierInfo (§ 5.2.6.6.1) — used by transport-specific params (e.g. MQTT-QoS per TS 104-243 § 5.2)
+  char*                     notifJoin;        // notification.join (§ 5.2.6.7.3) — "flat" / "inline" / "@none" / NULL = absent
   bool                      notifJoinActive;  // precomputed: notifJoin set and != "@none"
-  int                       notifJoinLevel;   // notification.joinLevel (§ 5.2.14) — depth; 0 = absent (use spec default 1)
+  int                       notifJoinLevel;   // notification.joinLevel (§ 5.2.6.7.3) — depth; 0 = absent (use spec default 1)
 
-  // § 5.2.x throttling — coalesce-to-latest dirty set. A match landing inside
+  // § 5.2.6.5.2 throttling — coalesce-to-latest dirty set. A match landing inside
   // the per-SUBSCRIPTION window is buffered here (deduped by id) instead of
   // dropped; the periodic flush (sole sender for a throttled sub) re-queries +
   // sends one coalesced notification when the window elapses, so a burst's
@@ -203,7 +203,7 @@ typedef struct LdSubCacheItem
   int                       dirtyAlloc;
   pthread_mutex_t           dirtyLock;
 
-  // Distributed-subscription mapping (§ 5.8.1.4) — list of derived subs
+  // Distributed-subscription mapping (§ 10.5.2.4) — list of derived subs
   // this local sub has on remote Context Sources. NULL when nothing
   // matched at create time.
   LdSubSubordinate*         subordinateP;
@@ -225,8 +225,8 @@ typedef struct LdSubCacheItem
   // A plugin reads the items (the NGSIv2 API plugin: format, notifAttrsV, v2HttpCustom, ...): a member is added
   // HERE, last, so the offsets of the ones above stay those a plugin was built with
   //
-  bool                      localOnly;      // § 5.2.12 localOnly: the local entities only - never fanned out to Context Sources
-  char*                     tqTimerel;      // temporalQ (§ 5.2.12, a Context Source Registration Subscription only):
+  bool                      localOnly;      // § 5.2.6.5.2 localOnly: the local entities only - never fanned out to Context Sources
+  char*                     tqTimerel;      // temporalQ (§ 5.2.6.5.2, a Context Source Registration Subscription only):
   char*                     tqTimeproperty; //   timerel, timeproperty (NULL: observedAt), timeAt and endTimeAt (ns),
   uint64_t                  tqTimeAtNs;     //   matched against a registration's observationInterval / managementInterval
   uint64_t                  tqEndTimeAtNs;  //   (ldCsrTemporalMatch). tqTimerel NULL: no temporalQ
@@ -241,7 +241,7 @@ typedef struct LdSubCacheItem
   bool                      v2AlterationType; // an NGSIv2 format whose notification.attributes names the builtin alterationType:
                                             // the entity carries x-ngsiv2-alterationType - entityCreate, entityUpdate (nothing
                                             // changed), entityChange, entityDelete
-  bool                      splitEntities;  // § 5.2.12 splitEntities - the member, or the deployment's default (ldSubSplitEntities):
+  bool                      splitEntities;  // § 5.2.6.5.2 splitEntities - the member, or the deployment's default (ldSubSplitEntities):
                                             // a subordinate gets no q/geoQ/scopeQ and no notification attributes/pick/omit, and
                                             // the broker assembles each notified entity from every source before it filters
   const char*               v2JexlExpression; // x-ngsiv2-jexlExpression (in subTree): an entity notifies only if this JEXL

@@ -6,7 +6,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Context Source Registration cache operations (NGSI-LD § 5.9 / § 5.10).
+// Context Source Registration cache operations (NGSI-LD § 12.2 / § 12.3).
 //
 #include <stdatomic.h>                                  // _Atomic, atomic_fetch_add_explicit
 #include <regex.h>                                     // regcomp, regfree
@@ -563,7 +563,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   CorNode* modeP = corTreeLookup(itemP->regTree, LD_VOCAB_MODE);
   itemP->mode = (modeP != NULL && modeP->type == CorString) ? modeFromString(modeP->value.s) : LdRegModeInclusive;
 
-  // operations — OR'd LdOp bits. § 4.20: when operations[] is absent,
+  // operations — OR'd LdOp bits. § 9.2: when operations[] is absent,
   // the default group "federationOps" applies. Resolve that once here
   // so the match path is a single AND with no default fallback logic.
   CorNode* opsP = corTreeLookup(itemP->regTree, "operations");
@@ -591,15 +591,15 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   CorNode* endpointP = corTreeLookup(itemP->regTree, LD_VOCAB_ENDPOINT);
   itemP->endpoint = (endpointP != NULL && endpointP->type == CorString) ? endpointP->value.s : NULL;
 
-  // tenant (borrowed; NGSI-LD § 5.2.9 — forwarded requests carry
+  // tenant (borrowed; NGSI-LD § 5.2.6.5.3 — forwarded requests carry
   // NGSILD-Tenant: <tenant>, letting a single broker instance back itself
   // under a different tenancy without a Via-loop false positive)
   CorNode* tenantP = corTreeLookup(itemP->regTree, "tenant");
   itemP->tenant = (tenantP != NULL && tenantP->type == CorString) ? tenantP->value.s : NULL;
 
-  // contextSourceAlias (borrowed; NGSI-LD § 5.2.9 — distribution loop
+  // contextSourceAlias (borrowed; NGSI-LD § 5.2.6.5.3 — distribution loop
   // detection). If the client didn't provide one, the CSR's
-  // /info/sourceIdentity endpoint (§ 5.15) is probed to learn it — but
+  // /info/sourceIdentity endpoint (§ 15) is probed to learn it — but
   // NOT here: the probe is a network call (bounded, but an unreachable
   // endpoint still costs the full timeout) and must not stall the CSR
   // create/update response. The item queues for ldRegCacheProbePending(),
@@ -615,13 +615,13 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   else if (itemP->endpoint != NULL)
     probePendingAdd(cacheP, itemP);
 
-  // Geo coverage borrowed pointers — § 5.2.9. Match-time filtering
+  // Geo coverage borrowed pointers — § 5.2.6.5.3. Match-time filtering
   // requires GEOS integration into corNgsild; tracked as a gap.
   itemP->locationP         = corTreeLookup(itemP->regTree, "location");
   itemP->observationSpaceP = corTreeLookup(itemP->regTree, "observationSpace");
   itemP->operationSpaceP   = corTreeLookup(itemP->regTree, "operationSpace");
 
-  // management.timeout (§ 5.2.34) — per-CSR request timeout in ms
+  // management.timeout (§ 5.2.6.6.6) — per-CSR request timeout in ms
   CorNode* mgmtP = corTreeLookup(itemP->regTree, "management");
   if (mgmtP != NULL && mgmtP->type == CorObject)
   {
@@ -632,7 +632,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
       else if (toP->type == CorFloat) itemP->timeoutMs = (int) toP->value.f;
     }
 
-    // management.cooldown (§ 5.2.34) — after a forward failure, decline
+    // management.cooldown (§ 5.2.6.6.6) — after a forward failure, decline
     // to contact the endpoint until this many ms have elapsed
     CorNode* cdP = corTreeLookup(mgmtP, "cooldown");
     if (cdP != NULL)
@@ -647,7 +647,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
       itemP->localOnly = loP->value.b;
   }
 
-  // scope (§ 5.2.9) — scope or scope[] the CSR claims. Normalize both
+  // scope (§ 5.2.6.5.3) — scope or scope[] the CSR claims. Normalize both
   // CorString and CorArray cases into a NULL-terminated char* array.
   CorNode* scopeP = corTreeLookup(itemP->regTree, LD_VOCAB_SCOPE);
   if (scopeP != NULL)
@@ -675,7 +675,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
     }
   }
 
-  // contextSourceInfo (§ 5.2.22) — arbitrary KV pairs forwarded as HTTP
+  // contextSourceInfo (§ 5.2.6.6.4) — arbitrary KV pairs forwarded as HTTP
   // headers. Flatten [{key,value}, ...] → [k0, v0, k1, v1, ..., NULL].
   CorNode* csiP = corTreeLookup(itemP->regTree, "contextSourceInfo");
   if (csiP != NULL && csiP->type == CorArray)
@@ -844,7 +844,7 @@ bool ldRegCacheItemRemove(LdRegCache* cacheP, const char* regId)
 
 // -----------------------------------------------------------------------------
 //
-// entityInfoMatches - apply the § 5.12 EntityInfo match against an id+type
+// entityInfoMatches - apply the § 9.4 EntityInfo match against an id+type
 //
 // Returns true if this EntityInfo entry matches the requested entity.
 // type matching: NULL entityType (caller doesn't know) bypasses type
@@ -852,7 +852,7 @@ bool ldRegCacheItemRemove(LdRegCache* cacheP, const char* regId)
 //
 // -----------------------------------------------------------------------------
 //
-// regModeName - LdRegMode → the § 5.2.9 spelling, for trace lines
+// regModeName - LdRegMode → the § 5.2.6.5.3 spelling, for trace lines
 //
 static const char* regModeName(LdRegMode mode)
 {
@@ -970,7 +970,7 @@ int ldRegCacheMatchForRetrieveScoped(LdRegCache*       cacheP,
     return 0;
 
 
-  // Expired CSRs are dead — § 5.2.9 expiresAt. Compare once per call.
+  // Expired CSRs are dead — § 5.2.6.5.3 expiresAt. Compare once per call.
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   uint64_t nowNs = (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
@@ -1484,7 +1484,7 @@ const char* ldRegCacheLocalWriteConflictTree(LdRegCache* cacheP,
 // -----------------------------------------------------------------------------
 //
 // attrInfoMatches - match attrsV against RegistrationInfo's attributeNames
-// (§ 5.12). Spec: if no attribute names are specified in the RegistrationInfo,
+// (§ 9.4). Spec: if no attribute names are specified in the RegistrationInfo,
 // the Attribute names are considered matching.
 //
 static bool attrInfoMatches(LdRegInfo* riP, char** attrsV)
@@ -1504,10 +1504,10 @@ static bool attrInfoMatches(LdRegInfo* riP, char** attrsV)
 
 // -----------------------------------------------------------------------------
 //
-// ldRegInfoDiscoveryMatches - § 5.12 match of a single RegistrationInfo
+// ldRegInfoDiscoveryMatches - § 9.4 match of a single RegistrationInfo
 // against the discovery filters: AND across (type, entityId, idRegex,
 // attrsV). Public so getCsourceRegistrations can reuse the same logic
-// for per-RegInfo response filtering (§ 5.10.2.5).
+// for per-RegInfo response filtering (§ 12.3.3.5).
 //
 bool ldRegInfoDiscoveryMatches(LdRegInfo*     riP,
                                char**         entityIdV,
@@ -1538,7 +1538,7 @@ bool ldRegInfoDiscoveryMatches(LdRegInfo*     riP,
     // covers any id of the matched type, so it matches. An EntityInfo
     // pinned by `id` must equal one of the queried ids; one constrained
     // by `idPattern` must have at least one queried id matching the
-    // pattern (the reg cannot provide any other id — § 5.12).
+    // pattern (the reg cannot provide any other id — § 9.4).
     if (entityIdV != NULL && entityIdV[0] != NULL)
     {
       if (eiP->id != NULL)
@@ -1599,7 +1599,7 @@ static bool itemDiscoveryMatches(LdRegCacheItem* itemP,
 
 // -----------------------------------------------------------------------------
 //
-// ldRegCacheMatchForDiscovery - § 5.10.2 Query Context Source Registrations.
+// ldRegCacheMatchForDiscovery - § 12.3.3 Query Context Source Registrations.
 //
 // Walks every non-expired CSR in the cache regardless of mode and returns
 // those with at least one RegistrationInfo matching the filters, each
@@ -1609,7 +1609,7 @@ static bool itemDiscoveryMatches(LdRegCacheItem* itemP,
 // typeV:      NULL = ignore type filter; else NULL-terminated expanded IRIs
 // entityId:   NULL = ignore id filter; else exact URI
 // idPattern:  NULL = ignore; else POSIX regex, matched request-side against
-//             each EntityInfo.id (spec § 6.8.3.2).
+//             each EntityInfo.id (spec TS 104-176 § 9.2.3.1).
 // attrsV:     NULL = ignore; else NULL-terminated expanded attribute IRIs
 //             matched against RegistrationInfo.propertyNames / relationshipNames.
 //

@@ -153,7 +153,7 @@ LdTypeExpr* ldTypeExprParse(const char* value, CorAlloc* kaP)
   char* bufOrig = memStrdup(kaP, value);
   char* buf     = bufOrig;
 
-  // § 4.17 allows superfluous outer parens — `(Building|Tower)` is
+  // § 7.2.2 allows superfluous outer parens — `(Building|Tower)` is
   // semantically identical to `Building|Tower`. Strip them only when
   // they wrap the WHOLE expression (open at index 0, matching close
   // at the last char with depth never returning to 0 in between) —

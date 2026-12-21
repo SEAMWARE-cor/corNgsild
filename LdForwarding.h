@@ -10,7 +10,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Generic forwarding-transport abstraction for distributed operations
-// (NGSI-LD § 4.3.6). The dispatcher in corNgsild builds an
+// (NGSI-LD § 9). The dispatcher in corNgsild builds an
 // LdForwardRequest, looks up the plugin matching the endpoint URL's
 // scheme, and calls send(). HTTP is the default transport (built into
 // coraine); future transports (e.g. a binary RPC scheme like

@@ -9,7 +9,7 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-// Shared translator for the § 5.2.23 Query object. Walks a Query body
+// Shared translator for the § 5.2.6.5.1 Query object. Walks a Query body
 // (POST /entityMaps, POST /entityOperations/query, and POST
 // /temporal/entityOperations/query) and feeds each field to ldParamHook
 // in the URL-param form it understands, so the downstream query

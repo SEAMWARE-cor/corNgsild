@@ -64,7 +64,7 @@ static bool nameInArray(const char* name, char** arr)
 //
 bool ldParamsValidate(void)
 {
-  // limit=0 is only valid when count=true (NGSI-LD spec clause 6.3.10)
+  // limit=0 is only valid when count=true (NGSI-LD spec TS 104-176 clause 6.4.6)
   if (corNgsild.limit == 0 && corNgsild.count == false)
   {
     ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid request", "limit=0 is only valid when count=true");
@@ -80,7 +80,7 @@ bool ldParamsValidate(void)
     return true;
   }
 
-  // § 4.21: pick and omit are alternative projections — listing the same
+  // § 7.3.2: pick and omit are alternative projections — listing the same
   // entity member in both is contradictory and shall be 400.
   if (corNgsild.pickV != NULL && corNgsild.omitV != NULL)
   {
@@ -95,7 +95,7 @@ bool ldParamsValidate(void)
     }
   }
 
-  // § 6.3.20 / § 5.10.2: `attrs` is a deprecated synonym for pick. Mixing
+  // TS 104-176 § 6.3.6 / § 7.3.3: `attrs` is a deprecated synonym for pick. Mixing
   // it with either pick or omit is contradictory.
   if (corNgsild.attrs != NULL && (corNgsild.pick != NULL || corNgsild.omit != NULL))
   {
@@ -104,7 +104,7 @@ bool ldParamsValidate(void)
     return true;
   }
 
-  // ?id= URL param: each entry shall be a valid URI (§ 5.7.2.6 wording
+  // ?id= URL param: each entry shall be a valid URI (§ 10.4.3.3 wording
   // applied to the array form).
   if (corNgsild.idV != NULL)
   {
@@ -119,7 +119,7 @@ bool ldParamsValidate(void)
     }
   }
 
-  // § 6.4.3 attrs: list of attribute names. The reserved entity members
+  // TS 104-176 § 7.2.3.1 attrs: list of attribute names. The reserved entity members
   // id/type/scope/@context are not attribute names — passing them in
   // ?attrs= is BadRequestData. (?pick allows them; that's a different
   // language by design.)
@@ -182,7 +182,7 @@ bool ldParamsValidate(void)
     }
   }
 
-  // § 4.10 / § 5.7.2.4 — when a geo-query is supplied (georel + geometry +
+  // § 7.2.4 / § 10.4.3.4 — when a geo-query is supplied (georel + geometry +
   // coordinates) the geometry shape must be a valid GeoJSON. We parse the
   // coordinates string and run the same shape/range/closed-ring checks
   // we apply to entity GeoProperty values (a ring that crosses itself is
@@ -284,7 +284,7 @@ bool ldParamsValidate(void)
   // here only produced two different 400 messages for one rule.
   //
   // Exception: a request paginating via `?entityMap=<id>` is bounded by the
-  // already-stored entity map (§ 5.14) — the original selectors lived on the
+  // already-stored entity map (§ 14) — the original selectors lived on the
   // request that built the map, so a continuation request needs no further
   // selector.
   //

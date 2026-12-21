@@ -231,7 +231,7 @@ LdOp ldOpFromName(const char* name)
   if (strcmp(name, "querySubscription")         == 0)  return LdOpQuerySubscription;
   if (strcmp(name, "deleteSubscription")        == 0)  return LdOpDeleteSubscription;
 
-  // Temporal API (§ 4.20 Table 4.20-1, § 5.6.11-§ 5.6.16, § 5.7.3-§ 5.7.4)
+  // Temporal API (§ 9.2 Table 9.2-1, § 11.2.2-§ 11.2.7, § 11.3.2-§ 11.3.3)
   if (strcmp(name, "upsertTemporal")              == 0)  return LdOpUpsertTemporal;
   if (strcmp(name, "appendAttrsTemporal")         == 0)  return LdOpAppendAttrsTemporal;
   if (strcmp(name, "deleteAttrsTemporal")         == 0)  return LdOpDeleteAttrsTemporal;
@@ -251,7 +251,7 @@ LdOp ldOpFromName(const char* name)
 
 // -----------------------------------------------------------------------------
 //
-// ldOpGroupMaskFromName - map a § 4.20 group name to its OR-mask.
+// ldOpGroupMaskFromName - map a § 9.2 group name to its OR-mask.
 //
 // Returns 0 on unknown name. Intended fall-through after ldOpFromName()
 // for CSR operations[] entries.

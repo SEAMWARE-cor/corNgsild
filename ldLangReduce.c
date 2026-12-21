@@ -280,7 +280,7 @@ static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAll
 //
 // ldLangReduce - reduce LanguageProperty attributes to Property with matching language
 //
-// For the temporal API (§ 5.7.3) an attribute is rendered as an array of
+// For the temporal API (§ 11.3.2) an attribute is rendered as an array of
 // instance objects rather than a single object. When the entity-level child
 // is an array, walk it and reduce each instance.
 //
