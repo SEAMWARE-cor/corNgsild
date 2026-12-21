@@ -101,7 +101,7 @@ CorLdContext* ldDefaultContext(CorAlloc* kaP)
 
   return contextP;
 }
-uint64_t ldDefaultCooldownNs = 30000000000ULL;   // --cooldownMillis (default 30s; 0 disables the default)
+uint64_t ldDefaultCooldownNs = 0;   // --cooldownMillis: a subscription with no endpoint.cooldown has none (TS 104-175 5.2.6.6.1: no default)
 const char* ldCsourceAliasBase   = NULL;
 long long   ldBrokerStartTimeSec = 0;
 const char* ldBrokerHttpEndpoint = NULL;
