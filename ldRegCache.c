@@ -19,9 +19,11 @@
 #include "corTree/corTreeClone.h"                      // corTreeClone
 #include "corTree/corTreeFree.h"                       // corTreeFree
 #include "corTree/corTreeLookup.h"                     // corTreeLookup
+#include "corTree/corTreeBuilder.h"                    // corTreeInteger, corTreeString, corTreeChildAdd, corTreeChildRemove
 
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corAlloc/corAllocStrdup.h"                    // corAllocStrdup
+#include "corRest/CorRestState.h"                        // corRest (kallocP - the per-request arena)
 #include "corJsonld/corLdExpand.h"                       // corLdExpand, corLdAlreadyExpanded
 #include "corJsonld/corLdDownload.h"                     // corLdContextFromUrl
 #include "corJsonld/corLdInit.h"                         // corLdCoreContext
@@ -34,6 +36,7 @@
 #include "corNgsild/ldScopeMatch.h"                     // ldScopePatternMatch
 #include "corNgsild/ldProbeSourceIdentity.h"            // ldProbeSourceIdentity
 #include "corNgsild/ldTermId.h"                         // ldTermId, CorTerm*
+#include "corNgsild/ldSysTimestamp.h"                   // ldSysTimestampToIso
 #include "corNgsild/ldRegCache.h"                       // Own interface
 
 
@@ -622,6 +625,14 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   itemP->operationSpaceP   = corTreeLookup(itemP->regTree, "operationSpace");
 
   // management.timeout (§ 5.2.6.6.6) — per-CSR request timeout in ms
+  // modifiedAt - bumped only by a PATCH: a failure before it runs no cooldown (ldDistOpCsrInCooldown)
+  CorNode* modAtP = corTreeLookup(itemP->regTree, LD_VOCAB_MODIFIED_AT);
+  if (modAtP != NULL)
+  {
+    if      (modAtP->type == CorInt)    itemP->modifiedAt = (uint64_t) modAtP->value.i;
+    else if (modAtP->type == CorString) itemP->modifiedAt = ldIsoToNanoseconds(modAtP->value.s);
+  }
+
   CorNode* mgmtP = corTreeLookup(itemP->regTree, "management");
   if (mgmtP != NULL && mgmtP->type == CorObject)
   {
@@ -1711,4 +1722,63 @@ void ldRegCacheRelease(LdRegCache* cacheP)
 
   pthread_rwlock_destroy(&cacheP->lock);
   free(cacheP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegRunStateCarry - the counters of a registration's old cache item onto the item rebuilt from its document (a PATCH,
+// another broker's change): they are this broker's own, kept in memory only. The cooldown does not come along - the new
+// item's modifiedAt decides it (ldDistOpCsrInCooldown).
+//
+void ldRegRunStateCarry(LdRegCacheItem* fromP, LdRegCacheItem* toP)
+{
+  toP->timesSent   = fromP->timesSent;
+  toP->timesFailed = fromP->timesFailed;
+  toP->lastSuccess = fromP->lastSuccess;
+  toP->lastFailure = fromP->lastFailure;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegCountersInject - the read-only members of TS 104-175 § 5.2.6.5.3 into a registration's tree, from its cache item:
+// status ("ok"/"failed": the last distributed operation), timesSent, timesFailed, lastSuccess, lastFailure - each once it
+// has a value (all 0..1). Members a client sent are ignored ("shall ignore them"): replaced.
+//
+void ldRegCountersInject(CorNode* regP, LdRegCacheItem* itemP)
+{
+  static const char* names[] = { "status", "timesSent", "timesFailed", "lastSuccess", "lastFailure", NULL };
+
+  for (int ix = 0; names[ix] != NULL; ix++)
+  {
+    CorNode* oldP = corTreeLookup(regP, names[ix]);
+    if (oldP != NULL)
+      corTreeChildRemove(regP, oldP);
+  }
+
+  if (itemP->timesSent == 0)
+    return;
+
+  char isoBuf[64];
+
+  corTreeChildAdd(regP, corTreeString(corRest.kallocP, "status", (char*) ((itemP->lastFailure > itemP->lastSuccess) ? "failed" : "ok")));
+  corTreeChildAdd(regP, corTreeInteger(corRest.kallocP, "timesSent", itemP->timesSent));
+
+  if (itemP->timesFailed > 0)
+    corTreeChildAdd(regP, corTreeInteger(corRest.kallocP, "timesFailed", itemP->timesFailed));
+
+  if (itemP->lastSuccess > 0)
+  {
+    ldSysTimestampToIso((long long) itemP->lastSuccess, isoBuf, sizeof(isoBuf));
+    corTreeChildAdd(regP, corTreeString(corRest.kallocP, "lastSuccess", isoBuf));
+  }
+
+  if (itemP->lastFailure > 0)
+  {
+    ldSysTimestampToIso((long long) itemP->lastFailure, isoBuf, sizeof(isoBuf));
+    corTreeChildAdd(regP, corTreeString(corRest.kallocP, "lastFailure", isoBuf));
+  }
 }
