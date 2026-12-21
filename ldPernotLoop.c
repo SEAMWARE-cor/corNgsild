@@ -311,10 +311,10 @@ static void pernotTickOne(LdPernotItem* itemP, uint64_t now, CorAlloc* kaP)
 
   if (itemP->state == LdPernotErroneous)
   {
-    // § 5.2.15 endpoint.cooldown — minimum delay before retrying after
-    // a failure. Default 30s when unspecified.
+    // § 5.2.6.6.1 endpoint.cooldown (else --cooldownMillis) — minimum delay before retrying after a failure.
+    // A PATCH ends it: a failure before the subscription's modifiedAt (only a PATCH bumps it) counts not
     uint64_t cool = (itemP->cooldownNs != 0) ? itemP->cooldownNs : ldDefaultCooldownNs;
-    if (itemP->lastFailure + cool > now)
+    if ((itemP->lastFailure >= itemP->modifiedAt) && (itemP->lastFailure + cool > now))
       return;
     itemP->state = LdPernotActive;
   }
@@ -337,17 +337,13 @@ static void pernotTickOne(LdPernotItem* itemP, uint64_t now, CorAlloc* kaP)
   bool ok = pernotSendNotification(itemP, entityArray, kaP);
 
   if (ok)
-  {
     itemP->lastSuccess = now;
-    itemP->consecutiveErrors = 0;
-  }
   else
   {
+    // § 5.2.6.6.1: "Once a failure has occurred" - the first failure starts the cooldown
     itemP->timesFailed++;
     itemP->lastFailure = now;
-    itemP->consecutiveErrors++;
-    if (itemP->consecutiveErrors >= 3)
-      itemP->state = LdPernotErroneous;
+    itemP->state       = LdPernotErroneous;
   }
 }
 

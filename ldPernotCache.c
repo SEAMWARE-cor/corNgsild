@@ -310,13 +310,21 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
                      ((acceptP == NULL) || (acceptP->type != CorString) || (strcmp(acceptP->value.s, "application/json") != 0));
 #endif
 
-  // § 5.2.15 endpoint.cooldown — minimum ms before retrying after failure.
+  // § 5.2.6.6.1 endpoint.cooldown — minimum ms before retrying after failure.
   CorNode* coolP = (endpointP != NULL) ? corTreeLookup(endpointP, "cooldown") : NULL;
   if (coolP != NULL && (coolP->type == CorInt || coolP->type == CorFloat))
   {
     double ms = (coolP->type == CorInt) ? (double) coolP->value.i : coolP->value.f;
     if (ms > 0)
       itemP->cooldownNs = (uint64_t) (ms * 1000000.0);
+  }
+
+  // modifiedAt - bumped only by a PATCH: a failure before it runs no cooldown (ldPernotLoop)
+  CorNode* modAtP = corTreeLookup(subTree, LD_VOCAB_MODIFIED_AT);
+  if (modAtP != NULL)
+  {
+    if      (modAtP->type == CorInt)    itemP->modifiedAt = (uint64_t) modAtP->value.i;
+    else if (modAtP->type == CorString) itemP->modifiedAt = ldIsoToNanoseconds(modAtP->value.s);
   }
 
   // § 5.2.15 endpoint.timeout — max ms to wait for a notification reply.
