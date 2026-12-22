@@ -26,12 +26,13 @@
 #include "corAlloc/corAlloc.h"                          // corAlloc
 #include "corJson/CorJson.h"                            // CorJson
 #include "corTree/CorNode.h"                            // CorNode
-#include "corTree/corTreeBuilder.h"                     // corTreeObject, corTreeArray, corTreeString, corTreeFloat, corTreeChildAdd
+#include "corTree/corTreeBuilder.h"                     // corTreeObject, corTreeArray, corTreeString, corTreeFloat, corTreeChildAdd, corTreeChildRemove
 #include "corTree/corTreeLookup.h"                      // corTreeLookup
 #include "corJson/corJsonRender.h"                      // corJsonFastRender
 #include "corJson/corJsonRenderSize.h"                  // corJsonFastRenderSize
 
 #include "corNgsild/ldIsEntityKeyword.h"                // ldIsEntityKeyword
+#include "corNgsild/ldTermId.h"                         // ldTermId, CorTermScope
 #include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds
 #include "corNgsild/ldToAggregatedValues.h"               // Own interface
 
@@ -709,13 +710,23 @@ static void aggregateEntity(CorNode*      entityP,
   if (entityP == NULL || entityP->type != CorObject)
     return;
 
-  for (CorNode* childP = entityP->value.head; childP != NULL; childP = childP->next)
+  CorNode* childP = entityP->value.head;
+
+  while (childP != NULL)
   {
-    if (childP->name == NULL || ldIsEntityMember(childP))
-      continue;
-    if (childP->type != CorArray)
-      continue;
-    aggregateAttr(childP, methodsV, periodMonths, periodNs, startNs, endNs, timeProp, allocP, faP);
+    CorNode* nextP = childP->next;
+
+    //
+    // The aggregated representation has id, type, @context and an aggregated member per Property and Relationship
+    // (TS 104-175 § 5.3.2.7) - no Scope: its temporal representation, a Property's instances (§ 5.3.2.5), was left
+    // in the answer as it was
+    //
+    if ((childP->name != NULL) && (ldTermId(childP) == CorTermScope))
+      corTreeChildRemove(entityP, childP);
+    else if ((childP->name != NULL) && (ldIsEntityMember(childP) == false) && (childP->type == CorArray))
+      aggregateAttr(childP, methodsV, periodMonths, periodNs, startNs, endNs, timeProp, allocP, faP);
+
+    childP = nextP;
   }
 }
 
