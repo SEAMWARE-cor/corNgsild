@@ -217,6 +217,46 @@ static void timestampSet(CorNode* objP, uint64_t createdAt, uint64_t modifiedAt,
 
 // -----------------------------------------------------------------------------
 //
+// timestampKeepOrSet - an attribute's or sub-attribute's createdAt/modifiedAt: the ones it carries, as the store keeps
+//                      them (integers, keptCreatedP / keptModifiedP), else the write's time
+//
+// A client's createdAt and modifiedAt are gone before this (the API never takes them); one an object carries here was
+// put there by the broker: an object carried over unchanged into the write - the metadata an NGSIv2 update does not
+// name, kept by the NGSIv2 plugin with its times. Stamping it again gave it a second pair.
+//
+static void timestampKeepOrSet(CorNode* objP, uint64_t ts, CorNode* keptCreatedP, CorNode* keptModifiedP, CorAlloc* faP)
+{
+  if ((keptCreatedP == NULL) && (keptModifiedP == NULL))
+  {
+    timestampSet(objP, ts, ts, faP);
+    return;
+  }
+
+  if (keptCreatedP != NULL)
+    keptCreatedP->termId = CorTermCreatedAt;
+  else
+  {
+    CorNode* createdAtP = corTreeInteger(corRest.kallocP, LD_VOCAB_CREATED_AT, (long long) ts);
+
+    createdAtP->termId = CorTermCreatedAt;
+    corTreeChildAdd(objP, createdAtP);
+  }
+
+  if (keptModifiedP != NULL)
+    keptModifiedP->termId = CorTermModifiedAt;
+  else
+  {
+    CorNode* modifiedAtP = corTreeInteger(corRest.kallocP, LD_VOCAB_MODIFIED_AT, (long long) ts);
+
+    modifiedAtP->termId = CorTermModifiedAt;
+    corTreeChildAdd(objP, modifiedAtP);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // extractDatasetId - find and remove datasetId from an attribute instance
 //
 // Returns the datasetId value string, or "@none" if not present.
@@ -275,11 +315,19 @@ static void attrToDbModel(CorNode* attrP, uint64_t ts, CorAlloc* faP)
     return;
   }
 
-  // Recurse into sub-attributes (non-core-context object children)
+  // Recurse into sub-attributes (non-core-context object children) - and note the times the object carries (timestampKeepOrSet)
+  CorNode* keptCreatedP  = NULL;
+  CorNode* keptModifiedP = NULL;
+
   for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
   {
     if (childP->type == CorObject && !isCoreAttrTerm(childP))
       attrToDbModel(childP, ts, faP);
+    else if ((childP->type == CorInt) && (childP->name != NULL))
+    {
+      if      (strcmp(childP->name, LD_VOCAB_CREATED_AT)  == 0)  keptCreatedP  = childP;
+      else if (strcmp(childP->name, LD_VOCAB_MODIFIED_AT) == 0)  keptModifiedP = childP;
+    }
   }
 
   // For GeoProperty, un-expand the GeoJSON hasValue so MongoDB can use 2dsphere index
@@ -300,8 +348,8 @@ static void attrToDbModel(CorNode* attrP, uint64_t ts, CorAlloc* faP)
   // Convert observedAt ISO string to nanoseconds integer
   temporalPropertiesToNanoseconds(attrP);
 
-  // Add timestamps to this attribute instance
-  timestampSet(attrP, ts, ts, faP);
+  // Add timestamps to this attribute instance - or keep the ones it carries
+  timestampKeepOrSet(attrP, ts, keptCreatedP, keptModifiedP, faP);
 }
 
 
