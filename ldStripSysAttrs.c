@@ -49,6 +49,9 @@ static bool isValueKey(CorNode* nodeP)
 //
 // stripObject - remove createdAt/modifiedAt, recurse into attributes and sub-attributes only
 //
+// Not from the instances of a temporal entity's expiresAtHistory (the history of its expiresAt): expiresAt is the
+// user's, no system attribute, and its history is answered whole, sysAttrs or not.
+//
 // inAttr: objectP is an attribute (or an instance of one) - a member named as a value key (value, json, vocab, ...)
 // is its value, whose own members are the user's and are not touched. In an entity a member of such a name is an
 // attribute like any other, and is stripped as one.
@@ -68,7 +71,7 @@ static void stripObject(CorNode* objectP, bool inAttr)
       corTreeChildRemove(objectP, childP);
     else if (childP->type == CorObject && childP->name != NULL && ((inAttr == false) || !isValueKey(childP)))
       stripObject(childP, true);
-    else if (childP->type == CorArray)
+    else if ((childP->type == CorArray) && ((inAttr == true) || (childP->name == NULL) || (strcmp(childP->name, "expiresAtHistory") != 0)))
     {
       for (CorNode* itemP = childP->value.head; itemP != NULL; itemP = itemP->next)
         stripObject(itemP, true);

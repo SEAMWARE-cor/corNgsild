@@ -719,9 +719,9 @@ static void aggregateEntity(CorNode*      entityP,
     //
     // The aggregated representation has id, type, @context and an aggregated member per Property and Relationship
     // (TS 104-175 § 5.3.2.7) - no Scope: its temporal representation, a Property's instances (§ 5.3.2.5), was left
-    // in the answer as it was
+    // in the answer as it was. No expiresAtHistory either, the history of the entity's expiresAt, kept the same way
     //
-    if ((childP->name != NULL) && (ldTermId(childP) == CorTermScope))
+    if ((childP->name != NULL) && ((ldTermId(childP) == CorTermScope) || (strcmp(childP->name, "expiresAtHistory") == 0)))
       corTreeChildRemove(entityP, childP);
     else if ((childP->name != NULL) && (ldIsEntityMember(childP) == false) && (childP->type == CorArray))
       aggregateAttr(childP, methodsV, periodMonths, periodNs, startNs, endNs, timeProp, allocP, faP);
