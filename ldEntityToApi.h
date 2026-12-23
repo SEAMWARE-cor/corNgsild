@@ -25,4 +25,12 @@
 //
 extern void ldEntityToApi(CorNode* entityP, CorAlloc* faP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldEntityToApiTimesKept - the same, but every time stays epoch nanoseconds, as stored: for an entity read to be written back
+//
+extern void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP);
+
 #endif  // CORNGSILD_LDENTITYTOAPI_H_
