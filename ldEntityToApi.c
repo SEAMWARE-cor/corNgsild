@@ -278,7 +278,12 @@ static int childCount(CorNode* containerP)
 //   - Single named key    -> plain attribute object with datasetId field
 //   - Multiple keys       -> array of attribute objects with datasetId fields
 //
-void ldEntityToApi(CorNode* entityP, CorAlloc* faP)
+// ldEntityToApiTimesKept is all of it but the times: createdAt, modifiedAt, deletedAt, observedAt and expiresAt stay
+// epoch nanoseconds, as stored. For an entity read to be written back (the NGSIv2 plugin's updates keep the metadata
+// they do not name): ISO text has 6 fractional digits (9 with -hp, § 5.2.2.4), and a time that went through it came
+// back up to 999 ns off - no longer the entity's createdAt, so the store kept it beside the entity's.
+//
+void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
 {
   if (entityP == NULL || entityP->type != CorObject)
     return;
@@ -389,6 +394,16 @@ void ldEntityToApi(CorNode* entityP, CorAlloc* faP)
 
     childP = nextP;
   }
+}
+
+
+
+void ldEntityToApi(CorNode* entityP, CorAlloc* faP)
+{
+  if (entityP == NULL || entityP->type != CorObject)
+    return;
+
+  ldEntityToApiTimesKept(entityP, faP);
 
   // Convert integer timestamps to ISO 8601 strings (entity-level + inside each attribute)
   timestampsToIsoStrings(entityP, faP);
