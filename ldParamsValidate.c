@@ -210,23 +210,6 @@ bool ldParamsValidate(void)
       return true;
   }
 
-  // 'within' maps to MongoDB $geoWithin, which requires an areal reference
-  // geometry (Polygon / MultiPolygon). A Point or LineString reference is
-  // meaningless for "within" and must be rejected here as 400 — otherwise it
-  // surfaces as a 500 leaking the raw $geoWithin error from the DB layer.
-  // Gated on no prior error so a bad geometry/coordinates value (rejected
-  // earlier in ldUrlParams) keeps its own, more specific message.
-  if (corRest.out.httpStatusCode < 400 &&
-      corNgsild.geoRel != NULL && corNgsild.geoRel->rel == LdGeoWithin && corNgsild.geometry != NULL)
-  {
-    if (strcmp(corNgsild.geometry, "Polygon") != 0 && strcmp(corNgsild.geometry, "MultiPolygon") != 0)
-    {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid geo-query",
-              "georel 'within' requires a Polygon or MultiPolygon reference geometry (got '%s')", corNgsild.geometry);
-      return true;
-    }
-  }
-
   // § 10.4.2.4 / § 10.4.3.4 — the geometryProperty parameter names the
   // GeoProperty whose value becomes the GeoJSON "geometry" field, so it is
   // only meaningful when the response is GeoJSON. If it is supplied with any
