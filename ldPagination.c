@@ -230,6 +230,11 @@ void ldPaginationLinkHeaderAt(bool hasMore, int nextOffset)
   if (!hasMore && offset == 0)
     return;
 
+  // limit=0 is count-only (TS 104-176 § 6.4.6): no pages, so no next/prev - a link with limit=0 is
+  // this very request, and a client that follows "next" would ask it forever
+  if (limit == 0)
+    return;
+
   int   pLen   = 0;
   char* params = linkQueryString(LD_PARAM_LIMIT | LD_PARAM_OFFSET, 0, &pLen);
 
@@ -281,6 +286,9 @@ void ldPaginationLinkHeaderAt(bool hasMore, int nextOffset)
 void ldPaginationSeekLinkHeader(uint64_t extSkipMask, const char* nextParam, const char* nextCursor, const char* prevParam, const char* prevCursor)
 {
   if ((nextCursor == NULL) && (prevCursor == NULL))
+    return;
+
+  if (corNgsild.limit == 0)                         // count-only: no pages (as ldPaginationLinkHeaderAt)
     return;
 
   int         pLen      = 0;
@@ -376,8 +384,8 @@ void ldPaginationEntityMapLinkHeader(LdEntityMap* mapP, int offset, int limit, i
   if ((hasPrev == false) && (hasMore == false))
     return;
 
-  if (limit <= 0)
-    limit = 20;
+  if (limit <= 0)                                   // limit=0 is count-only: no pages (as ldPaginationLinkHeaderAt)
+    return;
 
   int   pSize = 256;
   int   pLen  = 0;
