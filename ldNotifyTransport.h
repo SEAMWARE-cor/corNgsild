@@ -56,6 +56,35 @@ extern void ldNotifyTransportSet(LdNotifyTransportHas hasFn, LdNotifyTransportSe
 
 // -----------------------------------------------------------------------------
 //
+// LdNotifyMessage - one message of a transport whose messages have headers and a key (Kafka)
+//
+// What the envelope has as "metadata" is in headersJson, and body is the Notification alone
+//
+typedef struct LdNotifyMessage
+{
+  const char*  uri;
+  const char*  body;
+  const char*  key;                // NULL: none
+  const char*  headersJson;        // an object of strings, as JSON text
+  const char*  notifierInfoJson;   // as LdNotifyTransportSend's
+} LdNotifyMessage;
+
+typedef bool (*LdNotifyMessageSend)(const LdNotifyMessage* messageP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotifyMessageSet - install the application's hooks for such transports (once, at startup)
+//
+// hasFn - is this URI's scheme one of them? Its messages then go to sendFn, not to ldNotifyTransportSet's
+//
+extern void ldNotifyMessageSet(LdNotifyTransportHas hasFn, LdNotifyMessageSend sendFn);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldNotifyIsHttp - "http://" or "https://"
 //
 extern bool ldNotifyIsHttp(const char* uri);
@@ -80,6 +109,10 @@ extern bool ldNotifyTransportHas(const char* uri);
 // receiverInfo  - CorArray of {key, value}, each copied into "metadata"
 // notifierInfo  - CorArray of {key, value}, handed to the transport as JSON text
 //
+// To a transport with message headers (ldNotifyMessageSet) the Notification goes alone: the metadata, and NGSILD-Tenant
+// when the tenant is not the default (corNgsild.tenantName), are the message's headers; its key is notifierInfo's
+// Kafka-Key, or the id of the entity when the Notification has one entity.
+//
 // Returns true on success; failures are counted by the caller, as for HTTP.
 //
 extern bool ldNotifyTransportSend(const char* uri,
@@ -98,7 +131,9 @@ extern bool ldNotifyTransportSend(const char* uri,
 //
 // body          - the notification as its receiver reads it
 // notifierInfo  - CorArray of {key, value}, handed to the transport as JSON text
+// headers       - CorObject of strings, the message's headers on a transport that has them; NULL: none
+// key           - the message's key on such a transport; NULL: notifierInfo's Kafka-Key, or none
 //
-extern bool ldNotifyTransportSendBare(const char* uri, const char* body, CorNode* notifierInfo);
+extern bool ldNotifyTransportSendBare(const char* uri, const char* body, CorNode* notifierInfo, CorNode* headers, const char* key);
 
 #endif  // CORNGSILD_LDNOTIFYTRANSPORT_H_

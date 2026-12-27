@@ -200,7 +200,8 @@ static bool pernotSendNotification(LdPernotItem* itemP, CorNode* entityArray, Co
     if (ctxUrl != NULL)
       snprintf(tLink, sizeof(tLink), "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"", ctxUrl);
 
-    return ldNotifyTransportSend(itemP->endpointUri, body, "application/json", (tLink[0] != 0) ? tLink : NULL, itemP->receiverInfo, NULL);
+    corNgsild.tenantName = itemP->tenantName;   // a message header on a transport that has them
+    return ldNotifyTransportSend(itemP->endpointUri, body, "application/json", (tLink[0] != 0) ? tLink : NULL, itemP->receiverInfo, itemP->notifierInfo);
   }
 
   // Send via HTTP

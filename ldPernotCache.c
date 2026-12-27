@@ -341,6 +341,11 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
   if (riP != NULL && riP->type == CorArray)
     itemP->receiverInfo = riP;
 
+  // § 5.2.6.6.1 endpoint.notifierInfo — KeyValuePair[], the settings of a transport that is not HTTP
+  CorNode* niP = (endpointP != NULL) ? corTreeLookup(endpointP, "notifierInfo") : NULL;
+  if ((niP != NULL) && (niP->type == CorArray))
+    itemP->notifierInfo = niP;
+
   // § 5.2.6.7.3 notification.join + notification.joinLevel — linked-entity retrieval (§ 7.7)
   CorNode* joinP     = (notifP != NULL) ? corTreeLookup(notifP, "join") : NULL;
   CorNode* joinLevelP = (notifP != NULL) ? corTreeLookup(notifP, "joinLevel") : NULL;

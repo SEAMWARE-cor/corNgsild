@@ -76,6 +76,7 @@ typedef struct LdPernotItem
   uint64_t               modifiedAt;      // the subscription's modifiedAt, epoch ns (0: none) - a failure before it (a PATCH since) runs no cooldown
   int                    timeoutMs;       // notification.endpoint.timeout  (§ 5.2.6.6.1) in ms; 0 = use 10s default
   CorNode*               receiverInfo;    // notification.endpoint.receiverInfo (§ 5.2.6.6.1) — Array of {key, value} from subTree, NULL if none
+  CorNode*               notifierInfo;    // notification.endpoint.notifierInfo (§ 5.2.6.6.1) - the transport's settings (MQTT-QoS, Kafka-...), NULL if none
   char*                  notifJoin;       // notification.join (§ 5.2.6.7.3) — "flat" / "inline" / "@none" / NULL = absent
   int                    notifJoinLevel;  // notification.joinLevel (§ 5.2.6.7.3) — depth; 0 = absent (use spec default 1)
 

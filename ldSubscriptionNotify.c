@@ -1186,12 +1186,12 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 
 #if COR_WITH_NGSIV2_FORMATS
   //
-  // An NGSIv2 custom notification (x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom): the whole entity, as it is before the
+  // An NGSIv2 custom notification (x-ngsiv2-httpCustom, -mqttCustom, -kafkaCustom): the whole entity, as it is before the
   // projections below (every attribute, every metadata, the previous values) - the context of its template's macros
   //
   CorNode* v2ContextP = NULL;
 
-  if (ldFormatIsV2(itemP->format) && ((itemP->v2HttpCustom != NULL) || (itemP->v2MqttCustom != NULL)))
+  if (ldFormatIsV2(itemP->format) && ((itemP->v2HttpCustom != NULL) || (itemP->v2MqttCustom != NULL) || (itemP->v2KafkaCustom != NULL)))
     v2ContextP = corTreeClone(corRest.kallocP, entityClone);
 #endif
 
@@ -1427,7 +1427,7 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
 #endif
 
   //
-  // A custom notification (x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom) may name its own URL - an MQTT one its topic
+  // A custom notification (x-ngsiv2-httpCustom, -mqttCustom, -kafkaCustom) may name its own URL - an MQTT or Kafka one its topic
   //
   const char* url = ((v2BodyP != NULL) && (v2BodyP->url != NULL)) ? v2BodyP->url : itemP->endpointUri;
 
@@ -1443,7 +1443,14 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
     bool ok;
 
     if (v2BodyP != NULL)
-      ok = ldNotifyTransportSendBare(url, (body != NULL) ? body : "", itemP->notifierInfo);
+    {
+      CorNode* headersP = corTreeObject(corRest.kallocP, NULL);     // for a transport that has headers (Kafka)
+
+      for (int ix = 0; ix < v2BodyP->headerN; ix++)
+        corTreeChildAdd(headersP, corTreeString(corRest.kallocP, (char*) v2BodyP->headerNameV[ix], (char*) v2BodyP->headerValueV[ix]));
+
+      ok = ldNotifyTransportSendBare(url, (body != NULL) ? body : "", itemP->notifierInfo, headersP, v2BodyP->key);
+    }
     else
       ok = ldNotifyTransportSend(url, (body != NULL) ? body : "", contentType, link, itemP->receiverInfo, itemP->notifierInfo);
 

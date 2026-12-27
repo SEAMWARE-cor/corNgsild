@@ -64,9 +64,17 @@
 //
 // Each item must be {key:string, value:string}. MQTT-QoS must be 0/1/2;
 // MQTT-Version must be mqtt3.1.1 or mqtt5.0; MQTT-Retain (an extension) true or false.
+// Kafka (an extension): Kafka-User, Kafka-Password and Kafka-SASL-Mechanism go together, and with a
+// Kafka-Security-Protocol that authenticates; Kafka-Key is any string.
 //
 static bool checkNotifierInfo(CorNode* niP)
 {
+  bool kafkaUser      = false;
+  bool kafkaPassword  = false;
+  bool kafkaMechanism = false;
+  bool kafkaSasl      = false;     // a Kafka-Security-Protocol with authentication ...
+  bool kafkaNoSasl    = false;     // ... and one without
+
   ARRAY_CHECK(niP, "Invalid Subscription", "'notification.endpoint.notifierInfo' must be an array");
 
   for (CorNode* kvP = niP->value.head; kvP != NULL; kvP = kvP->next)
@@ -117,7 +125,73 @@ static bool checkNotifierInfo(CorNode* niP)
         return false;
       }
     }
+    else if (strcasecmp(kP->value.s, "Kafka-SASL-Mechanism") == 0)
+    {
+      if ((strcmp(vP->value.s, "PLAIN") != 0) && (strcmp(vP->value.s, "SCRAM-SHA-256") != 0) && (strcmp(vP->value.s, "SCRAM-SHA-512") != 0))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'Kafka-SASL-Mechanism' must be 'PLAIN', 'SCRAM-SHA-256' or 'SCRAM-SHA-512'");
+        return false;
+      }
+      kafkaMechanism = true;
+    }
+    else if (strcasecmp(kP->value.s, "Kafka-Security-Protocol") == 0)
+    {
+      if ((strcmp(vP->value.s, "SASL_SSL") == 0) || (strcmp(vP->value.s, "SASL_PLAINTEXT") == 0))
+        kafkaSasl = true;
+      else if ((strcmp(vP->value.s, "SSL") != 0) && (strcmp(vP->value.s, "PLAINTEXT") != 0))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+                "'Kafka-Security-Protocol' must be 'PLAINTEXT', 'SSL', 'SASL_PLAINTEXT' or 'SASL_SSL'");
+        return false;
+      }
+      else
+        kafkaNoSasl = true;
+    }
+    else if (strcasecmp(kP->value.s, "Kafka-User") == 0)
+      kafkaUser = true;
+    else if (strcasecmp(kP->value.s, "Kafka-Password") == 0)
+      kafkaPassword = true;
     // Other keys: accept transparently (forward to subscriber broker as-is).
+  }
+
+  if ((kafkaUser != kafkaPassword) || (kafkaUser != kafkaMechanism) || (kafkaSasl && (kafkaUser == false)) || (kafkaNoSasl && kafkaUser))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+            "'notification.endpoint.notifierInfo': Kafka-User, Kafka-Password and Kafka-SASL-Mechanism go together, with Kafka-Security-Protocol "
+            "SASL_SSL (the default) or SASL_PLAINTEXT");
+    return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// checkKafkaUri - kafka://host[:port][,host[:port]]*/topic: the servers to begin with, and Kafka's own rule for a topic's
+//                 name (1-249 of A-Z a-z 0-9 . _ -, not "." nor "..")
+//
+static bool checkKafkaUri(const char* uri)
+{
+  const char* servers = &uri[8];
+  const char* slash   = strchr(servers, '/');
+  const char* topic   = (slash != NULL) ? &slash[1] : "";
+  size_t      len     = strlen(topic);
+
+  if (corUriHasUserinfo(uri) == true)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+            "'notification.endpoint.uri': a kafka:// URI has no user information - Kafka-User and Kafka-Password go in 'notification.endpoint.notifierInfo'");
+    return false;
+  }
+
+  if ((slash == NULL) || (slash == servers) || (len == 0) || (len > 249) || (strcmp(topic, ".") == 0) || (strcmp(topic, "..") == 0) ||
+      (strspn(topic, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") != len))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+            "'notification.endpoint.uri' must be kafka://host[:port][,host[:port]]/topic - a topic is 1-249 of A-Z a-z 0-9 . _ -");
+    return false;
   }
 
   return true;
@@ -312,6 +386,9 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
         return false;
       }
 
+      if ((strncmp(childP->value.s, "kafka://", 8) == 0) && (checkKafkaUri(childP->value.s) == false))
+        return false;
+
       //
       // An http(s) URI has no user information (RFC 9110 4.2.4) - nothing would send it: every notification would
       // fail. The receiver's credentials go in receiverInfo (Authorization). MQTT's binding has them in the URI.
@@ -350,7 +427,7 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
       receiverInfoP = childP;  // validated after the loop, once acceptP is known (member order-independent)
     }
 #if COR_WITH_NGSIV2_FORMATS
-    else if ((ldTermId(childP) == CorTermV2HttpCustom) || (ldTermId(childP) == CorTermV2MqttCustom))
+    else if ((ldTermId(childP) == CorTermV2HttpCustom) || (ldTermId(childP) == CorTermV2MqttCustom) || (ldTermId(childP) == CorTermV2KafkaCustom))
     {
       //
       // NGSIv2's custom notification (ldNotifyV2.h), over HTTP or MQTT: the NGSIv2 API plugin renders it, and checks it
@@ -756,15 +833,18 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
   // checked merged
   //
   //
-  // ... and with its scheme: x-ngsiv2-httpCustom on http[s]://, x-ngsiv2-mqttCustom on mqtt[s]://; one of them
+  // ... and with its scheme: x-ngsiv2-httpCustom on http[s]://, x-ngsiv2-mqttCustom on mqtt[s]://, x-ngsiv2-kafkaCustom on
+  // kafka://; one of them
   //
   CorNode* hcP  = ((endpointP != NULL) && (endpointP->type == CorObject)) ? corTreeLookup(endpointP, "x-ngsiv2-httpCustom") : NULL;
   CorNode* mcP  = ((endpointP != NULL) && (endpointP->type == CorObject)) ? corTreeLookup(endpointP, "x-ngsiv2-mqttCustom") : NULL;
+  CorNode* kcP  = ((endpointP != NULL) && (endpointP->type == CorObject)) ? corTreeLookup(endpointP, "x-ngsiv2-kafkaCustom") : NULL;
   CorNode* uriP = ((endpointP != NULL) && (endpointP->type == CorObject)) ? corTreeLookup(endpointP, "uri") : NULL;
 
-  if (complete && ((hcP != NULL) || (mcP != NULL)))
+  if (complete && ((hcP != NULL) || (mcP != NULL) || (kcP != NULL)))
   {
-    const char* name = (hcP != NULL) ? "x-ngsiv2-httpCustom" : "x-ngsiv2-mqttCustom";
+    const char* name   = (hcP != NULL) ? "x-ngsiv2-httpCustom" : (mcP != NULL) ? "x-ngsiv2-mqttCustom" : "x-ngsiv2-kafkaCustom";
+    const char* scheme = (hcP != NULL) ? "http" : (mcP != NULL) ? "mqtt" : "kafka";
 
     if ((formatP == NULL) || (formatP->type != CorString) || (strncmp(formatP->value.s, "x-ngsiv2-", sizeof("x-ngsiv2-") - 1) != 0))
     {
@@ -772,17 +852,16 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
       return false;
     }
 
-    if ((hcP != NULL) && (mcP != NULL))
+    if ((hcP != NULL) + (mcP != NULL) + (kcP != NULL) > 1)
     {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint': x-ngsiv2-httpCustom and x-ngsiv2-mqttCustom - one of them");
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint': x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom and x-ngsiv2-kafkaCustom - one of them");
       return false;
     }
 
-    bool mqtt = (uriP != NULL) && (uriP->type == CorString) && (strncmp(uriP->value.s, "mqtt", 4) == 0);
-
-    if ((mcP != NULL) != mqtt)
+    if ((uriP == NULL) || (uriP->type != CorString) || (strncmp(uriP->value.s, scheme, strlen(scheme)) != 0))
     {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.%s' goes with an %s endpoint uri", name, (mcP != NULL) ? "mqtt[s]://" : "http[s]://");
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.%s' goes with an %s endpoint uri", name,
+              (kcP != NULL) ? "kafka://" : (mcP != NULL) ? "mqtt[s]://" : "http[s]://");
       return false;
     }
   }
