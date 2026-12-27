@@ -35,7 +35,7 @@
 // -----------------------------------------------------------------------------
 //
 // LdNotifyBody - one notification to send: its body, the headers it carries - and, for a custom notification
-// (x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom), where and how
+// (x-ngsiv2-httpCustom, x-ngsiv2-mqttCustom, x-ngsiv2-kafkaCustom), where and how
 //
 typedef struct LdNotifyBody
 {
@@ -49,6 +49,7 @@ typedef struct LdNotifyBody
   const char**  headerNameV;
   const char**  headerValueV;
   int           headerN;
+  const char*   key;            // Kafka: the message's key; NULL: the endpoint's Kafka-Key, or none
 } LdNotifyBody;
 
 

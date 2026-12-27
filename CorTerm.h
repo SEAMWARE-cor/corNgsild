@@ -350,6 +350,9 @@ typedef enum CorTerm
   // COR_WITH_NGSIV2_FORMATS): kept verbatim
   CorTermV2MqttCustom,                     // x-ngsiv2-mqttCustom
 
+  // The same over Kafka (a kafka:// notification.endpoint's member): the topic, the headers and the payload templates
+  CorTermV2KafkaCustom,                    // x-ngsiv2-kafkaCustom
+
   // A Subscription's JEXL condition, as NGSIv2's subject.condition.jexlExpression: an entity notifies only if the
   // expression is true for it (ldSubV2JexlMatch, ldNotifyV2.h) - a core term at startup (ldExtensionTermsAdd,
   // COR_WITH_NGSIV2_FORMATS)

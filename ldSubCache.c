@@ -664,6 +664,10 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   if ((mcP != NULL) && (mcP->type == CorObject))
     itemP->v2MqttCustom = mcP;
 
+  CorNode* kcP = (endpointP != NULL) ? corTreeLookup(endpointP, "x-ngsiv2-kafkaCustom") : NULL;
+  if ((kcP != NULL) && (kcP->type == CorObject))
+    itemP->v2KafkaCustom = kcP;
+
   // § 5.2.6.6.1 endpoint.notifierInfo — KeyValuePair[] used by transport-
   // specific protocol parameters (e.g. MQTT-QoS, MQTT-Version per TS 104-243 § 5.2).
   CorNode* niP = (endpointP != NULL) ? corTreeLookup(endpointP, "notifierInfo") : NULL;
