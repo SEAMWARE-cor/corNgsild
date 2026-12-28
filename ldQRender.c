@@ -145,6 +145,8 @@ static const char* storageEncode(const char* iri, CorAlloc* allocP)
 //
 // ldCompactOrEncode - compact an IRI against the @context, URL-encode if uncompactable
 //
+// For a URL (qGrammarOnly false) a short name is encoded too when it needs to be: @vocab makes a name of anything.
+//
 const char* ldCompactOrEncode(const char* iri, CorLdContext* contextP, CorAlloc* allocP, bool qGrammarOnly)
 {
   // The STORED form of a q (ldQRenderStored, see storageEncode)
@@ -162,7 +164,12 @@ const char* ldCompactOrEncode(const char* iri, CorLdContext* contextP, CorAlloc*
   // any result that is itself still an IRI (urn:, http://, https://) — a
   // future corLdCompact change that re-emits an IRI form mustn't slip past.
   if (compacted != NULL && compacted != iri && corLdAlreadyExpanded(compacted) == false)
+  {
+    if ((qGrammarOnly == false) && (compacted[strspn(compacted, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~:")] != 0))
+      return urlEncode(compacted, allocP, false);
+
     return compacted;
+  }
 
   // Can't compact — percent-encode the IRI. In a response body only the
   // q-grammar chars are encoded; for a forward URL the whole IRI is encoded.

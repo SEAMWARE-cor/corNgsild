@@ -186,6 +186,21 @@ COR_TEST(theNameInTheUrl)
 
 
 
+// Whatever a name holds, it stays one segment of the path
+COR_TEST(anOddName)
+{
+  init();
+  testContext();
+  TestPeer*   aP  = source("{}", "");
+  const char* iri = "https://uri.etsi.org/ngsi-ld/default-context/a/b\r\nX-One: 1";
+  ldDiscoveryForwardType(J("[]"), cacheP, iri, iri, NULL);
+  COR_CHECK(asked(aP, "/ngsi-ld/v1/types/a%2Fb%0D%0AX-One%3A%201?hops=7"));
+  COR_CHECK(testPeerHeader(aP, 0, "X-One") == NULL);
+  done();
+}
+
+
+
 // A long name is asked for as it is
 COR_TEST(aLongName)
 {
