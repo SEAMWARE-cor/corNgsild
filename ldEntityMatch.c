@@ -290,6 +290,10 @@ static CorNode* getAttrValue(CorNode* entityP, const char* attrName)
   if (flatValueP != NULL)
     return flatValueP;
 
+  CorNode* flatObjectP = corTreeLookup(wrapperP, "object");
+  if (flatObjectP != NULL)
+    return flatObjectP;
+
   // DB-model nested shape: wrapper.firstChild → instance object → "value"
   CorNode* instP = wrapperP->value.head;
   if (instP == NULL || instP->type != CorObject)
@@ -528,7 +532,107 @@ static bool temporalCompare(LdQTerm* term, CorNode* valueP, LdTemporalForm form)
 
 // -----------------------------------------------------------------------------
 //
-// matchTerm - evaluate a single LdQTerm against an entity
+// valueCompare - a term against a value that is no time
+//
+// A store keeps a time as an integer, so qLeafCompare takes an integer for one: against a DateTime, a number in the
+// entity is of another type (§ 7.2.3.3 - only != matches)
+//
+static bool valueCompare(LdQTerm* term, CorNode* valueP)
+{
+  if ((valueP->type == CorInt) && ((term->valueType == LdQDateTime) || (term->valueType == LdQDateRange) || (term->quotedTime == true)))
+    return (term->op == LdQUnequal);
+
+  return qLeafCompare(term, valueP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// isTimeMember - a member that a store keeps as a time (int64 nanoseconds), and that is no attribute
+//
+static bool isTimeMember(const char* name)
+{
+  return (strcmp(name, LD_VOCAB_OBSERVED_AT) == 0) || (strcmp(name, LD_VOCAB_EXPIRES_AT) == 0) || (strcmp(name, LD_VOCAB_CREATED_AT) == 0) || (strcmp(name, LD_VOCAB_MODIFIED_AT) == 0);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// valuePathMatch - the "[...]" of a term (§ 7.2.3): INTO the value, through opaque member names, from the segment 'ix' on
+//
+// 1/0: the term holds or not. -1: the value has no such path.
+//
+// In an array of JSON objects the member is that of "at least one of the JSON Objects" (§ 7.2.3.4 items 8 and 9): any
+// object may satisfy a positive operator, all that have the member must satisfy a negative one - as for the instances
+// of an attribute.
+//
+static int valuePathMatch(LdQTerm* term, CorNode* valueP, int ix, bool isLanguageMap, bool negative)
+{
+  if (ix == term->valuePathN)
+  {
+    if (term->op == LdQExists)     return 1;
+    if (term->op == LdQNotExists)  return 0;
+    return valueCompare(term, valueP);
+  }
+
+  if ((valueP->type == CorArray) && (isLanguageMap == false))
+  {
+    int result = -1;
+
+    for (CorNode* itemP = valueP->value.head; itemP != NULL; itemP = itemP->next)
+    {
+      int itemResult = (itemP->type == CorObject) ? valuePathMatch(term, itemP, ix, false, negative) : -1;
+
+      if (itemResult == -1)
+        continue;
+      if (itemResult != (int) negative)      // a positive term that holds, a negative one that does not: settled
+        return itemResult;
+      result = itemResult;
+    }
+
+    return result;
+  }
+
+  if (valueP->type != CorObject)
+    return -1;
+
+  if (strcmp(term->valuePathV[ix], "*") == 0)
+  {
+    //
+    // § 7.2.3.4 item 5 - "[*]" (no natural language specified) matches across
+    // ALL keys of a LanguageProperty's languageMap: the term matches if ANY
+    // key's value satisfies the comparison; for the negative operators
+    // (!= / notPattern) EVERY key must satisfy it (mirroring the array
+    // "no element matches" semantics). A "*" segment is terminal.
+    //
+    // "*" is for a LanguageProperty only (API call 2026-11-10: a rule outside the grammar). On anything
+    // else - a Property with a compound value, "*" deeper in the path - the path does not resolve.
+    //
+    if (isLanguageMap == false)
+      return -1;
+
+    if (term->op == LdQExists)    return (valueP->value.head != NULL);
+    if (term->op == LdQNotExists) return (valueP->value.head == NULL);
+
+    for (CorNode* langP = valueP->value.head; langP != NULL; langP = langP->next)
+    {
+      if (qLeafCompare(term, langP) != negative)
+        return !negative;
+    }
+    return negative;
+  }
+
+  valueP = corTreeLookup(valueP, term->valuePathV[ix]);
+  return (valueP == NULL) ? -1 : valuePathMatch(term, valueP, ix + 1, false, negative);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// matchTermOnInstance - evaluate a single LdQTerm against an entity
 //
 static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
 {
@@ -543,25 +647,9 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
     CorNode* tsP = corTreeLookup(entityP, term->attr);
     if (term->op == LdQExists)    return (tsP != NULL);
     if (term->op == LdQNotExists) return (tsP == NULL);
-    if ((tsP != NULL) && (tsP->type == CorInt) && (term->valueType == LdQDateRange))
-      return qLeafCompare(term, tsP);
-
-    bool asTime = (term->valueType == LdQDateTime) || (term->quotedTime == true);   // a quoted DateTime too
-    if (tsP == NULL || tsP->type != CorInt || asTime == false)
+    if ((tsP == NULL) || (tsP->type != CorInt))
       return false;
-
-    long long e = tsP->value.i;
-    long long q = (term->valueType == LdQDateTime) ? term->value.ns : term->quotedNs;
-    switch (term->op)
-    {
-    case LdQEqual:     return e == q;
-    case LdQUnequal:   return e != q;
-    case LdQGreater:   return e >  q;
-    case LdQLess:      return e <  q;
-    case LdQGreaterEq: return e >= q;
-    case LdQLessEq:    return e <= q;
-    default:           return false;
-    }
+    return temporalCompare(term, tsP, LdTemporalDateTime);
   }
 
   //
@@ -623,64 +711,32 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
       attrIsRelationshipAt(containerP, leafName, (containerP == entityP) ? instIx : 0))
     return false;
 
-  //
-  // § 7.2.3 "[...]" — descend INTO the value through opaque member names.
-  //
-  for (int i = 0; i < term->valuePathN; i++)
+  if (term->valuePathN > 0)
   {
-    if (valueP->type != CorObject)
-      return (term->op == LdQNotExists);
+    bool isLanguageMap = (strcmp(term->valuePathV[0], "*") == 0) &&
+                         attrIsLanguagePropertyAt(containerP, leafName, (containerP == entityP) ? instIx : 0);
+    bool negative      = (term->op == LdQUnequal) || (term->op == LdQNotPattern) || (term->op == LdQNotExists);
+    int  result        = valuePathMatch(term, valueP, 0, isLanguageMap, negative);
 
-    // § 7.2.3.4 item 5 — "[*]" (no natural language specified) matches across
-    // ALL keys of a LanguageProperty's languageMap: the term matches if ANY
-    // key's value satisfies the comparison; for the negative operators
-    // (!= / notPattern) EVERY key must satisfy it (mirroring the array
-    // "no element matches" semantics). A "*" segment is terminal.
-    if (strcmp(term->valuePathV[i], "*") == 0)
-    {
-      //
-      // "*" is for a LanguageProperty only (API call 2026-11-10: a rule outside the grammar). On anything
-      // else - a Property with a compound value, "*" deeper in the path - the path does not resolve: the
-      // same answer as a missing segment, a not-exists term TRUE, every other term FALSE.
-      //
-      if ((i != 0) || (attrIsLanguagePropertyAt(containerP, leafName, (containerP == entityP) ? instIx : 0) == false))
-        return (term->op == LdQNotExists);
-
-      if (term->op == LdQExists)    return (valueP->value.head != NULL);
-      if (term->op == LdQNotExists) return (valueP->value.head == NULL);
-
-      bool negative = (term->op == LdQUnequal) || (term->op == LdQNotPattern);
-      for (CorNode* langP = valueP->value.head; langP != NULL; langP = langP->next)
-      {
-        bool m = qLeafCompare(term, langP);
-        if (negative && !m) return false;   // ALL keys must satisfy != / notPattern
-        if (!negative && m) return true;    // ANY key satisfies the positive op
-      }
-      return negative;   // positive: no key matched → false; negative: all matched → true
-    }
-
-    valueP = corTreeLookup(valueP, term->valuePathV[i]);
-    if (valueP == NULL)
-      return (term->op == LdQNotExists);
+    return (result == -1) ? (term->op == LdQNotExists) : (result == 1);
   }
 
-  if (term->op == LdQExists)
-    return true;
-  if (term->op == LdQNotExists)
-    return false;  // the attribute/path resolved, so not-exists is false
-
   //
-  // A user-defined TemporalProperty's value is a time (an int64): it compares with times only
+  // A user-defined TemporalProperty's value is a time (an int64): it compares with times only. So do the times of an
+  // entity and of an attribute
   //
-  if ((valueP->type == CorInt) && (term->valuePathN == 0) && (term->memberLeaf == false))
+  if ((valueP->type == CorInt) && (term->memberLeaf == false))
   {
+    if (isTimeMember(leafName) == true)
+      return temporalCompare(term, valueP, LdTemporalDateTime);
+
     LdTemporalForm form = temporalFormAt(containerP, leafName, (containerP == entityP) ? instIx : 0);
 
     if (form != LdTemporalNone)
       return temporalCompare(term, valueP, form);
   }
 
-  return qLeafCompare(term, valueP);
+  return valueCompare(term, valueP);
 }
 
 
@@ -1001,29 +1057,6 @@ static bool qLeafCompare(LdQTerm* term, CorNode* valueP)
       }
     }
 
-  case LdQNoValue:
-    if (term->op == LdQPattern && valueP->type == CorString)
-    {
-      regex_t re;
-      if (regcomp(&re, term->value.s, REG_EXTENDED | REG_NOSUB) == 0)
-      {
-        bool m = (regexec(&re, valueP->value.s, 0, NULL, 0) == 0);
-        regfree(&re);
-        return m;
-      }
-    }
-    else if (term->op == LdQNotPattern && valueP->type == CorString)
-    {
-      regex_t re;
-      if (regcomp(&re, term->value.s, REG_EXTENDED | REG_NOSUB) == 0)
-      {
-        bool m = (regexec(&re, valueP->value.s, 0, NULL, 0) != 0);
-        regfree(&re);
-        return m;
-      }
-    }
-    return false;
-
   case LdQRange:
     //
     // An array target: any element inside the interval satisfies it, the way
@@ -1121,17 +1154,6 @@ static bool qLeafCompare(LdQTerm* term, CorNode* valueP)
       else if ((itemType == LdQBool) && (valueP->type == CorBoolean))
       {
         if (valueP->value.b == (strcmp(term->value.list.values[i], "true") == 0))
-          return (term->op == LdQEqual);
-      }
-      else if ((itemType == LdQDateTime) && (valueP->type == CorInt))
-      {
-        if ((long long) valueP->value.i == (long long) ldIsoToNanoseconds(term->value.list.values[i]))
-          return (term->op == LdQEqual);
-      }
-      else if ((itemType == LdQString) && (valueP->type == CorInt) && (term->value.list.quotedTimeV != NULL) && term->value.list.quotedTimeV[i])
-      {
-        // a quoted DateTime against a time: as the unquoted one
-        if ((long long) valueP->value.i == (long long) ldIsoToNanoseconds(term->value.list.values[i]))
           return (term->op == LdQEqual);
       }
     }

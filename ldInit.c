@@ -8,7 +8,8 @@
 // 
 //
 #include <stdbool.h>                                     // bool
-#include <string.h>                                      // strcmp, strstr, strlen, strrchr
+#include <stdint.h>                                      // int64_t
+#include <string.h>                                      // strcmp, strstr, strrchr
 
 #include "corBase/corLibLog.h"                         // COR_LIB_*
 #include "corTree/CorNode.h"                           // CorNode
@@ -19,6 +20,7 @@
 #include "corNgsild/ldError.h"                            // ldError
 #include "corNgsild/ldCheckDateTime.h"                    // ldCheckDateTime
 #include "corNgsild/ldCheckUri.h"                         // ldCheckUri
+#include "corNgsild/ldTemporalValue.h"                    // ldTemporalValueParse
 #include "corNgsild/LdProblem.h"                          // LD_ERROR_BAD_REQUEST_DATA
 #include "corNgsild/ldHooks.h"                            // ldHooksRegister
 #include "corNgsild/ldInit.h"                             // Own interface
@@ -227,16 +229,16 @@ bool ldTypedValueCheck(const char* subject, const char* datatype, CorNode* value
 
   if (datatypeMatches(datatype, "date"))
   {
-    if (valueP->type != CorString || valueP->value.s == NULL || strlen(valueP->value.s) != 10
-        || valueP->value.s[4] != '-' || valueP->value.s[7] != '-')
+    int64_t ns;
+    if (valueP->type != CorString || !ldTemporalValueParse(LdTemporalDate, valueP->value.s, &ns))
       return valueError(attrContext, subject, datatype, "a valid xsd:date (YYYY-MM-DD)");
     return true;
   }
 
   if (datatypeMatches(datatype, "time"))
   {
-    if (valueP->type != CorString || valueP->value.s == NULL
-        || strlen(valueP->value.s) < 8 || valueP->value.s[2] != ':' || valueP->value.s[5] != ':')
+    int64_t ns;
+    if (valueP->type != CorString || !ldTemporalValueParse(LdTemporalTime, valueP->value.s, &ns))
       return valueError(attrContext, subject, datatype, "a valid xsd:time (HH:MM:SS)");
     return true;
   }

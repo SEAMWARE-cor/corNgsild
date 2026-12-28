@@ -48,7 +48,7 @@ static bool isKeywordAttr(CorNode* nodeP)
 {
   CorTerm term = ldTermId(nodeP);
 
-  return (term == CorTermId) || (term == CorTermType);
+  return (term == CorTermId) || (term == CorTermType) || ((nodeP->name != NULL) && (strcmp(nodeP->name, "@context") == 0));
 }
 
 

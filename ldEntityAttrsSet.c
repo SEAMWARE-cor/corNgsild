@@ -120,53 +120,10 @@ static inline bool isNgsildNull(const CorNode* nodeP)
 
 // -----------------------------------------------------------------------------
 //
-// instanceValueIsNull - true if an instance object's "value" is the null-marker
-//
-// After ldApiEntityToDbModel, every instance's payload key is "value"
-// (Property.value, Relationship.object, LanguageProperty.languageMap, ...
-// all normalized).
-//
-// Two shapes count as null:
-//   - bare string  "value": "urn:ngsi-ld:null"   (Property, Relationship,
-//                                                 GeoProperty, ...)
-//   - LanguageProperty:  "value": { "@none": "urn:ngsi-ld:null" }
-//     per § 5.4.1 — the languageMap container's @none entry carries the
-//     marker; presence of that single entry means the attribute is being
-//     deleted.
-//
-static bool instanceValueIsNull(CorNode* instP)
-{
-  if (instP == NULL || instP->type != CorObject)
-    return false;
-
-  CorNode* valP = corTreeLookup(instP, "value");
-  if (valP == NULL)
-    return false;
-
-  if (isNgsildNull(valP))
-    return true;
-
-  if (valP->type == CorObject)
-  {
-    CorNode* noneP = corTreeLookup(valP, "@none");
-    if (isNgsildNull(noneP))
-      return true;
-  }
-
-  return false;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
 // bumpModifiedAt - set modifiedAt on an object (replace in-place or add)
 //
 static void bumpModifiedAt(CorNode* objP, uint64_t ts, CorAlloc* allocP)
 {
-  if (objP == NULL || objP->type != CorObject)
-    return;
-
   CorNode* mP = corTreeLookup(objP, LD_VOCAB_MODIFIED_AT);
   if (mP != NULL)
   {
@@ -185,9 +142,6 @@ static void bumpModifiedAt(CorNode* objP, uint64_t ts, CorAlloc* allocP)
 //
 static void stampCreatedAtIfMissing(CorNode* objP, uint64_t ts, CorAlloc* allocP)
 {
-  if (objP == NULL || objP->type != CorObject)
-    return;
-
   if (corTreeLookup(objP, LD_VOCAB_CREATED_AT) == NULL)
     corTreeChildAdd(objP, corTreeInteger(allocP, LD_VOCAB_CREATED_AT, (long long) ts));
 }
@@ -227,84 +181,63 @@ static void addReportEntry(LdMergeReport* reportP, const char* attrName,
 
 // -----------------------------------------------------------------------------
 //
-// applyType - union fragment's type values into target's type
+// stringsAdd - the strings of a node (a String, or an array of them) that arrayP does not have yet, at its end
 //
-// target's "type" may be CorString (single) or CorArray. Fragment's likewise.
-// Result is CorString if only one value, else a CorArray containing all
-// unique values.
-//
-static void applyType(CorNode* target, CorNode* fragType, CorAlloc* allocP)
+static void stringsAdd(CorNode* arrayP, CorNode* fromP, CorAlloc* allocP)
 {
-  if (fragType == NULL)
+  CorNode* itemP = (fromP->type == CorArray) ? fromP->value.head : fromP;
+
+  while (itemP != NULL)
+  {
+    bool present = (itemP->type != CorString);
+
+    for (CorNode* p = arrayP->value.head; (p != NULL) && (present == false); p = p->next)
+      present = (strcmp(p->value.s, itemP->value.s) == 0);
+
+    if (present == false)
+      corTreeChildAdd(arrayP, corTreeString(allocP, NULL, itemP->value.s));
+
+    itemP = (fromP->type == CorArray) ? itemP->next : NULL;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// stringsUnion - the union of a member of the target and one of the fragment: a String or an array of Strings, each
+//
+// One string is a String, not an array of one (§ 5.2.7 for scope). A target without the member gets a copy of the
+// fragment's.
+//
+static void stringsUnion(CorNode* target, const char* name, CorNode* fragP, CorAlloc* allocP)
+{
+  CorNode* targetMemberP = corTreeLookup(target, name);
+
+  if (targetMemberP == NULL)
+  {
+    CorNode* cloneP = corTreeClone(allocP, fragP);
+
+    ldNodeRename(cloneP, (char*) name);
+    corTreeChildAdd(target, cloneP);
     return;
-
-  CorNode* tType = corTreeLookup(target, "type");
-
-  //
-  // Normalize target->type to a CorArray so we can append without caring
-  // about the prior shape. Restore to CorString at the end if only one.
-  //
-  if (tType == NULL)
-  {
-    // Fragment's type becomes target's type wholesale (clone).
-    CorNode* clone = corTreeClone(allocP, fragType);
-    ldNodeRename(clone, (char*) "type");
-    corTreeChildAdd(target, clone);
-    return;
   }
 
-  // Collect existing values into an array form
-  CorNode* arrayP = corTreeArray(allocP, "type");
-  if (tType->type == CorString)
-  {
-    corTreeChildAdd(arrayP, corTreeString(allocP, NULL, tType->value.s));
-  }
-  else if (tType->type == CorArray)
-  {
-    for (CorNode* c = tType->value.head; c != NULL; c = c->next)
-      if (c->type == CorString)
-        corTreeChildAdd(arrayP, corTreeString(allocP, NULL, c->value.s));
-  }
+  CorNode* arrayP = corTreeArray(allocP, name);
 
-  // Union in the fragment values (skip duplicates)
-  const char* toAdd[32];
-  int         toAddN = 0;
-  if (fragType->type == CorString)
-  {
-    toAdd[toAddN++] = fragType->value.s;
-  }
-  else if (fragType->type == CorArray)
-  {
-    for (CorNode* c = fragType->value.head; c != NULL; c = c->next)
-      if (c->type == CorString && toAddN < 32)
-        toAdd[toAddN++] = c->value.s;
-  }
+  stringsAdd(arrayP, targetMemberP, allocP);
+  stringsAdd(arrayP, fragP, allocP);
+  removeChild(target, targetMemberP, allocP);
 
-  for (int i = 0; i < toAddN; i++)
+  CorNode* firstP = arrayP->value.head;
+  if ((firstP != NULL) && (firstP->next == NULL))
   {
-    bool present = false;
-    for (CorNode* c = arrayP->value.head; c != NULL; c = c->next)
-      if (c->type == CorString && strcmp(c->value.s, toAdd[i]) == 0) { present = true; break; }
-    if (!present)
-      corTreeChildAdd(arrayP, corTreeString(allocP, NULL, toAdd[i]));
-  }
-
-  // Replace target.type
-  removeChild(target, tType, allocP);
-
-  // Count elements in arrayP
-  int n = 0;
-  for (CorNode* c = arrayP->value.head; c != NULL; c = c->next) n++;
-
-  if (n == 1)
-  {
-    CorNode* only = arrayP->value.head;
-    corTreeChildAdd(target, corTreeString(allocP, "type", only->value.s));
+    corTreeChildAdd(target, corTreeString(allocP, name, firstP->value.s));
+    if (allocP == NULL)          // a malloc'd tree (the store's own): the array is not part of it
+      corTreeFree(arrayP);
   }
   else
-  {
     corTreeChildAdd(target, arrayP);
-  }
 }
 
 
@@ -319,9 +252,6 @@ static void applyType(CorNode* target, CorNode* fragType, CorAlloc* allocP)
 //
 static void applyExpiresAt(CorNode* target, CorNode* fragExpiresAt, CorAlloc* allocP)
 {
-  if (fragExpiresAt == NULL)
-    return;
-
   CorNode* tExpiresAt = corTreeLookup(target, LD_VOCAB_EXPIRES_AT);
 
   if (isNgsildNull(fragExpiresAt))
@@ -350,9 +280,6 @@ static void applyExpiresAt(CorNode* target, CorNode* fragExpiresAt, CorAlloc* al
 //
 static void applyScope(CorNode* target, CorNode* fragScope, bool overwrite, CorAlloc* allocP)
 {
-  if (fragScope == NULL)
-    return;
-
   CorNode* tScope = corTreeLookup(target, LD_VOCAB_SCOPE);
 
   //
@@ -368,62 +295,10 @@ static void applyScope(CorNode* target, CorNode* fragScope, bool overwrite, CorA
     return;
   }
 
-  if (overwrite || tScope == NULL)
-  {
-    if (tScope != NULL)
-      removeChild(target, tScope, allocP);
+  if (overwrite && (tScope != NULL))
+    removeChild(target, tScope, allocP);
 
-    CorNode* clone = corTreeClone(allocP, fragScope);
-    ldNodeRename(clone, (char*) LD_VOCAB_SCOPE);
-    corTreeChildAdd(target, clone);
-    return;
-  }
-
-  //
-  // Union: merge fragment scope values into target scope (string or array).
-  //
-  CorNode* arrayP = corTreeArray(allocP, LD_VOCAB_SCOPE);
-  if (tScope->type == CorString)
-    corTreeChildAdd(arrayP, corTreeString(allocP, NULL, tScope->value.s));
-  else if (tScope->type == CorArray)
-    for (CorNode* c = tScope->value.head; c != NULL; c = c->next)
-      if (c->type == CorString)
-        corTreeChildAdd(arrayP, corTreeString(allocP, NULL, c->value.s));
-
-  const char* toAdd[32];
-  int         toAddN = 0;
-  if (fragScope->type == CorString)
-    toAdd[toAddN++] = fragScope->value.s;
-  else if (fragScope->type == CorArray)
-    for (CorNode* c = fragScope->value.head; c != NULL; c = c->next)
-      if (c->type == CorString && toAddN < 32)
-        toAdd[toAddN++] = c->value.s;
-
-  for (int i = 0; i < toAddN; i++)
-  {
-    bool present = false;
-    for (CorNode* c = arrayP->value.head; c != NULL; c = c->next)
-      if (c->type == CorString && strcmp(c->value.s, toAdd[i]) == 0) { present = true; break; }
-    if (!present)
-      corTreeChildAdd(arrayP, corTreeString(allocP, NULL, toAdd[i]));
-  }
-
-  removeChild(target, tScope, allocP);
-
-  //
-  // § 5.2.7: scope is "a String or Array of Strings" — a single scope renders
-  // as a bare String, not a one-element Array. Collapse when the union left
-  // exactly one value (e.g. target "/x" ∪ fragment "/x").
-  //
-  CorNode* firstP = arrayP->value.head;
-  if ((firstP != NULL) && (firstP->next == NULL))
-  {
-    corTreeChildAdd(target, corTreeString(allocP, LD_VOCAB_SCOPE, firstP->value.s));
-    if (allocP == NULL)          // a malloc'd tree (the store's own): the array is not part of it
-      corTreeFree(arrayP);
-  }
-  else
-    corTreeChildAdd(target, arrayP);
+  stringsUnion(target, LD_VOCAB_SCOPE, fragScope, allocP);
 }
 
 
@@ -447,11 +322,9 @@ void ldEntityAttrsSet(CorNode* target, CorNode* fragment,
   //
   for (CorNode* fP = fragment->value.head; fP != NULL; fP = fP->next)
   {
-    if (fP->name == NULL)
-      continue;
     if (ldTermId(fP) == CorTermType)
     {
-      applyType(target, fP, targetAllocP);
+      stringsUnion(target, "type", fP, targetAllocP);
       anyChange = true;
       // Signal the entity-level type change to the DB plugin via the
       // merge report so the surgical $set picks it up. Without this,
@@ -516,25 +389,39 @@ void ldEntityAttrsSet(CorNode* target, CorNode* fragment,
       //
       // New attribute — clone the wrapper with all its dsKey instances.
       // Stamp createdAt/modifiedAt on every instance.
+      // An instance that is the NGSI-LD Null has nothing to remove here.
       //
-      CorNode* clone = corTreeClone(targetAllocP, fAttrP);
-      for (CorNode* instP = clone->value.head; instP != NULL; instP = instP->next)
+      CorNode* newP = NULL;
+      for (CorNode* instP = fAttrP->value.head; instP != NULL; instP = instP->next)
       {
-        if (instP->type != CorObject)
+        if ((instP->type != CorObject) || ldFragmentInstanceNull(instP))
           continue;
-        stampCreatedAtIfMissing(instP, ts, targetAllocP);
-        bumpModifiedAt(instP, ts, targetAllocP);
-      }
-      corTreeChildAdd(target, clone);
 
-      addReportEntry(reportP, fAttrP->name, "attributeCreated", NULL);
-      anyChange = true;
+        if (newP == NULL)
+        {
+          newP = corTreeObject(targetAllocP, fAttrP->name);
+          newP->termId = fAttrP->termId;
+        }
+
+        CorNode* cloneP = ldFragmentInstanceClone(instP, targetAllocP);
+        stampCreatedAtIfMissing(cloneP, ts, targetAllocP);
+        bumpModifiedAt(cloneP, ts, targetAllocP);
+        corTreeChildAdd(newP, cloneP);
+      }
+
+      if (newP != NULL)
+      {
+        corTreeChildAdd(target, newP);
+        addReportEntry(reportP, fAttrP->name, "attributeCreated", NULL);
+        anyChange = true;
+      }
       continue;
     }
 
     //
     // Existing attribute — set or append per dsKey instance.
     //
+    bool     changed  = false;
     CorNode* preClone = NULL;
     if (reportP != NULL)
       preClone = preValueOf(target, tAttrP);
@@ -564,18 +451,23 @@ void ldEntityAttrsSet(CorNode* target, CorNode* fragment,
       // attributeDeleted so subscriptions with notificationTrigger
       // ["attributeDeleted"] match (ETSI 046_22_*).
       //
-      if (instanceValueIsNull(fInstP))
+      if (ldFragmentInstanceNull(fInstP))
       {
         if (tInstP != NULL)
+        {
           removeChild(tAttrP, tInstP, targetAllocP);
+          changed = true;
+        }
         fInstP = nextInst;
         continue;
       }
 
+      changed = true;
+
       if (tInstP == NULL)
       {
         // Add this dsKey instance
-        CorNode* clone = corTreeClone(targetAllocP, fInstP);
+        CorNode* clone = ldFragmentInstanceClone(fInstP, targetAllocP);
         stampCreatedAtIfMissing(clone, ts, targetAllocP);
         bumpModifiedAt(clone, ts, targetAllocP);
         corTreeChildAdd(tAttrP, clone);
@@ -589,7 +481,7 @@ void ldEntityAttrsSet(CorNode* target, CorNode* fragment,
                                 ? oldCreatedAt->value.i
                                 : (long long) ts;
 
-        CorNode* newInst = corTreeClone(targetAllocP, fInstP);
+        CorNode* newInst = ldFragmentInstanceClone(fInstP, targetAllocP);
         // Make sure newInst has createdAt (from old) and modifiedAt=ts
         CorNode* nCreated = corTreeLookup(newInst, LD_VOCAB_CREATED_AT);
         if (inherited == true)
@@ -616,6 +508,9 @@ void ldEntityAttrsSet(CorNode* target, CorNode* fragment,
 
       fInstP = nextInst;
     }
+
+    if (changed == false)       // only the NGSI-LD Null of instances that are not there
+      continue;
 
     // The attr wrapper (dsKey-keyed map) holds no timestamps — only
     // individual instances do, which were stamped above. If every

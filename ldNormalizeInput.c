@@ -476,8 +476,6 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
   }
 
   // ---  Object children  ---
-  if (attrP->type != CorObject)
-    return true;
 
   //
   // A Service Description stored in the entity (ldServiceDescription.h): not a Property - opaque here,

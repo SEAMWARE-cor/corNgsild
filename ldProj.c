@@ -51,9 +51,12 @@ static LdProjItem* itemNew(CorAlloc* kaP, const char* nameStart, int nameLen)
 //
 // Advances *pP past the consumed input. Stops at end-of-string or at a
 // closing '}'. Returns the head of the list (NULL on syntax error, with
-// *errMsgP set).
+// *errMsgP set). A list may be empty, but an orOp is always followed by a term.
 //
-static LdProjItem* parseList(char** pP, CorAlloc* kaP, const char** errMsgP)
+// level: how many LinkedEntityTerms it is inside. Each is a call of this function, so their number is limited - far
+// beyond any join.
+//
+static LdProjItem* parseList(char** pP, CorAlloc* kaP, const char** errMsgP, int level)
 {
   LdProjItem* head = NULL;
   LdProjItem* tail = NULL;
@@ -65,7 +68,7 @@ static LdProjItem* parseList(char** pP, CorAlloc* kaP, const char** errMsgP)
     while (*p == ' ' || *p == '\t')
       p++;
 
-    if (*p == 0 || *p == '}')
+    if ((head == NULL) && (*p == 0 || *p == '}'))
       break;
 
     // Read attribute name: anything up to ',' '|' '{' '}' or end.
@@ -90,8 +93,14 @@ static LdProjItem* parseList(char** pP, CorAlloc* kaP, const char** errMsgP)
     // Optional sub-projection: '{' ProjectionTerm '}'
     if (*p == '{')
     {
+      if (level == 64)
+      {
+        *errMsgP = "too many levels in projection";
+        return NULL;
+      }
+
       p++;  // consume '{'
-      itemP->child = parseList(&p, kaP, errMsgP);
+      itemP->child = parseList(&p, kaP, errMsgP, level + 1);
       if (itemP->child == NULL && *errMsgP != NULL)
         return NULL;
       if (itemP->child == NULL)
@@ -132,7 +141,7 @@ static LdProjItem* parseList(char** pP, CorAlloc* kaP, const char** errMsgP)
 //
 LdProjItem* ldProjectionParse(char* value, CorAlloc* kaP, const char** errMsgP)
 {
-  static const char* noErr = NULL;
+  const char* noErr = NULL;
   if (errMsgP == NULL)
     errMsgP = &noErr;
   *errMsgP = NULL;
@@ -141,9 +150,9 @@ LdProjItem* ldProjectionParse(char* value, CorAlloc* kaP, const char** errMsgP)
     return NULL;
 
   char*       p    = value;
-  LdProjItem* head = parseList(&p, kaP, errMsgP);
+  LdProjItem* head = parseList(&p, kaP, errMsgP, 0);
 
-  if (head != NULL && *p != 0)
+  if (*errMsgP == NULL && *p != 0)
   {
     *errMsgP = "trailing characters in projection";
     return NULL;

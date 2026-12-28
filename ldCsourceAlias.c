@@ -35,6 +35,9 @@ const char* ldCsourceAliasForTenant(const char* tenant, CorAlloc* kaP)
   int   tenantLen = strlen(tenant);
   char* aliasP    = (char*) corAlloc(kaP, baseLen + 1 + tenantLen + 1);
 
+  if (aliasP == NULL)
+    return NULL;
+
   strcpy(aliasP, ldCsourceAliasBase);
   aliasP[baseLen] = ':';
   strcpy(aliasP + baseLen + 1, tenant);

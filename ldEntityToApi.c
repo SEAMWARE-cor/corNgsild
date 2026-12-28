@@ -82,9 +82,6 @@ static bool isValueKey(CorNode* nodeP)
 //
 static void timestampsToIsoStrings(CorNode* objP, CorAlloc* allocP)
 {
-  if (objP == NULL || objP->type != CorObject)
-    return;
-
   for (CorNode* childP = objP->value.head; childP != NULL; childP = childP->next)
   {
     if (childP->type == CorInt &&
@@ -255,9 +252,6 @@ static void restoreValueKey(CorNode* instP, bool collapseSingletonArrays, CorAll
 //
 static int childCount(CorNode* containerP)
 {
-  if (containerP->type != CorObject && containerP->type != CorArray)
-    return 0;
-
   int count = 0;
 
   for (CorNode* p = containerP->value.head; p != NULL; p = p->next)
@@ -354,9 +348,6 @@ void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
       ldNodeRename(instP, childP->name);
       instP->next = nextP;
       corTreeChildReplace(entityP, childP, instP);
-
-      if (entityP->value.tail == childP)
-        entityP->value.tail = instP;
     }
     else if (nInstances > 1)
     {
@@ -387,9 +378,6 @@ void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
 
       arrayP->next = nextP;
       corTreeChildReplace(entityP, childP, arrayP);
-
-      if (entityP->value.tail == childP)
-        entityP->value.tail = arrayP;
     }
 
     childP = nextP;
