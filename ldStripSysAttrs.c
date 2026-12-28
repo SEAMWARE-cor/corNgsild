@@ -71,7 +71,7 @@ static void stripObject(CorNode* objectP, bool inAttr)
       corTreeChildRemove(objectP, childP);
     else if (childP->type == CorObject && childP->name != NULL && ((inAttr == false) || !isValueKey(childP)))
       stripObject(childP, true);
-    else if ((childP->type == CorArray) && ((inAttr == true) || (childP->name == NULL) || (strcmp(childP->name, "expiresAtHistory") != 0)))
+    else if ((childP->type == CorArray) && (childP->name != NULL) && ((inAttr == true) ? !isValueKey(childP) : (strcmp(childP->name, "expiresAtHistory") != 0)))
     {
       for (CorNode* itemP = childP->value.head; itemP != NULL; itemP = itemP->next)
         stripObject(itemP, true);
@@ -115,6 +115,6 @@ void ldStripSysAttrs(CorNode* treeP)
   else if (treeP->type == CorArray)
   {
     for (CorNode* itemP = treeP->value.head; itemP != NULL; itemP = itemP->next)
-      stripObject(itemP, false);
+      stripObject(itemP, isAttribute(itemP));                // entities - or the instances of an attribute
   }
 }
