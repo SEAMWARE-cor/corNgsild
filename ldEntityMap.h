@@ -65,7 +65,7 @@ extern int ldEntityMapEntriesDrop(LdEntityMapStore* storeP, LdEntityMap* mapP, L
 // ldEntityMapLookup - find a map by ID
 extern LdEntityMap* ldEntityMapLookup(LdEntityMapStore* storeP, const char* mapId);
 
-// ldEntityMapRemove - remove and free a map by ID
+// ldEntityMapRemove - remove a map by ID, freed with its last reference; false if there is none, or only one that has expired
 extern bool ldEntityMapRemove(LdEntityMapStore* storeP, const char* mapId);
 
 // ldEntityMapSetExpiresAt - overwrite a map's expiresAt (§ 14.3)
