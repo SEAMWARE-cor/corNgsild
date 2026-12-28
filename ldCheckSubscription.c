@@ -418,6 +418,16 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
         return false;
       }
     }
+    else if ((ldTermId(childP) == CorTermTimeout) || (ldTermId(childP) == CorTermCooldown))
+    {
+      // § 5.2.6.6.1 - milliseconds, a Number greater than 0
+      if (((childP->type != CorInt) && (childP->type != CorFloat)) || (((childP->type == CorInt) ? (double) childP->value.i : childP->value.f) <= 0))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.endpoint.%s' must be a number greater than 0",
+                (ldTermId(childP) == CorTermTimeout) ? "timeout" : "cooldown");
+        return false;
+      }
+    }
     else if (ldTermId(childP) == CorTermNotifierInfo)
     {
       if (!checkNotifierInfo(childP)) return false;
@@ -469,6 +479,25 @@ static bool checkEndpoint(CorNode* endpointP, bool complete)
 
 // -----------------------------------------------------------------------------
 //
+// isGeometryProperty - is it "geometryProperty", as sent or expanded by the @context (not a core term)?
+//
+static bool isGeometryProperty(const char* name)
+{
+  if (name == NULL)
+    return false;
+
+  if (strcmp(name, "geometryProperty") == 0)
+    return true;
+
+  const char* longName = corLdExpand(corNgsild.contextP, "geometryProperty", &corRest.kalloc, NULL, NULL);
+
+  return (longName != NULL) && (strcmp(name, longName) == 0);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // checkNotification - validate the "notification" object
 //
 static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFormat* notifFormatP)
@@ -495,7 +524,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
     {
       DUPLICATE_CHECK(endpointP, "notification.endpoint", childP);
     }
-    else if (ldTermId(childP) == CorTermFormat || ldTermId(childP) == CorTermFormat)
+    else if (ldTermId(childP) == CorTermFormat)
     {
       DUPLICATE_CHECK(formatP, "notification.format", childP);
       STRING_CHECK(childP, "Invalid Subscription", "'notification.format' must be a string");
@@ -541,7 +570,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
           *notifFormatP = fmt;
       }
     }
-    else if (ldTermId(childP) == CorTermAttributes || ldTermId(childP) == CorTermAttributes)
+    else if (ldTermId(childP) == CorTermAttributes)
     {
       DUPLICATE_CHECK(attributesP, "notification.attributes", childP);
       ARRAY_CHECK(childP, "Invalid Subscription", "'notification.attributes' must be an array");
@@ -603,9 +632,7 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
         }
       }
     }
-    else if ((childP->name != NULL) &&
-             ((strcmp(childP->name, "geometryProperty") == 0) ||
-              (strcmp(childP->name, corLdExpand(corNgsild.contextP, "geometryProperty", &corRest.kalloc, NULL, NULL)) == 0)))   // not a core term: expanded by the @context
+    else if (isGeometryProperty(childP->name) == true)
     {
       DUPLICATE_CHECK(geometryPropertyP, "notification.geometryProperty", childP);
       if ((childP->type != CorString) || (childP->value.s[0] == 0))
@@ -664,6 +691,31 @@ static bool checkNotification(CorNode* notifP, bool complete, bool merged, LdFor
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
                 "'notification.showChanges' must be a boolean");
+        return false;
+      }
+    }
+    else if (ldTermId(childP) == CorTermSysAttrs)
+    {
+      if (childP->type != CorBoolean)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.sysAttrs' must be a boolean");
+        return false;
+      }
+    }
+    else if (ldTermId(childP) == CorTermJoin)
+    {
+      if ((childP->type != CorString) ||
+          ((strcmp(childP->value.s, "flat") != 0) && (strcmp(childP->value.s, "inline") != 0) && (strcmp(childP->value.s, "@none") != 0)))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.join' must be 'flat', 'inline' or '@none'");
+        return false;
+      }
+    }
+    else if (ldTermId(childP) == CorTermJoinLevel)
+    {
+      if ((childP->type != CorInt) || (childP->value.i <= 0))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'notification.joinLevel' must be a positive integer");
         return false;
       }
     }
@@ -922,6 +974,11 @@ static bool checkEntitiesArray(CorNode* entitiesP)
   if (entCount > 0)
   {
     corNgsild.subEntityTypeExprsV = (LdTypeExpr**) calloc(entCount, sizeof(LdTypeExpr*));
+    if (corNgsild.subEntityTypeExprsV == NULL)
+    {
+      ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "out of memory checking 'entities'");
+      return false;
+    }
     corNgsild.subEntityTypeExprsN = entCount;
   }
 
@@ -1191,10 +1248,6 @@ static bool checkGeoQ(CorNode* geoQP, bool complete, CorAlloc* kaP)
 
 // -----------------------------------------------------------------------------
 //
-// ldCheckSubscription -
-//
-// -----------------------------------------------------------------------------
-//
 // temporalQCheck - a Context Source Registration Subscription's temporalQ (§ 5.2.6.5.2, TemporalParams § 5.2.6.7.4):
 // what it is matched with - a registration's observationInterval / managementInterval (§ 12.3.3.4) - takes timerel
 // (before, after, between), timeAt, endTimeAt (between: mandatory, after timeAt) and timeproperty (observedAt,
@@ -1266,6 +1319,10 @@ static bool temporalQCheck(CorNode* temporalQP)
 
 
 
+// -----------------------------------------------------------------------------
+//
+// ldCheckSubscription -
+//
 bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFormatP, CorAlloc* kaP)
 {
   OBJECT_CHECK(subP, "Invalid Subscription", "Subscription payload must be a JSON object");
@@ -1531,6 +1588,8 @@ bool ldCheckSubscription(CorNode* subP, LdOp op, bool merged, LdFormat* notifFor
           ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription", "'datasetId' items must be strings");
           return false;
         }
+        if ((strcmp(dsP->value.s, "@none") != 0) && (ldCheckUri(dsP->value.s) == false))
+          return false;
       }
     }
     else if (term == CorTermJsonldContext)
