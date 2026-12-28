@@ -672,6 +672,17 @@ static CorNode* cloneToAdd(CorNode* patchP, MergeLevel level, bool inValues, Cor
 
 // -----------------------------------------------------------------------------
 //
+// ldFragmentInstanceNull - see header
+//
+bool ldFragmentInstanceNull(CorNode* instanceP)
+{
+  return removesSubAttr(instanceP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // rfc7396Merge - apply RFC 7396 merge with NGSI-LD null semantics
 //
 // Recursively merges patchP into targetP, both CorObjects. Returns true if
@@ -875,6 +886,17 @@ static bool scopeReplace(CorNode* target, CorNode* fragScope, CorAlloc* targetAl
 static MergeLevel instanceLevel(CorNode* instanceP)
 {
   return ldServiceDescriptionIs(instanceP) ? MergeService : MergeAttribute;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldFragmentInstanceClone - see header
+//
+CorNode* ldFragmentInstanceClone(CorNode* instanceP, CorAlloc* allocP)
+{
+  return cloneToAdd(instanceP, instanceLevel(instanceP), false, allocP);
 }
 
 
