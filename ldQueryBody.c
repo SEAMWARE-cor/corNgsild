@@ -328,13 +328,38 @@ static void collectFromGeoQ(CorNode* geoQ)
   if (geometry    != NULL && geometry->type    == CorString) ldParamHook("geometry",   geometry->value.s);
   if (geoproperty != NULL && geoproperty->type == CorString) ldParamHook("geoproperty", geoproperty->value.s);
 
-  if (coords != NULL)
+  if ((coords != NULL) && (coords->type == CorString))     // "JSON Array or String": as the URL parameter
+    ldParamHook("coordinates", coords->value.s);
+  else if (coords != NULL)
   {
     int   bufSize = corJsonFastRenderSize(coords) + 1;
     char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
     corJsonFastRender(coords, buf);
     ldParamHook("coordinates", buf);
   }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// numberParam - a number as the URL parameter it stands for; true: it is a number
+//
+// 2.0 is 2, and 1.5 is what the parameter's own check refuses.
+//
+static bool numberParam(CorNode* nodeP)
+{
+  char buf[32];
+
+  if (nodeP->type == CorInt)
+    snprintf(buf, sizeof(buf), "%lld", nodeP->value.i);
+  else if (nodeP->type == CorFloat)
+    snprintf(buf, sizeof(buf), "%.15g", nodeP->value.f);
+  else
+    return false;
+
+  ldParamHook(nodeP->name, buf);
+  return true;
 }
 
 
@@ -411,12 +436,8 @@ bool ldQueryBodyToParams(CorNode* bodyP)
           if (csv != NULL)
             ldParamHook(tP->name, csv);
         }
-        else if (tP->type == CorInt)
-        {
-          char buf[32];
-          snprintf(buf, sizeof(buf), "%lld", tP->value.i);
-          ldParamHook(tP->name, buf);
-        }
+        else
+          numberParam(tP);
       }
       continue;
     }
@@ -436,7 +457,8 @@ bool ldQueryBodyToParams(CorNode* bodyP)
     if (ldTermId(fP) == CorTermAttrs ||
         ldTermId(fP) == CorTermPick ||
         ldTermId(fP) == CorTermOmit ||
-        ldTermId(fP) == CorTermDatasetId)
+        ldTermId(fP) == CorTermDatasetId ||
+        strcmp(fP->name, "containedBy") == 0)
     {
       const char* joined = arrayJoin(fP);
       if (joined != NULL)
@@ -466,13 +488,8 @@ bool ldQueryBodyToParams(CorNode* bodyP)
       continue;
     }
 
-    if (fP->type == CorInt)
-    {
-      char buf[32];
-      snprintf(buf, sizeof(buf), "%lld", fP->value.i);
-      ldParamHook(fP->name, buf);
+    if (numberParam(fP) == true)
       continue;
-    }
 
     // Anything else (temporalQ, aggrParams, ordering, ...) — not yet
     // wired through URL-param-style handling; silently skipped.

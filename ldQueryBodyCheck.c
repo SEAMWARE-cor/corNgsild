@@ -340,20 +340,20 @@ static bool uriArrayCheck(CorNode* arrayP, const char* what)
 
 // -----------------------------------------------------------------------------
 //
-// attrsCheck - each member of the Query 'attrs' array is a non-empty string
+// stringsCheck - each member of an array of the Query (attrs, pick, omit, containedBy) is a non-empty string
 //
-static bool attrsCheck(CorNode* attrsP)
+static bool stringsCheck(CorNode* arrayP, const char* what)
 {
-  for (CorNode* attrP = attrsP->value.head; attrP != NULL; attrP = attrP->next)
+  for (CorNode* itemP = arrayP->value.head; itemP != NULL; itemP = itemP->next)
   {
-    if (attrP->type != CorString)
+    if (itemP->type != CorString)
     {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Not a JSON String", "attrs array member");
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Not a JSON String", "%s array member", what);
       return false;
     }
-    if (attrP->value.s[0] == 0)
+    if (itemP->value.s[0] == 0)
     {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Empty String", "attrs array member");
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Empty String", "%s array member", what);
       return false;
     }
   }
@@ -462,7 +462,14 @@ bool ldQueryBodyCheck(void)
   CorNode* datasetIdP = findField(fieldV, fields, "datasetId");
 
   if (entitiesP != NULL && entitiesCheck(entitiesP) == false)  return false;
-  if (attrsP    != NULL && attrsCheck(attrsP)        == false)  return false;
+
+  const char* stringsV[] = { "attrs", "pick", "omit", "containedBy" };
+  for (unsigned int ix = 0; ix < sizeof(stringsV) / sizeof(stringsV[0]); ix++)
+  {
+    CorNode* arrayP = findField(fieldV, fields, stringsV[ix]);
+    if ((arrayP != NULL) && (stringsCheck(arrayP, stringsV[ix]) == false))
+      return false;
+  }
 
   // attrs is the deprecated synonym for pick: with pick or omit it is contradictory - said in the body's words
   // (the URL's check, ldParamsValidate, would name ?attrs= and ?pick=, parameters the request does not have)
