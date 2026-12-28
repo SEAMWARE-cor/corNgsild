@@ -279,6 +279,62 @@ static bool jsonTypedCoreTerm(const char* name)
 
 
 
+// -----------------------------------------------------------------------------
+//
+// nameCompare - qsort's, of member names
+//
+static int nameCompare(const void* aP, const void* bP)
+{
+  return strcmp(*(const char* const*) aP, *(const char* const*) bP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// duplicateInMany - a name that two of the members from memberP on have; NULL: none, or no memory to say so
+//
+// For an object of many members: sorted, as comparing each with each takes seconds for a hundred thousand
+//
+static const char* duplicateInMany(CorNode* memberP, bool* noMemoryP)
+{
+  int members = 0;
+
+  for (CorNode* p = memberP; p != NULL; p = p->next)
+    ++members;
+
+  const char** nameV = (const char**) malloc(members * sizeof(char*));
+
+  if (nameV == NULL)
+  {
+    *noMemoryP = true;
+    return NULL;
+  }
+
+  int names = 0;
+
+  for (CorNode* p = memberP; p != NULL; p = p->next)
+  {
+    if (p->name != NULL)
+      nameV[names++] = p->name;
+  }
+
+  qsort(nameV, names, sizeof(char*), nameCompare);
+
+  const char* dupName = NULL;
+
+  for (int i = 1; (i < names) && (dupName == NULL); i++)
+  {
+    if (strcmp(nameV[i - 1], nameV[i]) == 0)
+      dupName = nameV[i];
+  }
+
+  free(nameV);
+  return dupName;
+}
+
+
+
 //
 // rawInputProblem - ldRawInputCheck's walk, quiet: RAW_OK, or what is wrong (*dupNameP: the duplicate member)
 //
@@ -296,8 +352,21 @@ static int rawInputProblem(CorNode* nodeP, bool checkEmpty, const char** dupName
 
   if (nodeP->type == CorObject)
   {
+    int members = 0;
+
     for (CorNode* aP = nodeP->value.head; aP != NULL; aP = aP->next)
     {
+      if (++members == 64)                              // the rest is compared in one go
+      {
+        bool noMemory = false;
+
+        *dupNameP = duplicateInMany(aP, &noMemory);
+        if (*dupNameP != NULL)
+          return RAW_DUPLICATE;
+        if (noMemory == false)
+          break;
+      }
+
       for (CorNode* bP = aP->next; bP != NULL; bP = bP->next)
       {
         if ((aP->name != NULL) && (bP->name != NULL) && (strcmp(aP->name, bP->name) == 0))
