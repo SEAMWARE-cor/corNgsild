@@ -16,8 +16,41 @@
 #include "corTree/corTreeClone.h"                        // corTreeClone
 
 #include "corNgsild/CorNgsild.h"                         // corNgsild (geoJsonGeomForced)
+#include "corNgsild/LdVocab.h"                           // LD_VOCAB_GEOJSON_PREFIX
+#include "corNgsild/ldTypes.h"                           // ldAttrTypeFromString
 #include "corNgsild/ldTermId.h"                          // ldNodeRename
 #include "corNgsild/ldToGeoJson.h"                        // Own interface
+
+
+
+// -----------------------------------------------------------------------------
+//
+// isGeometry - a GeoJSON geometry: its "type" is one of the geometry types, and it has "coordinates"
+//
+// TS 104-175 § 5.2.6.4.5: all GeoJSON geometries are allowed except GeometryCollection.
+//
+static bool isGeometry(CorNode* nodeP)
+{
+  CorNode* typeP = corTreeLookup(nodeP, "type");         // NULL also if it is no object
+
+  if ((typeP == NULL) || (typeP->type != CorString) || (corTreeLookup(nodeP, "coordinates") == NULL))
+    return false;
+
+  static const char* typeV[] = { "Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon" };
+
+  const char*        type    = typeP->value.s;
+
+  if (strncmp(type, LD_VOCAB_GEOJSON_PREFIX, LD_VOCAB_GEOJSON_PREFIX_LEN) == 0)   // expanded: from a Context Source
+    type = &type[LD_VOCAB_GEOJSON_PREFIX_LEN];
+
+  for (unsigned int ix = 0; ix < sizeof(typeV) / sizeof(typeV[0]); ix++)
+  {
+    if (strcmp(type, typeV[ix]) == 0)
+      return true;
+  }
+
+  return false;
+}
 
 
 
@@ -30,9 +63,9 @@
 //   simplified:  "location": { "type": "Point", "coordinates": [...] }      (after keyValues collapse)
 //
 // In simplified the wrapping GeoProperty has already been stripped — the
-// attr is the geometry. Distinguish by looking for a `value` sub-object;
-// if absent and the attr itself has GeoJSON shape (`type` is one of the
-// geometry types + `coordinates`), use the attr directly.
+// attr is the geometry. Distinguish by looking for a `value`.
+//
+// § 5.3.3.2: no such GeoProperty, or a value that is no GeoJSON geometry - NULL.
 //
 static CorNode* extractGeometry(CorNode* entityP, const char* geoPropName, CorAlloc* allocP)
 {
@@ -67,29 +100,18 @@ static CorNode* extractGeometry(CorNode* entityP, const char* geoPropName, CorAl
     return NULL;
 
   CorNode* valueP = corTreeLookup(attrP, "value");
+  if (valueP != NULL)
+  {
+    CorNode* attrTypeP = corTreeLookup(attrP, "type");      // not there in the concise format
 
-  if (valueP != NULL && valueP->type == CorObject)
-    return corTreeClone(allocP, valueP);
+    if ((attrTypeP != NULL) && ((attrTypeP->type != CorString) || (ldAttrTypeFromString(attrTypeP->value.s) != LdAttrGeoProperty)))
+      return NULL;
 
-  // Simplified — the attribute IS the geometry. Cheap shape check: a
-  // GeoJSON geometry has a string `type` whose value is one of the
-  // standard geometry kinds.
-  CorNode* typeP = corTreeLookup(attrP, "type");
-  if (typeP == NULL || typeP->type != CorString)
-    return NULL;
+    return (isGeometry(valueP) == true) ? corTreeClone(allocP, valueP) : NULL;
+  }
 
-  // TS 104-175 § 5.2.6.4.5: all GeoJSON geometries are allowed
-  // except GeometryCollection.
-  const char* t = typeP->value.s;
-  if (strcmp(t, "Point")           != 0 &&
-      strcmp(t, "MultiPoint")      != 0 &&
-      strcmp(t, "LineString")      != 0 &&
-      strcmp(t, "MultiLineString") != 0 &&
-      strcmp(t, "Polygon")         != 0 &&
-      strcmp(t, "MultiPolygon")    != 0)
-    return NULL;
-
-  return corTreeClone(allocP, attrP);
+  // Simplified — the attribute IS the geometry
+  return (isGeometry(attrP) == true) ? corTreeClone(allocP, attrP) : NULL;
 }
 
 
