@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // 
 //
+#include <limits.h>                                      // INT_MAX
 #include <stdio.h>                                       // snprintf
 #include <stdint.h>                                      // uint64_t
 #include <string.h>                                      // strcmp, strlen
@@ -17,6 +18,7 @@
 #include "corNgsild/CorNgsild.h"                         // corNgsild
 #include "corNgsild/ldParams.h"                           // LD_PARAM_LIMIT, LD_PARAM_OFFSET
 #include "corRest/CorRestIn.h"                      // corAcceptParse, CorMimeType
+#include "corRest/corRestOutHeader.h"                  // corRestOutHeaderAdd
 #include "corRest/corRestUrlValueEncode.h"             // corRestUrlValueEncode
 
 #include "corNgsild/LdEntityMap.h"                        // LdEntityMap
@@ -188,12 +190,7 @@ static char* linkQueryString(uint64_t skipMask, uint64_t extSkipMask, int* lenP)
 //
 static void linkHeaderAdd(char* value)
 {
-  if (corRest.out.headerCount < corRest.out.headerSize)
-  {
-    corRest.out.headerV[corRest.out.headerCount].key   = (char*) "Link";
-    corRest.out.headerV[corRest.out.headerCount].value = value;
-    corRest.out.headerCount++;
-  }
+  corRestOutHeaderAdd("Link", value);
 }
 
 
@@ -208,7 +205,9 @@ static void linkHeaderAdd(char* value)
 //
 void ldPaginationLinkHeader(bool hasMore)
 {
-  ldPaginationLinkHeaderAt(hasMore, corNgsild.offset + corNgsild.limit);
+  int nextOffset = (corNgsild.offset > INT_MAX - corNgsild.limit) ? INT_MAX : corNgsild.offset + corNgsild.limit;
+
+  ldPaginationLinkHeaderAt(hasMore, nextOffset);
 }
 
 
@@ -320,11 +319,11 @@ void ldPaginationSeekLinkHeader(uint64_t extSkipMask, const char* nextParam, con
 
 // -----------------------------------------------------------------------------
 //
-// linkParamAppend - "&key=value" (value encoded) into buf, unless key is already in it or is pagination's
+// linkParamAppend - "&key=value" (value encoded) into buf, unless key is empty, already in it or pagination's
 //
 static void linkParamAppend(char** bufP, int* lenP, int* sizeP, const char* key, const char* value)
 {
-  if ((strcmp(key, "entityMap") == 0) || (strcmp(key, "limit") == 0) || (strcmp(key, "offset") == 0) || (strcmp(key, "entityMapLifetime") == 0))
+  if ((key[0] == 0) || (strcmp(key, "entityMap") == 0) || (strcmp(key, "limit") == 0) || (strcmp(key, "offset") == 0) || (strcmp(key, "entityMapLifetime") == 0))
     return;
 
   // Already there? "&key=" at the start or after another parameter
@@ -449,12 +448,7 @@ void ldPaginationEntityMapLinkHeader(LdEntityMap* mapP, int offset, int limit, i
                      path, mapId, params, limit, lastOffset, mediaType);
   }
 
-  if (corRest.out.headerCount < corRest.out.headerSize)
-  {
-    corRest.out.headerV[corRest.out.headerCount].key   = (char*) "Link";
-    corRest.out.headerV[corRest.out.headerCount].value = buf;
-    corRest.out.headerCount++;
-  }
+  linkHeaderAdd(buf);
 }
 
 
@@ -537,10 +531,5 @@ void ldTemporalPaginationLinkHeader(bool hasMore, int pageLimit)
                      corRest.in.urlPath, params, offsetN + pageLimit, deeperRel, mediaType);
   }
 
-  if (corRest.out.headerCount < corRest.out.headerSize)
-  {
-    corRest.out.headerV[corRest.out.headerCount].key   = (char*) "Link";
-    corRest.out.headerV[corRest.out.headerCount].value = buf;
-    corRest.out.headerCount++;
-  }
+  linkHeaderAdd(buf);
 }
