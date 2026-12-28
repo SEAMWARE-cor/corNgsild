@@ -29,7 +29,9 @@ static LdPernotCache*    cacheP;
 static LdPeriodicTickFn  tick;
 static const char*       entities = NULL;      // what the query finds
 static int               queries  = 0;
-static TestPeer          peer;
+static TestPeer          peerV[2];             // a peer that is started again is another one
+static int               peerIx   = 0;
+#define peer             peerV[peerIx]
 
 static void capture(LdPeriodicTickFn fn, void* ctx) { (void) ctx; tick = fn; }
 
@@ -265,6 +267,7 @@ COR_TEST(afterAFailure)
 
   init();
   testPeerStop(&peer);
+  ++peerIx;
   testPeerStart(&peer, answerV, 3);
 
   LdPernotItem* itemP = add("urn:S1", "", "", ",'cooldown':25000");

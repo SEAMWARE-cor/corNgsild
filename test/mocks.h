@@ -16,6 +16,7 @@
 
 #include "corBase/corUnitTest.h"        // COR_MOCK
 #include "corRest/corRestClient.h"      // CorRestClientMulti
+#include "corRest/corRestClientAsync.h" // CorRestAsyncDone
 #include "corRest/corRestInit.h"        // corRestProcessInProcess
 
 #include "corNgsild/ldPeriodicLoop.h"   // LdPeriodicTickFn
@@ -27,6 +28,7 @@ COR_MOCK(int, pthread_create, (pthread_t* tidP, const pthread_attr_t* attrP, voi
 COR_MOCK(CorRestClientMulti*, corRestClientMultiCreate, (int capacity), (capacity))
 COR_MOCK(int, corRestClientMultiAdd, (CorRestClientMulti* multiP, CorRestVerb verb, const char* url, CorRestKeyValue* hV, int hN, const char* body, int bodyLen, CorAlloc* kaP, void* userP), (multiP, verb, url, hV, hN, body, bodyLen, kaP, userP))
 COR_MOCK(int, corRestProcessInProcess, (CorRestVerb verb, const char* path, CorRestKeyValue* hV, int hN, const char* body, int bodyLen, CorAlloc* kaP, char** bP, int* bLenP, CorRestKeyValue** rhP, int* rhN), (verb, path, hV, hN, body, bodyLen, kaP, bP, bLenP, rhP, rhN))
+COR_MOCK(int, corRestClientAsyncSend, (CorRestClientRequest* reqP, void* key, CorRestAsyncDone doneF, void* ctx), (reqP, key, doneF, ctx))
 COR_MOCK(void, ldPeriodicLoopRegister, (LdPeriodicTickFn fn, void* ctx), (fn, ctx))
 
 #endif  // CORNGSILD_TEST_MOCKS_H_
