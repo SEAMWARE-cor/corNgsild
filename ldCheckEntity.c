@@ -103,9 +103,7 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
   CorNode* idNodeP    = NULL;
   CorNode* typeNodeP  = NULL;
   bool     hasId      = false;
-  bool     hasAtId    = false;
   bool     hasType    = false;
-  bool     hasAtType  = false;
 
   // First pass: find id and type, check for duplicates, null values, and attribute names
   for (CorNode* childP = entityP->value.head; childP != NULL; childP = childP->next)
@@ -124,31 +122,32 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
       return false;
     }
 
-    if (ldTermId(childP) == CorTermId)
+    //
+    // The JSON-LD keywords @id and @type are the same terms (ldTermId), given their short NGSI-LD names here. No other
+    // name starts with '@' (§ 5.2.2.3), so no other keyword (@value, @graph, ...) is the name of an Attribute.
+    //
+    CorTerm term = ldTermId(childP);
+
+    if (term == CorTermId)
     {
-      DUPLICATE_FLAG_CHECK(hasId, hasAtId, "Duplicate Id", "Duplicate 'id' / '@id' in entity");
+      DUPLICATE_FLAG_CHECK(hasId, false, "Duplicate Id", "Duplicate 'id' / '@id' in entity");
       hasId   = true;
       idNodeP = childP;
+      if (childP->name[0] == '@')
+        ldNodeRename(childP, (char*) "id");
     }
-    else if (strcmp(childP->name, "@id") == 0)
+    else if (term == CorTermType)
     {
-      DUPLICATE_FLAG_CHECK(hasId, hasAtId, "Duplicate Id", "Duplicate 'id' / '@id' in entity");
-      hasAtId = true;
-      ldNodeRename(childP, (char*) "id");    // normalize the JSON-LD keyword to the short NGSI-LD form
-      idNodeP = childP;
+      DUPLICATE_FLAG_CHECK(hasType, false, "Duplicate Type", "Duplicate 'type' / '@type' in entity");
+      hasType   = true;
+      typeNodeP = childP;
+      if (childP->name[0] == '@')
+        ldNodeRename(childP, (char*) "type");
     }
-    else if (ldTermId(childP) == CorTermType)
+    else if ((childP->name[0] == '@') && (ldIsEntityMember(childP) == false))
     {
-      DUPLICATE_FLAG_CHECK(hasType, hasAtType, "Duplicate Type", "Duplicate 'type' / '@type' in entity");
-      hasType    = true;
-      typeNodeP  = childP;
-    }
-    else if (strcmp(childP->name, "@type") == 0)
-    {
-      DUPLICATE_FLAG_CHECK(hasType, hasAtType, "Duplicate Type", "Duplicate 'type' / '@type' in entity");
-      hasAtType  = true;
-      ldNodeRename(childP, (char*) "type");  // normalize the JSON-LD keyword to the short NGSI-LD form
-      typeNodeP  = childP;
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Name", "the JSON-LD keyword '%s' cannot be the name of an Attribute", childP->name);
+      return false;
     }
   }
 
@@ -211,6 +210,11 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
         return false;
       }
 
+      if (typeNodeP->value.s[0] == 0)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Entity Type", "Entity 'type' must not be an empty string");
+        return false;
+      }
       if (typeNodeP->value.s[0] == '@')
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Entity Type",
@@ -380,12 +384,6 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
     if (childP->type == CorArray)
     {
       // Multi-attribute: each element must be a valid attribute instance
-      if (childP->value.head == NULL)
-      {
-        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Multi-attribute '%s' must not be an empty array", childP->name);
-        return false;
-      }
-
       //
       // An array of non-objects reaching a Merge Entity is not a multi-attribute at
       // all — it is a simplified value: § 5.3.2.4 gives a ListProperty a bare array
@@ -398,61 +396,11 @@ bool ldCheckEntity(CorNode* entityP, LdOp op, CorNode* dbEntityP, CorAlloc* faP)
       // an array raw when the request declared ?format=simplified. Undeclared, it
       // has already been wrapped as a Property and cannot arrive as a bare array.
       //
-      if (op == LdOpMergeEntity && childP->value.head->type != CorObject)
+      if (op == LdOpMergeEntity && childP->value.head != NULL && childP->value.head->type != CorObject)
         continue;
 
-      // Each element must be an object (shape check before dedup).
-      for (CorNode* instP = childP->value.head; instP != NULL; instP = instP->next)
-      {
-        if (instP->type != CorObject)
-        {
-          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Multi-attribute '%s': each instance must be a JSON object", childP->name);
-          return false;
-        }
-      }
-
-      // § 5.2.6.4.3 / § 8.5 — a single submitted multi-instance attribute must
-      // have at most ONE default instance (no datasetId) and UNIQUE datasetIds.
-      // (The § 8.5.3 tiebreaker is for conflicting instances assembled from
-      // multiple Context Sources, not a single local write — so a conflicting
-      // single payload is rejected, not resolved.)
-      bool defaultFound = false;
-      for (CorNode* instP = childP->value.head; instP != NULL; instP = instP->next)
-      {
-        CorNode* dsP = corTreeLookup(instP, "datasetId");
-
-        if (dsP == NULL)
-        {
-          if (defaultFound == true)
-          {
-            ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Attribute '%s': more than one instance without a datasetId", childP->name);
-            return false;
-          }
-          defaultFound = true;
-        }
-        else if (dsP->type == CorString)
-        {
-          // Duplicate datasetId among earlier instances of the same attribute?
-          // (full datasetId URI validation is done by ldCheckAttribute below)
-          for (CorNode* otherP = childP->value.head; otherP != instP; otherP = otherP->next)
-          {
-            CorNode* otherDsP = corTreeLookup(otherP, "datasetId");
-            if ((otherDsP != NULL) && (otherDsP->type == CorString) && (strcmp(otherDsP->value.s, dsP->value.s) == 0))
-            {
-              ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Attribute '%s': duplicate datasetId '%s'", childP->name, dsP->value.s);
-              return false;
-            }
-          }
-        }
-      }
-
-      // Validate each instance.
-      for (CorNode* instP = childP->value.head; instP != NULL; instP = instP->next)
-      {
-        ldNodeRename(instP, childP->name);
-        if (ldCheckAttribute(instP, op, dbAttrType, faP) == false)
-          return false;
-      }
+      if (ldCheckAttributeInstances(childP, op, dbAttrType, faP) == false)
+        return false;
     }
     else if (ldCheckAttribute(childP, op, dbAttrType, faP) == false)
       return false;

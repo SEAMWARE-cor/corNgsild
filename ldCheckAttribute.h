@@ -27,4 +27,15 @@ extern bool ldCheckAttribute(CorNode* attrP, LdOp op,
                               LdAttrType attrTypeFromDb,
                               CorAlloc* faP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldCheckAttributeInstances - an Attribute, or a sub-attribute, sent as an array: its instances
+//
+// At least one, each of them an object that is a valid Attribute, at most one without a datasetId, no
+// datasetId twice.
+//
+extern bool ldCheckAttributeInstances(CorNode* arrayP, LdOp op, LdAttrType attrTypeFromDb, CorAlloc* faP);
+
 #endif  // CORNGSILD_LDCHECKATTRIBUTE_H_
