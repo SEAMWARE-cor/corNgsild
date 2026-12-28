@@ -27,9 +27,6 @@
 //
 static bool named(const char* attr, char** evV)
 {
-  if ((evV == NULL) || (attr == NULL))
-    return false;
-
   for (int ix = 0; evV[ix] != NULL; ix++)
   {
     if (strcmp(attr, evV[ix]) == 0)
@@ -47,9 +44,6 @@ static bool named(const char* attr, char** evV)
 //
 static void expandWalk(LdQNode* nodeP, char** evV, CorLdContext* contextP, CorAlloc* kaP)
 {
-  if (nodeP == NULL)
-    return;
-
   if (nodeP->type == LdQTermNode)
   {
     if ((named(nodeP->term.attr, evV) == false) || (nodeP->term.op == LdQPattern) || (nodeP->term.op == LdQNotPattern))

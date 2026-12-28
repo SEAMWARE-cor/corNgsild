@@ -23,9 +23,6 @@
 //
 static void addUnique(const char* name, const char** outV, int* outNP, int cap)
 {
-  if (name == NULL)
-    return;
-
   for (int i = 0; i < *outNP; i++)
   {
     if (strcmp(outV[i], name) == 0)
@@ -44,24 +41,16 @@ static void addUnique(const char* name, const char** outV, int* outNP, int cap)
 //
 static int countAttrs(LdQNode* nodeP)
 {
-  if (nodeP == NULL)
-    return 0;
-
   if (nodeP->type == LdQTermNode)
     return 1;
 
   if (nodeP->type == LdQLinkedNode)
     return 1 + countAttrs(nodeP->linked.subQ);
 
-  if (nodeP->type == LdQAndNode || nodeP->type == LdQOrNode)
-  {
-    int sum = 0;
-    for (int i = 0; i < nodeP->group.count; i++)
-      sum += countAttrs(nodeP->group.childV[i]);
-    return sum;
-  }
-
-  return 0;
+  int sum = 0;
+  for (int i = 0; i < nodeP->group.count; i++)
+    sum += countAttrs(nodeP->group.childV[i]);
+  return sum;
 }
 
 
@@ -72,9 +61,6 @@ static int countAttrs(LdQNode* nodeP)
 //
 static void walk(LdQNode* nodeP, const char** outV, int* outNP, int cap)
 {
-  if (nodeP == NULL)
-    return;
-
   if (nodeP->type == LdQTermNode)
   {
     addUnique(nodeP->term.attr, outV, outNP, cap);
@@ -88,11 +74,8 @@ static void walk(LdQNode* nodeP, const char** outV, int* outNP, int cap)
     return;
   }
 
-  if (nodeP->type == LdQAndNode || nodeP->type == LdQOrNode)
-  {
-    for (int i = 0; i < nodeP->group.count; i++)
-      walk(nodeP->group.childV[i], outV, outNP, cap);
-  }
+  for (int i = 0; i < nodeP->group.count; i++)
+    walk(nodeP->group.childV[i], outV, outNP, cap);
 }
 
 
@@ -106,17 +89,12 @@ char** ldQAttrs(LdQNode* nodeP, CorAlloc* kaP)
     return NULL;
 
   int cap = countAttrs(nodeP);
-  if (cap == 0)
-    return NULL;
 
   // +1 for the NULL terminator
   const char** outV = (const char**) corAlloc(kaP, (cap + 1) * sizeof(char*));
   int          outN = 0;
 
   walk(nodeP, outV, &outN, cap);
-
-  if (outN == 0)
-    return NULL;
 
   outV[outN] = NULL;
   return (char**) outV;
