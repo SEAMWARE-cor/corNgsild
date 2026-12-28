@@ -50,7 +50,9 @@
 // Pragmatic Unicode handling: ASCII letters/digits/underscore are checked
 // directly; non-ASCII bytes (0x80+) are accepted as candidates for Letter
 // or Number — full UCD classification is out of scope for a defensive
-// validator. *advLen returns the number of bytes the caller should skip.
+// validator. *advLen returns the number of bytes the caller should skip: the
+// character's, as many of them as are there - a cut sequence never takes the
+// character after it along.
 //
 static bool nameCharOk(const unsigned char* p, bool firstChar, int* advLen)
 {
@@ -73,6 +75,12 @@ static bool nameCharOk(const unsigned char* p, bool firstChar, int* advLen)
   else if ((c & 0xF0) == 0xE0)  *advLen = 3;
   else if ((c & 0xF8) == 0xF0)  *advLen = 4;
   else                          *advLen = 1;  // malformed lead → consume one byte
+
+  for (int ix = 1; ix < *advLen; ix++)
+  {
+    if ((p[ix] & 0xC0) != 0x80)               // no continuation byte (the terminating 0 is none either)
+      *advLen = ix;
+  }
   return true;
 }
 

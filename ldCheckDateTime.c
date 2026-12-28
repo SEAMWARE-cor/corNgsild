@@ -138,9 +138,13 @@ bool ldCheckDateTime(const char* dateTimeStr, double* secondsP)
   {
     // UTC
   }
-  else if ((*tz == '+' || *tz == '-') && strlen(tz) >= 6)
+  else if ((*tz == '+' || *tz == '-') && strlen(tz) == 6)
   {
-    // Timezone offset
+    // Timezone offset: hh:mm, 23:59 at most
+    if (!isdigit(tz[1]) || !isdigit(tz[2]) || (tz[3] != ':') || !isdigit(tz[4]) || !isdigit(tz[5]))
+      return false;
+    if (((tz[1] - '0') * 10 + (tz[2] - '0') > 23) || (tz[4] > '5'))
+      return false;
   }
   else
   {
