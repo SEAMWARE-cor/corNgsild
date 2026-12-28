@@ -29,6 +29,7 @@
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeBuilder.h"                   // corTreeObject, corTreeArray, corTreeString, corTreeInteger, corTreeChildAdd, corTreeChildRemove
 #include "corTree/corTreeClone.h"                     // corTreeClone
+#include "corTree/corTreeFree.h"                       // corTreeFree
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
 #include "corTree/corTreeChildReplace.h"              // corTreeChildReplace
 #include "corRest/corRest.h"                            // corRest
@@ -45,6 +46,7 @@
 #include "corNgsild/LdProblem.h"                       // LD_ERROR_*
 #include "corNgsild/CorNgsild.h"                       // corNgsild (lang, observedAtNs)
 #include "corNgsild/ldIsEntityKeyword.h"               // ldIsEntityKeyword
+#include "corNgsild/ldServiceDescription.h"            // ldServiceDescriptionIs
 #include "corNgsild/ldTermId.h"                        // ldTermId, CorTerm*
 #include "corNgsild/ldEntityMerge.h"                   // Own interface
 
@@ -179,6 +181,15 @@ static bool validateNoTypeChange(const char* attrName, CorNode* tWrapper, CorNod
     // ("https://uri.etsi.org/ngsi-ld/Property"); fragment's type may be the
     // short form because ldNormalizeInput injected it after JSON-LD expansion.
     // Compare via the enum.
+    // A ServiceDescription is no Attribute type of the enum, and has no value: neither becomes the other.
+    if (ldServiceDescriptionIs(fInst) != ldServiceDescriptionIs(tInst))
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Attribute Type Change",
+              "cannot change attribute '%s' type from '%s' to '%s' in a Merge Entity operation",
+              attrName, tType->value.s, fType->value.s);
+      return false;
+    }
+
     LdAttrType fEnum = ldAttrTypeFromString(fType->value.s);
     LdAttrType tEnum = ldAttrTypeFromString(tType->value.s);
 
@@ -579,17 +590,98 @@ void ldEntityReplaceReport(CorNode* oldEntityP, CorNode* newEntityP, LdMergeRepo
 
 // -----------------------------------------------------------------------------
 //
+// MergeLevel - what the members of an object under merge are
+//
+typedef enum MergeLevel
+{
+  MergeAttribute,   // an instance of an Attribute, or a sub-attribute: its value, sub-attributes, timestamps
+  MergeService,     // a ServiceDescription: its own members - an object among them is the user's JSON
+  MergeValue        // inside a value: the user's JSON - no name in it means anything to NGSI-LD (§ 5.2.2.5)
+} MergeLevel;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// removesSubAttr - does this member of a fragment ask for a (sub-)attribute, or an instance, to be removed?
+//
+// The NGSI-LD Null itself, or an object whose primary value is the Null (§ 5.4.1, § 8.4.3).
+//
+static bool removesSubAttr(CorNode* nodeP)
+{
+  if (isNgsildNull(nodeP))
+    return true;
+
+  return (nodeP->type == CorObject) && isNgsildNull(corTreeLookup(nodeP, "value"));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// nullsRemove - remove every NGSI-LD Null from an object that is about to be added to the target
+//
+// RFC 7396 merges what the target lacks into an empty object: a Null has nothing to remove there, and is not stored.
+// An array is a value, replaced whole: a Null in one stays. inValues: also inside the values - a Merge Entity, which
+// goes into them; an update replaces them as they are.
+//
+static void nullsRemove(CorNode* objP, MergeLevel level, bool inValues, CorAlloc* allocP)
+{
+  CorNode* childP = objP->value.head;
+
+  while (childP != NULL)
+  {
+    CorNode* nextP  = childP->next;
+    bool     valueP = (level == MergeAttribute) && (childP->name != NULL) && (ldTermId(childP) == CorTermValue);
+
+    if (isNgsildNull(childP) || ((level == MergeAttribute) && (valueP == false) && removesSubAttr(childP)))
+    {
+      corTreeChildRemove(objP, childP);
+      if (allocP == NULL)
+        corTreeFree(childP);
+    }
+    else if (childP->type == CorObject)
+    {
+      if ((level == MergeAttribute) && (valueP == false))
+        nullsRemove(childP, ldServiceDescriptionIs(childP) ? MergeService : MergeAttribute, inValues, allocP);
+      else if (inValues == true)
+        nullsRemove(childP, MergeValue, inValues, allocP);
+    }
+
+    childP = nextP;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// cloneToAdd - a copy of a member of the fragment, for the target: without its NGSI-LD Nulls
+//
+static CorNode* cloneToAdd(CorNode* patchP, MergeLevel level, bool inValues, CorAlloc* targetAllocP)
+{
+  CorNode* cloneP = corTreeClone(targetAllocP, patchP);
+
+  if ((cloneP != NULL) && (cloneP->type == CorObject) && ((level != MergeValue) || (inValues == true)))
+    nullsRemove(cloneP, level, inValues, targetAllocP);
+
+  return cloneP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // rfc7396Merge - apply RFC 7396 merge with NGSI-LD null semantics
 //
 // Recursively merges patchP into targetP, both CorObjects. Returns true if
-// targetP (or any descendant) was actually mutated. For any object encountered
-// that carries a modifiedAt child (an attribute-instance-like container), its
+// targetP (or any descendant) was actually mutated. A sub-attribute's
 // modifiedAt is bumped when a mutation happens at or below it.
 //
 // patchP is not mutated; nodes that need to be inserted into targetP are
 // cloned with targetAllocP.
 //
-static bool rfc7396Merge(CorNode* targetP, CorNode* patchP, uint64_t ts, CorAlloc* targetAllocP, bool deepValueMerge)
+static bool rfc7396Merge(CorNode* targetP, CorNode* patchP, uint64_t ts, CorAlloc* targetAllocP, bool deepValueMerge, MergeLevel level)
 {
   bool mutated = false;
 
@@ -597,14 +689,13 @@ static bool rfc7396Merge(CorNode* targetP, CorNode* patchP, uint64_t ts, CorAllo
   while (pChild != NULL)
   {
     CorNode* pNext = pChild->next;
+    CorTerm  term  = ((level != MergeValue) && (pChild->name != NULL)) ? ldTermId(pChild) : CorTermNone;
 
     // Skip system-managed timestamps: ldApiEntityToDbModel injects createdAt /
     // modifiedAt onto the fragment at the current request time. createdAt must
     // never be overwritten on the target, and modifiedAt is handled separately
-    // by bumpModifiedAt on the way back up.
-    if (pChild->name != NULL &&
-        (ldTermId(pChild) == CorTermCreatedAt ||
-         ldTermId(pChild) == CorTermModifiedAt))
+    // by bumpModifiedAt on the way back up. Inside a value they are the user's.
+    if ((term == CorTermCreatedAt) || (term == CorTermModifiedAt))
     {
       pChild = pNext;
       continue;
@@ -623,9 +714,17 @@ static bool rfc7396Merge(CorNode* targetP, CorNode* patchP, uint64_t ts, CorAllo
     //   - true Merge Entity (RFC 7396, § 10.2.9): the value is a normal JSON
     //     value and a merge surgically deep-merges object values (keeping
     //     unspecified siblings; null deletes), per RFC 7396.
-    bool replaceWhole = (deepValueMerge == false) && (pChild->name != NULL && ldTermId(pChild) == CorTermValue);
+    //
+    bool       isValue      = (level == MergeAttribute) && (term == CorTermValue);
+    bool       isSubAttr    = (level == MergeAttribute) && (isValue == false);
+    bool       replaceWhole = (deepValueMerge == false) && (isValue == true);
+    MergeLevel childLevel   = (isSubAttr == true) ? MergeAttribute : MergeValue;
 
-    if (isNgsildNull(pChild))
+    //
+    // § 5.4.1 - a member that is the NGSI-LD Null is removed; so is a sub-attribute whose primary
+    // value (Property.value / Relationship.object / ..., all "value" here) is the Null.
+    //
+    if (isNgsildNull(pChild) || ((isSubAttr == true) && removesSubAttr(pChild)))
     {
       if (tChild != NULL)
       {
@@ -635,34 +734,23 @@ static bool rfc7396Merge(CorNode* targetP, CorNode* patchP, uint64_t ts, CorAllo
     }
     else if (tChild == NULL)
     {
-      corTreeChildAdd(targetP, corTreeClone(targetAllocP, pChild));
+      corTreeChildAdd(targetP, cloneToAdd(pChild, childLevel, deepValueMerge, targetAllocP));
       mutated = true;
     }
     else if (!replaceWhole && tChild->type == CorObject && pChild->type == CorObject)
     {
-      if (rfc7396Merge(tChild, pChild, ts, targetAllocP, deepValueMerge))
+      if (rfc7396Merge(tChild, pChild, ts, targetAllocP, deepValueMerge, childLevel))
       {
         mutated = true;
 
-        // § 5.4.1 sub-attribute removal: if the PATCH set this sub-attribute's
-        // primary value to the NGSI-LD Null marker (Property.value / Relationship.
-        // object / …, normalised to "value"), the recursion above removed that
-        // member — the sub-attribute is now an orphaned typed shell and is
-        // removed too. Guarded on the patch carrying value=null (not on tChild's
-        // post-state alone) so a JsonProperty's opaque object value whose own
-        // keys change — its content may itself hold a "type" key — is never
-        // mistaken for an orphaned sub-attribute.
-        CorNode* pValueP = corTreeLookup(pChild, "value");
-        if (pValueP != NULL && isNgsildNull(pValueP) && corTreeLookup(tChild, "type") != NULL)
-          corTreeChildRemove(targetP, tChild);
-        else if (hasModifiedAt(tChild))
+        if ((isSubAttr == true) && hasModifiedAt(tChild))
           bumpModifiedAt(tChild, ts, targetAllocP);
       }
     }
     else
     {
       // Replace scalar / array / type-mismatched member with a clone
-      corTreeChildReplace(targetP, tChild, corTreeClone(targetAllocP, pChild));
+      corTreeChildReplace(targetP, tChild, cloneToAdd(pChild, childLevel, deepValueMerge, targetAllocP));
       mutated = true;
     }
 
@@ -718,45 +806,30 @@ static bool typeUnion(CorNode* target, CorNode* fragType, CorAlloc* targetAllocP
     return true;
   }
 
-  const char* fragStrings[64];
-  int         fragCount = 0;
+  bool     added = false;
+  CorNode* fP    = (fragType->type == CorArray) ? fragType->value.head : fragType;
 
-  if (fragType->type == CorString)
+  while (fP != NULL)
   {
-    fragStrings[fragCount++] = fragType->value.s;
-  }
-  else if (fragType->type == CorArray)
-  {
-    for (CorNode* e = fragType->value.head; e != NULL && fragCount < 64; e = e->next)
+    if ((fP->type == CorString) && (typeHasValue(tType, fP->value.s) == false))
     {
-      if (e->type == CorString)
-        fragStrings[fragCount++] = e->value.s;
+      if (tType->type != CorArray)
+      {
+        CorNode* arr = corTreeArray(targetAllocP, "type");
+        if (tType->type == CorString)
+          corTreeChildAdd(arr, corTreeString(targetAllocP, NULL, tType->value.s));
+        corTreeChildReplace(target, tType, arr);
+        tType = arr;
+      }
+
+      corTreeChildAdd(tType, corTreeString(targetAllocP, NULL, fP->value.s));
+      added = true;
     }
+
+    fP = (fragType->type == CorArray) ? fP->next : NULL;
   }
 
-  const char* newOnes[64];
-  int         newCount = 0;
-  for (int i = 0; i < fragCount; i++)
-  {
-    if (!typeHasValue(tType, fragStrings[i]))
-      newOnes[newCount++] = fragStrings[i];
-  }
-
-  if (newCount == 0)
-    return false;
-
-  if (tType->type == CorString)
-  {
-    CorNode* arr = corTreeArray(targetAllocP, "type");
-    corTreeChildAdd(arr, corTreeString(targetAllocP, NULL, tType->value.s));
-    corTreeChildReplace(target, tType, arr);
-    tType = arr;
-  }
-
-  for (int i = 0; i < newCount; i++)
-    corTreeChildAdd(tType, corTreeString(targetAllocP, NULL, newOnes[i]));
-
-  return true;
+  return added;
 }
 
 
@@ -797,6 +870,17 @@ static bool scopeReplace(CorNode* target, CorNode* fragScope, CorAlloc* targetAl
 
 // -----------------------------------------------------------------------------
 //
+// instanceLevel - what the members of an instance are: a ServiceDescription's, or an Attribute's
+//
+static MergeLevel instanceLevel(CorNode* instanceP)
+{
+  return ldServiceDescriptionIs(instanceP) ? MergeService : MergeAttribute;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // mergeAttrWrapper - merge a dataset-keyed attribute wrapper from fragment into target
 //
 // Both wrappers look like:
@@ -815,7 +899,7 @@ static bool mergeAttrWrapper(CorNode* target, CorNode* fragment, uint64_t ts, Co
     CorNode* pNext = pChild->next;
     CorNode* tChild = corTreeLookup(target, pChild->name);
 
-    if (isNgsildNull(pChild))
+    if (removesSubAttr(pChild))
     {
       if (tChild != NULL)
       {
@@ -825,12 +909,17 @@ static bool mergeAttrWrapper(CorNode* target, CorNode* fragment, uint64_t ts, Co
     }
     else if (tChild == NULL)
     {
-      corTreeChildAdd(target, corTreeClone(targetAllocP, pChild));
+      corTreeChildAdd(target, cloneToAdd(pChild, instanceLevel(pChild), deepValueMerge, targetAllocP));
+      mutated = true;
+    }
+    else if ((tChild->type != CorObject) || (pChild->type != CorObject))   // not an instance: nothing to merge into, or from
+    {
+      corTreeChildReplace(target, tChild, corTreeClone(targetAllocP, pChild));
       mutated = true;
     }
     else
     {
-      if (rfc7396Merge(tChild, pChild, ts, targetAllocP, deepValueMerge))
+      if (rfc7396Merge(tChild, pChild, ts, targetAllocP, deepValueMerge, instanceLevel(tChild)))
       {
         bumpModifiedAt(tChild, ts, targetAllocP);
         mutated = true;
@@ -838,32 +927,6 @@ static bool mergeAttrWrapper(CorNode* target, CorNode* fragment, uint64_t ts, Co
     }
 
     pChild = pNext;
-  }
-
-  //
-  // Per spec § 8.4.3: setting a Property's `value`, a Relationship's `object`,
-  // a LanguageProperty's `languageMap` (and other type-specific primary value
-  // members) to "urn:ngsi-ld:null" inside a merge means that instance is being
-  // deleted. The recursive merge above already removed the null'd member from
-  // the target instance — sweep the wrapper now for any instance that no longer
-  // has its primary value member, and remove those instances entirely. The
-  // caller (the per-attribute branch in ldEntityMerge) handles the case where
-  // the wrapper ends up with zero instances by re-classifying the merge report
-  // entry from "attributeModified" to "attributeDeleted".
-  //
-  // Storage form keeps every typed primary key (object / languageMap /
-  // vocab / json / valueList / objectList) under "value" — q can't filter
-  // otherwise. So one lookup is enough.
-  CorNode* iChild = target->value.head;
-  while (iChild != NULL)
-  {
-    CorNode* iNext = iChild->next;
-    if (iChild->type == CorObject && corTreeLookup(iChild, "value") == NULL)
-    {
-      corTreeChildRemove(target, iChild);
-      mutated = true;
-    }
-    iChild = iNext;
   }
 
   return mutated;
@@ -888,7 +951,7 @@ static bool newInstancesHaveValue(const char* attrName, CorNode* tWrapper, CorNo
       continue;
     if ((tWrapper != NULL) && (corTreeLookup(tWrapper, iP->name) != NULL))
       continue;
-    if (corTreeLookup(iP, "value") != NULL)
+    if ((corTreeLookup(iP, "value") != NULL) || ldServiceDescriptionIs(iP))
       continue;
 
     if ((iP->name != NULL) && (strcmp(iP->name, "@none") != 0))
@@ -1105,10 +1168,17 @@ static bool mergeApply(CorNode*       target,
       // If fragWrapper was built fresh in this function (scalar case) it is
       // already on targetAllocP and can be grafted as-is; otherwise it is
       // still in the caller's fragment tree and must be cloned.
-      CorNode* toAdd = (fragWrapper == fChild) ? corTreeClone(targetAllocP, fragWrapper) : fragWrapper;
-      corTreeChildAdd(target, toAdd);
-      reportAdd(reportP, name, "attributeCreated", NULL);
-      entityMutated = true;
+      // A copy without an instance: the fragment only removes, and there is nothing to remove.
+      CorNode* toAdd = (fragWrapper == fChild) ? cloneToAdd(fragWrapper, MergeAttribute, deepValueMerge, targetAllocP) : fragWrapper;
+
+      if (toAdd->value.head != NULL)
+      {
+        corTreeChildAdd(target, toAdd);
+        reportAdd(reportP, name, "attributeCreated", NULL);
+        entityMutated = true;
+      }
+      else if (targetAllocP == NULL)
+        corTreeFree(toAdd);
     }
     else
     {
@@ -1120,8 +1190,8 @@ static bool mergeApply(CorNode*       target,
       CorNode* preClone = corTreeClone(corRest.kallocP, tAttr);
       if (mergeAttrWrapper(tAttr, fragWrapper, ts, targetAllocP, deepValueMerge))
       {
-        // mergeAttrWrapper may have stripped instances whose primary value
-        // member was set to "urn:ngsi-ld:null" (§ 8.4.3). When all instances
+        // mergeAttrWrapper has removed the instances whose primary value
+        // the fragment sets to "urn:ngsi-ld:null" (§ 8.4.3). When all instances
         // are gone, the attribute itself is gone — remove it from the target
         // and report this as "attributeDeleted" so subscriptions with
         // notificationTrigger=["attributeDeleted"] match (ETSI 046_22_*).
