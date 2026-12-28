@@ -15,10 +15,15 @@
 #include <stddef.h>                     // size_t
 
 #include "corBase/corUnitTest.h"        // COR_MOCK
+#include "corRest/corRestClient.h"      // CorRestClientMulti
+#include "corRest/corRestInit.h"        // corRestProcessInProcess
 
 COR_MOCK(void*, malloc, (size_t size), (size))
 COR_MOCK(void*, calloc, (size_t n, size_t size), (n, size))
 COR_MOCK(void*, realloc, (void* p, size_t size), (p, size))
 COR_MOCK(int, pthread_create, (pthread_t* tidP, const pthread_attr_t* attrP, void* (*func)(void*), void* arg), (tidP, attrP, func, arg))
+COR_MOCK(CorRestClientMulti*, corRestClientMultiCreate, (int capacity), (capacity))
+COR_MOCK(int, corRestClientMultiAdd, (CorRestClientMulti* multiP, CorRestVerb verb, const char* url, CorRestKeyValue* hV, int hN, const char* body, int bodyLen, CorAlloc* kaP, void* userP), (multiP, verb, url, hV, hN, body, bodyLen, kaP, userP))
+COR_MOCK(int, corRestProcessInProcess, (CorRestVerb verb, const char* path, CorRestKeyValue* hV, int hN, const char* body, int bodyLen, CorAlloc* kaP, char** bP, int* bLenP, CorRestKeyValue** rhP, int* rhN), (verb, path, hV, hN, body, bodyLen, kaP, bP, bLenP, rhP, rhN))
 
 #endif  // CORNGSILD_TEST_MOCKS_H_
