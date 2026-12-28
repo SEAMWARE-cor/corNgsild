@@ -9,7 +9,6 @@
 // § 9.5.3 backwards-compatibility transformations for outbound payloads.
 //
 #include <stdbool.h>                                     // bool
-#include <stdio.h>                                       // sscanf
 #include <string.h>                                      // strcmp, strchr
 
 #include "corAlloc/CorAlloc.h"                           // CorAlloc
@@ -19,8 +18,30 @@
 #include "corTree/corTreeChildReplace.h"                 // corTreeChildReplace
 
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
+#include "corNgsild/ldAttrMember.h"                       // ldAttrMemberOf
 #include "corNgsild/ldObjectList.h"                       // ldObjectListUnwrap
 #include "corNgsild/ldConformanceDowngrade.h"             // Own interface
+
+
+
+// -----------------------------------------------------------------------------
+//
+// versionPart - the digits at *strP as a number of 0..32767, and *strP past them. -1: no such number
+//
+static int versionPart(const char** strP)
+{
+  const char*  s = *strP;
+  int          n = 0;
+
+  while ((*s >= '0') && (*s <= '9') && (n <= 32767))
+    n = n * 10 + (*s++ - '0');
+
+  if ((s == *strP) || (n > 32767))
+    return -1;
+
+  *strP = s;
+  return n;
+}
 
 
 
@@ -30,15 +51,15 @@
 //
 bool ldConformanceParse(const char* str, short* majorOut, short* minorOut)
 {
-  if (str == NULL) return false;
-
-  int  major = 0;
-  int  minor = 0;
-  int  consumed = 0;
-  int  n = sscanf(str, "%d.%d%n", &major, &minor, &consumed);
-  if (n != 2 || str[consumed] != '\0')
+  if (str == NULL)
     return false;
-  if (major < 0 || major > 32767 || minor < 0 || minor > 32767)
+
+  int major = versionPart(&str);
+  if ((major == -1) || (*str++ != '.'))
+    return false;
+
+  int minor = versionPart(&str);
+  if ((minor == -1) || (*str != 0))
     return false;
 
   if (majorOut != NULL) *majorOut = (short) major;
@@ -144,9 +165,11 @@ static void downgradeAttrInstance(CorNode* instP, short tMajor, short tMinor)
     stripField(instP, "valueType");
   }
 
-  // < 1.8: reformat 1.8+ attribute kinds
+  // < 1.8: strip objectType, reformat 1.8+ attribute kinds
   if (olderThan(tMajor, tMinor, 1, 8))
   {
+    stripField(instP, "objectType");
+
     const char* t = attrType(instP);
     if (t != NULL && (strcmp(t, "JsonProperty") == 0 ||
                       strcmp(t, "VocabProperty") == 0 ||
@@ -170,6 +193,20 @@ static void downgradeAttrInstance(CorNode* instP, short tMajor, short tMinor)
     stripField(instP, "observedAt");
     stripField(instP, "unitCode");
   }
+
+  //
+  // The sub-attributes are Properties and Relationships like any other - of an attribute with a value: an object
+  // without one is itself a value (simplified format)
+  //
+  if ((corTreeLookup(instP, "value") == NULL) && (corTreeLookup(instP, "object") == NULL) && (corTreeLookup(instP, "languageMap") == NULL))
+    return;
+
+  for (CorNode* nextP, *subP = instP->value.head; subP != NULL; subP = nextP)
+  {
+    nextP = subP->next;
+    if ((subP->type == CorObject) && (ldAttrMemberOf(subP) == 0))
+      downgradeAttrInstance(subP, tMajor, tMinor);
+  }
 }
 
 
@@ -177,29 +214,37 @@ static void downgradeAttrInstance(CorNode* instP, short tMajor, short tMinor)
 // downgradeAttr - apply downgrade to an attribute (which may be a single
 // instance or a multi-instance array); for < 1.3, collapse multi-instance
 // arrays to a single instance object (lifted in place of the array — pre-1.3
-// didn't have attribute arrays at all).
+// didn't have attribute arrays at all) - "with preference to the default instance", the one without datasetId.
 //
 static void downgradeAttr(CorNode* entityP, CorNode* attrP, short tMajor, short tMinor)
 {
-  if (attrP == NULL) return;
-
   if (attrP->type == CorArray)
   {
-    // Per-instance downgrade first
-    for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
-      downgradeAttrInstance(instP, tMajor, tMinor);
-
-    // < 1.3: lift first instance object in place of the array.
+    // < 1.3: lift the default instance, else the first one, in place of the array. Before its datasetId is stripped
     if (olderThan(tMajor, tMinor, 1, 3))
     {
-      CorNode* firstP = attrP->value.head;
-      if (firstP != NULL && firstP->type == CorObject && entityP != NULL)
+      CorNode* keptP = attrP->value.head;
+
+      for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
       {
-        ldNodeRename(firstP, attrP->name);
-        firstP->next = NULL;
-        corTreeChildReplace(entityP, attrP, firstP);
+        if ((instP->type == CorObject) && (corTreeLookup(instP, "datasetId") == NULL))
+        {
+          keptP = instP;
+          break;
+        }
+      }
+
+      if ((keptP != NULL) && (keptP->type == CorObject))
+      {
+        ldNodeRename(keptP, attrP->name);
+        corTreeChildReplace(entityP, attrP, keptP);
+        downgradeAttrInstance(keptP, tMajor, tMinor);
+        return;
       }
     }
+
+    for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
+      downgradeAttrInstance(instP, tMajor, tMinor);
   }
   else
   {
