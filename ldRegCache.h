@@ -158,7 +158,8 @@ extern void ldRegCacheRelease(LdRegCache* cacheP);
 //     meaning "we don't know the type — accept any match"); AND
 //   - Either the EntityInfo has neither id nor idPattern, OR
 //     entityId == EntityInfo.id, OR
-//     entityId matches EntityInfo.idPattern.
+//     entityId matches EntityInfo.idPattern (without an id: § 5.2.6.6.2).
+// A RegistrationInfo without entities (attributes only) matches any entity.
 //
 // On match the LdRegCacheItem* is written into *matchVP[i], pinned. The
 // array is malloc'd; the caller releases it with ldRegCacheMatchRelease
