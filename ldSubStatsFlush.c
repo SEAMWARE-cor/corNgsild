@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <stddef.h>                                    // NULL
+#include <stdbool.h>                                   // bool
 #include <stdint.h>                                    // uint64_t
 #include <stdlib.h>                                    // realloc, free
 
@@ -17,6 +18,27 @@
 #include "corNgsild/LdRegCache.h"                       // LdRegCache, LdRegCacheItem
 #include "corNgsild/ldRegCache.h"                       // ldRegCacheRdLock, ldRegCacheUnlock
 #include "corNgsild/ldSubStatsFlush.h"                  // Own interface
+
+
+
+// -----------------------------------------------------------------------------
+//
+// deltaClaim - what was counted since the last flush, taken by this flush alone: the watermark moves to what is counted now
+//
+// Two flushes may run at once (the timer's and one asked for): each count goes to the storage in one of them.
+//
+static int deltaClaim(int* counterP, int* flushedP)
+{
+  int flushed = __atomic_load_n(flushedP, __ATOMIC_SEQ_CST);
+
+  while (true)
+  {
+    int counted = __atomic_load_n(counterP, __ATOMIC_SEQ_CST);
+
+    if (__atomic_compare_exchange_n(flushedP, &flushed, counted, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) == true)
+      return counted - flushed;
+  }
+}
 
 
 
@@ -38,10 +60,10 @@ int ldSubStatsFlush(void*              tenantP,
   // create and DELETE subscriptions. It walked the cache with no lock and called the storage
   // layer mid-walk, so a DELETE in between freed the item it was flushing. Holding the rdlock
   // across the storage calls would stall every subscription write for the whole flush, so:
-  // under the rdlock, snapshot what moved and PIN those items; flush unlocked; move the
-  // watermarks on the pinned items; unpin.
+  // under the rdlock, CLAIM what moved (deltaClaim) and PIN those items; flush unlocked; give
+  // back what the storage did not take; unpin.
   //
-  typedef struct { LdSubCacheItem* itemP; int sent; int failed; int dSent; int dFailed; uint64_t lastN; uint64_t lastS; uint64_t lastF; } Snap;
+  typedef struct { LdSubCacheItem* itemP; int dSent; int dFailed; uint64_t lastN; uint64_t lastS; uint64_t lastF; } Snap;
 
   int   snapN   = 0;
   int   snapCap = 0;
@@ -50,10 +72,7 @@ int ldSubStatsFlush(void*              tenantP,
   ldSubCacheRdLock(cacheP);
   for (LdSubCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
   {
-    int deltaSent   = itemP->timesSent   - itemP->lastFlushedSent;
-    int deltaFailed = itemP->timesFailed - itemP->lastFlushedFailed;
-
-    if (deltaSent == 0 && deltaFailed == 0)
+    if ((itemP->timesSent == itemP->lastFlushedSent) && (itemP->timesFailed == itemP->lastFlushedFailed))
       continue;                        // nothing moved for this item
 
     if (snapN == snapCap)
@@ -68,12 +87,8 @@ int ldSubStatsFlush(void*              tenantP,
       snapCap = newCap;
     }
 
-    // Snapshot the values we intend to persist — the cache may still be
-    // receiving updates concurrently. If the flush succeeds, we move the
-    // watermarks forward to these snapshots; anything that lands between
-    // now and the next flush shows up as fresh delta next time.
     ldSubCacheItemPin(itemP);
-    snapV[snapN] = (Snap) { itemP, itemP->timesSent, itemP->timesFailed, deltaSent, deltaFailed,
+    snapV[snapN] = (Snap) { itemP, deltaClaim(&itemP->timesSent, &itemP->lastFlushedSent), deltaClaim(&itemP->timesFailed, &itemP->lastFlushedFailed),
                             itemP->lastNotification, itemP->lastSuccess, itemP->lastFailure };
     snapN++;
   }
@@ -88,15 +103,13 @@ int ldSubStatsFlush(void*              tenantP,
                        sP->dSent, sP->dFailed,
                        sP->lastN, sP->lastS, sP->lastF);
     if (rc == 0)
-    {
-      sP->itemP->lastFlushedSent   = sP->sent;
-      sP->itemP->lastFlushedFailed = sP->failed;
       touched++;
+    else
+    {
+      __atomic_sub_fetch(&sP->itemP->lastFlushedSent,   sP->dSent,   __ATOMIC_SEQ_CST);
+      __atomic_sub_fetch(&sP->itemP->lastFlushedFailed, sP->dFailed, __ATOMIC_SEQ_CST);
     }
-    // On failure, leave watermarks alone so the next flush retries the
-    // same delta. Worst case: double-flushed counters on a crash between
-    // flushFn returning and us updating watermarks — the $inc semantics
-    // in the storage layer still compose correctly.
+    // Not stored: given back, for the next flush
 
     ldSubCacheItemUnpin(sP->itemP);
   }
@@ -122,10 +135,10 @@ int ldPernotStatsFlush(void*              tenantP,
     return 0;
 
   //
-  // As ldSubStatsFlush: snapshot + pin under the rdlock, flush (storage I/O) unlocked, unpin.
+  // As ldSubStatsFlush: claim + pin under the rdlock, flush (storage I/O) unlocked, unpin.
   // It walked the cache with no lock while subscriptions were deleted.
   //
-  typedef struct { LdPernotItem* itemP; int sent; int failed; int dSent; int dFailed; uint64_t lastN; uint64_t lastS; uint64_t lastF; } Snap;
+  typedef struct { LdPernotItem* itemP; int dSent; int dFailed; uint64_t lastN; uint64_t lastS; uint64_t lastF; } Snap;
 
   int   snapN   = 0;
   int   snapCap = 0;
@@ -134,11 +147,8 @@ int ldPernotStatsFlush(void*              tenantP,
   ldPernotCacheRdLock(cacheP);
   for (LdPernotItem* itemP = cacheP->head; itemP != NULL; itemP = itemP->next)
   {
-    int deltaSent   = itemP->timesSent   - itemP->lastFlushedSent;
-    int deltaFailed = itemP->timesFailed - itemP->lastFlushedFailed;
-
-    if (deltaSent == 0 && deltaFailed == 0)
-      continue;
+    if ((itemP->timesSent == itemP->lastFlushedSent) && (itemP->timesFailed == itemP->lastFlushedFailed))
+      continue;                        // nothing moved for this item
 
     if (snapN == snapCap)
     {
@@ -153,7 +163,7 @@ int ldPernotStatsFlush(void*              tenantP,
     }
 
     ldPernotCacheItemPin(itemP);
-    snapV[snapN] = (Snap) { itemP, itemP->timesSent, itemP->timesFailed, deltaSent, deltaFailed,
+    snapV[snapN] = (Snap) { itemP, deltaClaim(&itemP->timesSent, &itemP->lastFlushedSent), deltaClaim(&itemP->timesFailed, &itemP->lastFlushedFailed),
                             itemP->lastNotification, itemP->lastSuccess, itemP->lastFailure };
     snapN++;
   }
@@ -168,10 +178,11 @@ int ldPernotStatsFlush(void*              tenantP,
                        sP->dSent, sP->dFailed,
                        sP->lastN, sP->lastS, sP->lastF);
     if (rc == 0)
-    {
-      sP->itemP->lastFlushedSent   = sP->sent;
-      sP->itemP->lastFlushedFailed = sP->failed;
       touched++;
+    else
+    {
+      __atomic_sub_fetch(&sP->itemP->lastFlushedSent,   sP->dSent,   __ATOMIC_SEQ_CST);
+      __atomic_sub_fetch(&sP->itemP->lastFlushedFailed, sP->dFailed, __ATOMIC_SEQ_CST);
     }
 
     ldPernotCacheItemUnpin(sP->itemP);
@@ -205,12 +216,10 @@ int ldRegStatsFlush(void* tenantP, LdRegCache* cacheP, LdSubStatsFlushFn flushFn
   ldRegCacheRdLock(cacheP);
   for (LdRegCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
   {
-    int      sent    = itemP->timesSent;
-    int      failed  = itemP->timesFailed;
     uint64_t success = itemP->lastSuccess;
     uint64_t failure = itemP->lastFailure;
-    int      dSent   = sent   - itemP->lastFlushedSent;
-    int      dFailed = failed - itemP->lastFlushedFailed;
+    int      dSent   = deltaClaim(&itemP->timesSent,   &itemP->lastFlushedSent);
+    int      dFailed = deltaClaim(&itemP->timesFailed, &itemP->lastFlushedFailed);
 
     if ((dSent == 0) && (dFailed == 0) && (success == itemP->lastFlushedSuccess) && (failure == itemP->lastFlushedFailure))
       continue;
@@ -218,10 +227,13 @@ int ldRegStatsFlush(void* tenantP, LdRegCache* cacheP, LdSubStatsFlushFn flushFn
     if (flushFn(tenantP, itemP->regId, dSent, dFailed, 0,
                 (success != itemP->lastFlushedSuccess) ? success : 0,
                 (failure != itemP->lastFlushedFailure) ? failure : 0) != 0)
-      continue;                                       // the same deltas next time
+    {
+      // Not stored: given back, for the next flush
+      __atomic_sub_fetch(&itemP->lastFlushedSent,   dSent,   __ATOMIC_SEQ_CST);
+      __atomic_sub_fetch(&itemP->lastFlushedFailed, dFailed, __ATOMIC_SEQ_CST);
+      continue;
+    }
 
-    itemP->lastFlushedSent    = sent;
-    itemP->lastFlushedFailed  = failed;
     itemP->lastFlushedSuccess = success;
     itemP->lastFlushedFailure = failure;
     written++;
