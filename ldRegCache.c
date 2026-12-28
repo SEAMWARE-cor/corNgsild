@@ -15,6 +15,7 @@
 #include <time.h>                                      // clock_gettime
 
 #include "corAlloc/corAllocBufferInit.h"               // corAllocBufferInit
+#include "corAlloc/corAllocBufferReset.h"              // corAllocBufferReset
 #include "corTree/CorNode.h"                           // CorNode
 #include "corTree/corTreeClone.h"                      // corTreeClone
 #include "corTree/corTreeFree.h"                       // corTreeFree
@@ -408,6 +409,9 @@ static void infoListFree(LdRegInfo* head)
 LdRegCache* ldRegCacheCreate(void)
 {
   LdRegCache* cacheP = (LdRegCache*) calloc(1, sizeof(LdRegCache));
+
+  if (cacheP == NULL)
+    return NULL;
 
   corAllocBufferInit(&cacheP->alloc, cacheP->allocBuf, sizeof(cacheP->allocBuf), 4096, NULL, "regCache");
   pthread_rwlock_init(&cacheP->lock, NULL);
@@ -1756,6 +1760,7 @@ void ldRegCacheRelease(LdRegCache* cacheP)
     itemP = nextP;
   }
 
+  corAllocBufferReset(&cacheP->alloc, false);          // the expanded names and the parsed trees of every item
   pthread_rwlock_destroy(&cacheP->lock);
   free(cacheP);
 }

@@ -8,6 +8,7 @@
 //
 #include <regex.h>                                     // regex_t, regcomp, regfree
 #include <stdio.h>                                     // snprintf
+#include <limits.h>                                    // INT_MAX
 #include <stdlib.h>                                    // calloc, malloc, free
 #include <string.h>                                    // strcmp, strdup
 
@@ -26,6 +27,7 @@
 
 #include "corNgsild/LdVocab.h"                          // LD_VOCAB_*
 #include "corNgsild/LdPernotCache.h"                    // LdPernotCache, LdPernotItem
+#include "corNgsild/ldSubCache.h"                      // ldSubContext
 #include "corNgsild/ldPernotCache.h"                    // Own interface
 #include "corNgsild/ldCheckDateTime.h"                  // ldIsoToNanoseconds
 #include "corNgsild/ldQParse.h"                         // ldQParse
@@ -285,7 +287,7 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
     if (geopropP != NULL && geopropP->type == CorString)
       itemP->geoProperty = ((ldGeopropertyAny(geopropP->value.s) == true) || corLdAlreadyExpanded(geopropP->value.s))   // "*": any GeoProperty
                            ? geopropP->value.s
-                           : corLdExpand(NULL, geopropP->value.s, &itemP->alloc, NULL, NULL);
+                           : corLdExpand(ldSubContext(itemP->subTree, &itemP->alloc), geopropP->value.s, &itemP->alloc, NULL, NULL);
     else
     {
       //
@@ -316,7 +318,7 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
   {
     double ms = (coolP->type == CorInt) ? (double) coolP->value.i : coolP->value.f;
     if (ms > 0)
-      itemP->cooldownNs = (uint64_t) (ms * 1000000.0);
+      itemP->cooldownNs = (ms < 1e12) ? (uint64_t) (ms * 1000000.0) : 1000000000000000000ULL;   // 1e12 ms: 31 years
   }
 
   // modifiedAt - bumped only by a PATCH: a failure before it runs no cooldown (ldPernotLoop)
@@ -333,7 +335,7 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
   {
     double ms = (tmoP->type == CorInt) ? (double) tmoP->value.i : tmoP->value.f;
     if (ms > 0)
-      itemP->timeoutMs = (int) ms;
+      itemP->timeoutMs = (ms < INT_MAX) ? (int) ms : INT_MAX;
   }
 
   // § 5.2.6.6.1 endpoint.receiverInfo — KeyValuePair[] forwarded as outbound headers.
