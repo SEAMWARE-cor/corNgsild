@@ -72,7 +72,8 @@ int ldSubStatsFlush(void*              tenantP,
   ldSubCacheRdLock(cacheP);
   for (LdSubCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
   {
-    if ((itemP->timesSent == itemP->lastFlushedSent) && (itemP->timesFailed == itemP->lastFlushedFailed))
+    if ((__atomic_load_n(&itemP->timesSent, __ATOMIC_RELAXED) == __atomic_load_n(&itemP->lastFlushedSent, __ATOMIC_RELAXED)) &&
+        (__atomic_load_n(&itemP->timesFailed, __ATOMIC_RELAXED) == __atomic_load_n(&itemP->lastFlushedFailed, __ATOMIC_RELAXED)))
       continue;                        // nothing moved for this item
 
     if (snapN == snapCap)
@@ -89,7 +90,9 @@ int ldSubStatsFlush(void*              tenantP,
 
     ldSubCacheItemPin(itemP);
     snapV[snapN] = (Snap) { itemP, deltaClaim(&itemP->timesSent, &itemP->lastFlushedSent), deltaClaim(&itemP->timesFailed, &itemP->lastFlushedFailed),
-                            itemP->lastNotification, itemP->lastSuccess, itemP->lastFailure };
+                            __atomic_load_n(&itemP->lastNotification, __ATOMIC_RELAXED),
+                            __atomic_load_n(&itemP->lastSuccess, __ATOMIC_RELAXED),
+                            __atomic_load_n(&itemP->lastFailure, __ATOMIC_RELAXED) };
     snapN++;
   }
   ldSubCacheUnlock(cacheP);
@@ -147,7 +150,8 @@ int ldPernotStatsFlush(void*              tenantP,
   ldPernotCacheRdLock(cacheP);
   for (LdPernotItem* itemP = cacheP->head; itemP != NULL; itemP = itemP->next)
   {
-    if ((itemP->timesSent == itemP->lastFlushedSent) && (itemP->timesFailed == itemP->lastFlushedFailed))
+    if ((__atomic_load_n(&itemP->timesSent, __ATOMIC_RELAXED) == __atomic_load_n(&itemP->lastFlushedSent, __ATOMIC_RELAXED)) &&
+        (__atomic_load_n(&itemP->timesFailed, __ATOMIC_RELAXED) == __atomic_load_n(&itemP->lastFlushedFailed, __ATOMIC_RELAXED)))
       continue;                        // nothing moved for this item
 
     if (snapN == snapCap)
@@ -164,7 +168,9 @@ int ldPernotStatsFlush(void*              tenantP,
 
     ldPernotCacheItemPin(itemP);
     snapV[snapN] = (Snap) { itemP, deltaClaim(&itemP->timesSent, &itemP->lastFlushedSent), deltaClaim(&itemP->timesFailed, &itemP->lastFlushedFailed),
-                            itemP->lastNotification, itemP->lastSuccess, itemP->lastFailure };
+                            __atomic_load_n(&itemP->lastNotification, __ATOMIC_RELAXED),
+                            __atomic_load_n(&itemP->lastSuccess, __ATOMIC_RELAXED),
+                            __atomic_load_n(&itemP->lastFailure, __ATOMIC_RELAXED) };
     snapN++;
   }
   ldPernotCacheUnlock(cacheP);
@@ -216,17 +222,19 @@ int ldRegStatsFlush(void* tenantP, LdRegCache* cacheP, LdSubStatsFlushFn flushFn
   ldRegCacheRdLock(cacheP);
   for (LdRegCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
   {
-    uint64_t success = itemP->lastSuccess;
-    uint64_t failure = itemP->lastFailure;
+    uint64_t success = __atomic_load_n(&itemP->lastSuccess, __ATOMIC_RELAXED);
+    uint64_t failure = __atomic_load_n(&itemP->lastFailure, __ATOMIC_RELAXED);
+    uint64_t flushedSuccess = __atomic_load_n(&itemP->lastFlushedSuccess, __ATOMIC_RELAXED);
+    uint64_t flushedFailure = __atomic_load_n(&itemP->lastFlushedFailure, __ATOMIC_RELAXED);
     int      dSent   = deltaClaim(&itemP->timesSent,   &itemP->lastFlushedSent);
     int      dFailed = deltaClaim(&itemP->timesFailed, &itemP->lastFlushedFailed);
 
-    if ((dSent == 0) && (dFailed == 0) && (success == itemP->lastFlushedSuccess) && (failure == itemP->lastFlushedFailure))
+    if ((dSent == 0) && (dFailed == 0) && (success == flushedSuccess) && (failure == flushedFailure))
       continue;
 
     if (flushFn(tenantP, itemP->regId, dSent, dFailed, 0,
-                (success != itemP->lastFlushedSuccess) ? success : 0,
-                (failure != itemP->lastFlushedFailure) ? failure : 0) != 0)
+                (success != flushedSuccess) ? success : 0,
+                (failure != flushedFailure) ? failure : 0) != 0)
     {
       // Not stored: given back, for the next flush
       __atomic_sub_fetch(&itemP->lastFlushedSent,   dSent,   __ATOMIC_SEQ_CST);
@@ -234,8 +242,8 @@ int ldRegStatsFlush(void* tenantP, LdRegCache* cacheP, LdSubStatsFlushFn flushFn
       continue;
     }
 
-    itemP->lastFlushedSuccess = success;
-    itemP->lastFlushedFailure = failure;
+    __atomic_store_n(&itemP->lastFlushedSuccess, success, __ATOMIC_RELAXED);
+    __atomic_store_n(&itemP->lastFlushedFailure, failure, __ATOMIC_RELAXED);
     written++;
   }
   ldRegCacheUnlock(cacheP);
