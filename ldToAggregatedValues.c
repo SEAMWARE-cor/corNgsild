@@ -59,11 +59,11 @@ bool ldAggrMethodValid(const char* s)
 
 // -----------------------------------------------------------------------------
 //
-// ldIso8601DurationParse - parse PnYnMnDTnHnMnS / PnW (§ 5.3.2.7).
+// ldIso8601DurationParse - parse P[n]Y[n]M[n]DT[n]H[n]M[n]S or P[n]W (§ 5.3.2.7).
 //
-// Returns false when the string is not a valid duration - "banana", "1D" (no P),
-// bare "P", "PT", a number with no unit. That case must NOT be confused with a
-// zero duration, which is valid and means "the whole time range".
+// Returns false when the string is not a valid duration - "banana", "1D" (no P), bare "P", "P1DT", a number with no unit,
+// units out of order or given twice. That case must NOT be confused with a zero duration, which is valid and means "the
+// whole time range".
 //
 // Splits the result in two, because the two halves bucket differently:
 //   months - Y and M, whose length varies -> a calendar boundary walk
@@ -72,56 +72,54 @@ bool ldAggrMethodValid(const char* s)
 //
 bool ldIso8601DurationParse(const char* iso, LdDuration* durationP)
 {
+  static const char      dateUnitV[]  = "YMWD";
+  static const char      timeUnitV[]  = "HMS";
+  static const uint64_t  dateFactorV[] = { 12, 1, 7 * 86400ULL * 1000000000ULL, 86400ULL * 1000000000ULL };
+  static const uint64_t  timeFactorV[] = { 3600ULL * 1000000000ULL, 60ULL * 1000000000ULL, 1000000000ULL };
+
   durationP->months = 0;
   durationP->ns     = 0;
 
-  if (iso == NULL || *iso != 'P')
+  if ((iso == NULL) || (*iso != 'P'))
     return false;
+  ++iso;
 
-  iso++;
-  if (*iso == 0)                                              // bare "P"
-    return false;
-
-  bool inTime   = false;
-  bool anyField = false;                                      // "PT" alone is invalid too
+  bool        inTime   = false;
+  bool        anyField = false;                               // since the 'P', and since the 'T': neither ends a duration
+  const char* unitV    = dateUnitV;                           // the units that may still come
 
   while (*iso != 0)
   {
     if (*iso == 'T')
     {
-      if (inTime)                                             // a second 'T'
+      if (inTime == true)                                     // a second 'T'
         return false;
-      inTime = true;
-      iso++;
+      inTime   = true;
+      anyField = false;
+      unitV    = timeUnitV;
+      ++iso;
       continue;
     }
 
-    char*     end = NULL;
-    long long n   = strtoll(iso, &end, 10);
-    if (end == iso || n < 0)
+    if ((*iso < '0') || (*iso > '9'))
       return false;
 
-    char unit = *end;
-    if (unit == 0)                                            // number with no unit
-      return false;
-    iso = end + 1;
+    char*     end   = NULL;
+    uint64_t  n     = (uint64_t) strtoll(iso, &end, 10);
+    char*     unitP = (*end == 0) ? NULL : strchr((char*) unitV, *end);
 
-    if (!inTime)
-    {
-      if      (unit == 'D')  durationP->ns     += (uint64_t) n * 86400ULL * 1000000000ULL;
-      else if (unit == 'W')  durationP->ns     += (uint64_t) n * 7ULL * 86400ULL * 1000000000ULL;
-      else if (unit == 'Y')  durationP->months += (uint32_t) n * 12;
-      else if (unit == 'M')  durationP->months += (uint32_t) n;
-      else                   return false;
-    }
+    if (unitP == NULL)                                        // no unit, or not one that may follow here
+      return false;
+
+    if (inTime == true)
+      durationP->ns     += n * timeFactorV[unitP - timeUnitV];
+    else if (unitP - dateUnitV < 2)
+      durationP->months += (uint32_t) (n * dateFactorV[unitP - dateUnitV]);
     else
-    {
-      if      (unit == 'H')  durationP->ns += (uint64_t) n * 3600ULL * 1000000000ULL;
-      else if (unit == 'M')  durationP->ns += (uint64_t) n * 60ULL   * 1000000000ULL;
-      else if (unit == 'S')  durationP->ns += (uint64_t) n * 1000000000ULL;
-      else                   return false;
-    }
+      durationP->ns     += n * dateFactorV[unitP - dateUnitV];
 
+    unitV    = unitP + 1;
+    iso      = end + 1;
     anyField = true;
   }
 
@@ -155,14 +153,14 @@ static int daysInMonth(int year, int mon)
 // overflowing mday would produce). That clamp is why P1M cannot be expressed as
 // a constant nanosecond width, and it keeps boundaries monotonic.
 //
-static uint64_t periodAdvance(uint64_t ns, uint32_t months, uint64_t fixedNs)
+static int64_t periodAdvance(int64_t ns, uint32_t months, uint64_t fixedNs)
 {
-  uint64_t out = ns;
+  int64_t out = ns;
 
   if (months > 0)
   {
-    time_t    t    = (time_t) (out / 1000000000ULL);
-    uint64_t  frac = out % 1000000000ULL;
+    int64_t   frac = ((out % 1000000000LL) + 1000000000LL) % 1000000000LL;     // before 1970 too, the second counted from its start
+    time_t    t    = (time_t) ((out - frac) / 1000000000LL);
     struct tm tmv;
     gmtime_r(&t, &tmv);
 
@@ -174,14 +172,11 @@ static uint64_t periodAdvance(uint64_t ns, uint32_t months, uint64_t fixedNs)
     if (tmv.tm_mday > dim)
       tmv.tm_mday = dim;
 
-    out = (uint64_t) timegm(&tmv) * 1000000000ULL + frac;
+    out = (int64_t) timegm(&tmv) * 1000000000LL + frac;
   }
 
-  return out + fixedNs;
+  return out + (int64_t) fixedNs;
 }
-
-
-
 
 
 
@@ -201,12 +196,13 @@ static uint64_t periodAdvance(uint64_t ns, uint32_t months, uint64_t fixedNs)
 // so a clean second renders as `2020-08-01T12:03:00Z` (matching the
 // canonical fixtures used by ETSI's aggregated-representation tests).
 //
-static char* nsToIso(uint64_t ns, CorAlloc* faP)
+static char* nsToIso(int64_t ns, CorAlloc* faP)
 {
   const int sz = 64;
   char* buf = (char*) corAlloc(faP, sz);
-  time_t t  = (time_t) (ns / 1000000000ULL);
-  long   ms = (long) ((ns % 1000000000ULL) / 1000000);
+  int64_t frac = ((ns % 1000000000LL) + 1000000000LL) % 1000000000LL;
+  time_t  t    = (time_t) ((ns - frac) / 1000000000LL);
+  long    ms   = (long) (frac / 1000000);
   struct tm tmv;
   gmtime_r(&t, &tmv);
   if (ms == 0)
@@ -228,6 +224,19 @@ static char* nsToIso(uint64_t ns, CorAlloc* faP)
 
 // -----------------------------------------------------------------------------
 //
+// DistinctValue - a value of a period, in text, for its distinctCount
+//
+typedef struct DistinctValue
+{
+  struct DistinctValue*  next;
+  int                    type;                      // the string "1" is not the number 1; CorInt for every number
+  const char*            text;
+} DistinctValue;
+
+
+
+// -----------------------------------------------------------------------------
+//
 // Bucket - per-period accumulator.
 //
 // Per § 5.3.2.7 (tables 1 and 3) each method is valid only for certain
@@ -235,52 +244,52 @@ static char* nsToIso(uint64_t ns, CorAlloc* faP)
 // methods can read whichever is appropriate:
 //
 //   - numeric:  Number, Boolean (true=1/false=0, per the table's note),
-//               and Array (stores the array SIZE — "max array size in the
+//               and Array (stores the array SIZE - "max array size in the
 //               period", etc., per the JSON-Array column of table 1).
+//               sumsq and stddev are N/A for an Array: of the others only.
 //   - string:   String values; tracks lexicographic min/max.
 //   - object:   Compound JSON Object Property values; only contributes
 //               to totalCount + distinctCount per the spec.
 //
-// distinctCount is computed across all kinds via stringified values
-// (numbers → %.17g, bools → "true"/"false", strings verbatim, arrays/
-// objects → compact JSON via corJsonFastRender).
+// distinctCount is computed across all kinds, of the values as text - kept only if the method is asked for.
 //
 // Relationships (table 3) only allow totalCount / distinctCount and are
 // fed into the string accumulator using the relationship's `object` URI
-// — emitValueArray gates by attrType so the lex methods aren't exposed.
+// - emitValueArray gates by attrType so the lex methods aren't exposed.
 //
-#define BUCKET_DISTINCT_CAP  64
-
 typedef struct Bucket
 {
-  uint64_t  startNs;
-  uint64_t  endNs;                                  // exclusive; stored, not derived - a
+  int64_t   startNs;
+  int64_t   endNs;                                  // exclusive; stored, not derived - a
                                                     // calendar period has no constant width
 
   // Numeric sub-accumulator (Number / Boolean-as-0-1 / Array-size).
   int       numericCount;
   double    sum;
-  double    sumsq;
   double    minV;
   double    maxV;
+
+  // Number and Boolean only. The deviation is summed around the running mean: a difference of two sums of squares
+  // has no digits left when the values are large and close to each other
+  int       squareCount;
+  double    sumsq;
+  double    mean;
+  double    deviation;
 
   // String sub-accumulator (Property String values + Relationship object).
   int       stringCount;
   const char* lexMin;
   const char* lexMax;
 
-  // Compound JSON Object Property values — only count, no per-value math.
+  // Compound JSON Object Property values - only count, no per-value math.
   int       objectCount;
 
-  // Distinct accumulator across all kinds — pointers into the per-request
-  // alloc arena, capped at BUCKET_DISTINCT_CAP.
-  const char* distinctV[BUCKET_DISTINCT_CAP];
-  int         distinctN;
+  DistinctValue*  distinctP;
 } Bucket;
 
 
 
-static void bucketInit(Bucket* b, uint64_t startNs, uint64_t endNs)
+static void bucketInit(Bucket* b, int64_t startNs, int64_t endNs)
 {
   memset(b, 0, sizeof(*b));
   b->startNs = startNs;
@@ -296,7 +305,7 @@ static void bucketInit(Bucket* b, uint64_t startNs, uint64_t endNs)
 // Boundaries are monotonic, so a binary search works for both the fixed-width
 // and the calendar case without caring which produced them.
 //
-static int bucketIndexOf(const Bucket* buckets, int bucketCount, uint64_t ts)
+static int bucketIndexOf(const Bucket* buckets, int bucketCount, int64_t ts)
 {
   int lo = 0;
   int hi = bucketCount - 1;
@@ -321,118 +330,165 @@ static int bucketTotalCount(const Bucket* b)
 
 
 
-// Add a stringified canonical value to the distinct set (capped — values
-// past the cap are simply not counted; keeps the bucket fixed-size).
-// `s` must have lifetime ≥ this request (caller allocates from the arena).
-static void bucketTrackDistinct(Bucket* b, const char* s)
+// -----------------------------------------------------------------------------
+//
+// bucketNumeric - a number, or the size of an array, for sum, avg, min and max
+//
+static void bucketNumeric(Bucket* b, double v)
 {
-  if (b->distinctN >= BUCKET_DISTINCT_CAP)
-    return;
+  if ((b->numericCount == 0) || (v < b->minV))  b->minV = v;
+  if ((b->numericCount == 0) || (v > b->maxV))  b->maxV = v;
 
-  for (int i = 0; i < b->distinctN; i++)
-    if (strcmp(b->distinctV[i], s) == 0)
-      return;
-
-  b->distinctV[b->distinctN++] = s;
-}
-
-
-
-static void bucketAddNumber(Bucket* b, double v, CorAlloc* faP)
-{
-  if (b->numericCount == 0)
-  {
-    b->minV = v;
-    b->maxV = v;
-  }
-  else
-  {
-    if (v < b->minV) b->minV = v;
-    if (v > b->maxV) b->maxV = v;
-  }
-  b->sum   += v;
-  b->sumsq += v * v;
+  b->sum += v;
   b->numericCount++;
-
-  char* buf = (char*) corAlloc(faP, 32);
-  snprintf(buf, 32, "%.17g", v);
-  bucketTrackDistinct(b, buf);
 }
 
 
 
-// Per § 5.3.2.7 note: "true is considered as a value of 1, false as 0".
-static void bucketAddBool(Bucket* b, bool v, CorAlloc* faP)
+// -----------------------------------------------------------------------------
+//
+// bucketNumber - the value is a number, or a boolean ("true is considered as a value of 1, false as 0")
+//
+static void bucketNumber(Bucket* b, double v)
 {
-  bucketAddNumber(b, v ? 1.0 : 0.0, faP);
+  bucketNumeric(b, v);
+
+  double delta = v - b->mean;
+
+  b->squareCount++;
+  b->sumsq     += v * v;
+  b->mean      += delta / b->squareCount;
+  b->deviation += delta * (v - b->mean);
 }
 
 
 
-static void bucketAddString(Bucket* b, const char* s)
+// -----------------------------------------------------------------------------
+//
+// bucketString -
+//
+static void bucketString(Bucket* b, const char* s)
 {
   b->stringCount++;
 
-  if (b->lexMin == NULL || strcmp(s, b->lexMin) < 0) b->lexMin = s;
-  if (b->lexMax == NULL || strcmp(s, b->lexMax) > 0) b->lexMax = s;
-
-  bucketTrackDistinct(b, s);
+  if ((b->lexMin == NULL) || (strcmp(s, b->lexMin) < 0))  b->lexMin = s;
+  if ((b->lexMax == NULL) || (strcmp(s, b->lexMax) > 0))  b->lexMax = s;
 }
 
 
 
-// Render a JSON node (compact) into a fresh kalloc buffer. Used for arrays
-// and objects to feed distinctCount.
-static const char* renderNodeJson(CorNode* nP, CorAlloc* faP)
+// -----------------------------------------------------------------------------
+//
+// bucketDistinct - keep the value as text, for distinctCount
+//
+static void bucketDistinct(Bucket* b, CorNode* valP, CorAlloc* faP)
 {
-  // corJsonFastRender's contract for CorArray/CorObject is "open with [ or {, walk
-  // children, close" — the parent name is NOT emitted, exactly what we want.
-  int   sz  = corJsonFastRenderSize(nP) + 1;
-  char* buf = (char*) corAlloc(faP, sz);
-  corJsonFastRender(nP, buf);
-  return buf;
+  DistinctValue*  distinctP = (DistinctValue*) corAlloc(faP, sizeof(DistinctValue));
+  int             size      = ((valP->type == CorArray) || (valP->type == CorObject)) ? corJsonFastRenderSize(valP) + 1 : 32;
+  char*           buf       = (valP->type == CorString) ? valP->value.s : (char*) corAlloc(faP, size);
+
+  if ((distinctP == NULL) || (buf == NULL))
+    return;
+
+  distinctP->type = valP->type;
+
+  if ((valP->type == CorArray) || (valP->type == CorObject))
+    corJsonFastRender(valP, buf);                             // of a container: its members, without its own name
+  else if (valP->type == CorInt)
+    snprintf(buf, size, "%lld", (long long) valP->value.i);
+  else if (valP->type == CorBoolean)
+    snprintf(buf, size, "%d", valP->value.b != 0);
+  else if (valP->type == CorFloat)
+  {
+    double f = valP->value.f;
+
+    distinctP->type = CorInt;                                 // 1.0 is the same number as 1
+    if ((f > -1e15) && (f < 1e15) && (f == (double) (long long) f))
+      snprintf(buf, size, "%lld", (long long) f);
+    else
+      snprintf(buf, size, "%.17g", f);
+  }
+
+  distinctP->text = buf;
+  distinctP->next = b->distinctP;
+  b->distinctP    = distinctP;
 }
 
 
 
-// Array: feed the size into the numeric sub-accumulator (per table 1's
-// JSON-Array column: avg/sum/min/max are all "of the sizes"); feed the
-// canonical JSON into distinctCount.
-static void bucketAddArray(Bucket* b, CorNode* arrayP, CorAlloc* faP)
+// -----------------------------------------------------------------------------
+//
+// bucketAdd - the value of one instance. Its accumulator is that of the value's type
+//
+static void bucketAdd(Bucket* b, CorNode* valP, bool distinct, CorAlloc* faP)
 {
-  int sz = 0;
-  for (CorNode* p = arrayP->value.head; p != NULL; p = p->next)
-    sz++;
+  if (valP->type == CorInt)
+    bucketNumber(b, (double) valP->value.i);
+  else if (valP->type == CorFloat)
+    bucketNumber(b, valP->value.f);
+  else if (valP->type == CorBoolean)
+    bucketNumber(b, (valP->value.b != 0) ? 1 : 0);
+  else if (valP->type == CorString)
+    bucketString(b, valP->value.s);
+  else if (valP->type == CorObject)
+    b->objectCount++;
+  else if (valP->type == CorArray)
+  {
+    int items = 0;
+    for (CorNode* itemP = valP->value.head; itemP != NULL; itemP = itemP->next)
+      ++items;
+    bucketNumeric(b, items);
+  }
+  else
+    return;
 
-  // Replicate the numeric accumulator update without growing distinct
-  // (we add the canonical-JSON form to distinct below).
-  double v = (double) sz;
-  if (b->numericCount == 0) { b->minV = v; b->maxV = v; }
-  else { if (v < b->minV) b->minV = v; if (v > b->maxV) b->maxV = v; }
-  b->sum   += v;
-  b->sumsq += v * v;
-  b->numericCount++;
-
-  bucketTrackDistinct(b, renderNodeJson(arrayP, faP));
+  if (distinct == true)
+    bucketDistinct(b, valP, faP);
 }
 
 
 
-// Object: only totalCount and distinctCount per table 1.
-static void bucketAddObject(Bucket* b, CorNode* objP, CorAlloc* faP)
+// -----------------------------------------------------------------------------
+//
+// distinctCompare - for qsort
+//
+static int distinctCompare(const void* aP, const void* bP)
 {
-  b->objectCount++;
-  bucketTrackDistinct(b, renderNodeJson(objP, faP));
+  const DistinctValue* a = *(DistinctValue* const*) aP;
+  const DistinctValue* b = *(DistinctValue* const*) bP;
+
+  return (a->type != b->type) ? a->type - b->type : strcmp(a->text, b->text);
 }
 
 
 
-static double bucketStddev(const Bucket* b)
+// -----------------------------------------------------------------------------
+//
+// bucketDistinctCount - how many different values the period has
+//
+static int bucketDistinctCount(const Bucket* b, CorAlloc* faP)
 {
-  if (b->numericCount < 2) return 0.0;
-  double mean = b->sum / b->numericCount;
-  double var  = (b->sumsq / b->numericCount) - (mean * mean);
-  return (var > 0.0) ? sqrt(var) : 0.0;
+  int values = 0;
+  for (DistinctValue* distinctP = b->distinctP; distinctP != NULL; distinctP = distinctP->next)
+    ++values;
+
+  DistinctValue** valueV = (DistinctValue**) corAlloc(faP, (values + 1) * sizeof(DistinctValue*));
+  if (valueV == NULL)
+    return values;
+
+  int ix = 0;
+  for (DistinctValue* distinctP = b->distinctP; distinctP != NULL; distinctP = distinctP->next)
+    valueV[ix++] = distinctP;
+  qsort(valueV, values, sizeof(DistinctValue*), distinctCompare);
+
+  int distinct = 0;
+  for (ix = 0; ix < values; ix++)
+  {
+    if ((ix == 0) || (distinctCompare(&valueV[ix - 1], &valueV[ix]) != 0))
+      ++distinct;
+  }
+
+  return distinct;
 }
 
 
@@ -476,7 +532,7 @@ static CorNode* emitValueArray(const char*  method,
 
     if      (strcmp(method, "totalCount")    == 0)  tupleNumeric = (double) totalCount;
     else if (strcmp(method, "count")         == 0)  tupleNumeric = (double) totalCount;
-    else if (strcmp(method, "distinctCount") == 0)  tupleNumeric = (double) b->distinctN;
+    else if (strcmp(method, "distinctCount") == 0)  tupleNumeric = (double) bucketDistinctCount(b, faP);
     else if (strcmp(method, "avg")           == 0)
     {
       if (b->numericCount == 0) continue;
@@ -489,12 +545,12 @@ static CorNode* emitValueArray(const char*  method,
     }
     else if (strcmp(method, "stddev")        == 0)
     {
-      if (b->numericCount < 2) continue;
-      tupleNumeric = bucketStddev(b);
+      if (b->squareCount < 2) continue;
+      tupleNumeric = sqrt(b->deviation / b->squareCount);
     }
     else if (strcmp(method, "sumsq")         == 0)
     {
-      if (b->numericCount == 0) continue;
+      if (b->squareCount == 0) continue;
       tupleNumeric = b->sumsq;
     }
     else if (strcmp(method, "min") == 0 || strcmp(method, "max") == 0)
@@ -533,160 +589,261 @@ static CorNode* emitValueArray(const char*  method,
 
 // -----------------------------------------------------------------------------
 //
-// aggregateAttr - replace a Property attr's instance array with the
-//                 simplified-aggregated shape:
-//                   { type, "<method>": [[v, t-start, t-end], ...], ... }
+// bucketsCreate - the periods from winStart to winEnd
 //
-static void aggregateAttr(CorNode*     attrP,
-                          char**       methodsV,
-                          uint32_t      periodMonths,
-                          uint64_t     periodNs,
-                          uint64_t     startNs,
-                          uint64_t     endNs,
-                          const char*  timeProp,
-                          CorAlloc*    allocP,
-                          CorAlloc*    faP)
+// § 5.3.2.7 bucket boundaries. Three cases:
+//   zero duration      - ONE bucket spanning the whole [winStart, winEnd): "PT0S" / "P0D", and no aggrPeriodDuration
+//   fixed (W/D/H/M/S)  - constant width, so the count is a division
+//   calendar (Y/M)     - width varies per bucket, so the boundaries are walked
+//
+// 'clip': winEnd is an explicit endTimeAt, a real boundary the client asked for, so the last period is clipped to it.
+// A winEnd DERIVED from the samples is not: § 5.3.2.7 element 3 is "the end DateTime of the corresponding period", and a
+// period does not end where the samples happen to stop (ETSI TS 104-175 021_17_0x pins exactly this).
+//
+static Bucket* bucketsCreate(int64_t winStart, int64_t winEnd, bool clip, uint32_t periodMonths, uint64_t periodNs, int* bucketCountP, CorAlloc* faP)
 {
-  if (attrP == NULL || attrP->type != CorArray)
-    return;
-
-  // First pass: figure out attr type + scan instances.
-  CorNode* firstP = attrP->value.head;
-  if (firstP == NULL || firstP->type != CorObject)
-    return;
-
-  CorNode* typeP = corTreeLookup(firstP, "type");
-  const char* attrType = (typeP != NULL && typeP->type == CorString) ? typeP->value.s : "Property";
-
-  // § 5.3.2.7 covers only Property (table 1) and Relationship (table 3).
-  // GeoProperty / LanguageProperty / VocabProperty / List* / Json are
-  // left as-is in this slice.
-  bool isProperty     = (strcmp(attrType, "Property")     == 0);
-  bool isRelationship = (strcmp(attrType, "Relationship") == 0);
-  if (!isProperty && !isRelationship)
-    return;
-
-  // The instance field carrying the aggregated value.
-  const char* valueKey = isRelationship ? "object" : "value";
-
-  // Establish window end if caller passed 0 → take latest sample seen.
-  // Establish window start if caller passed 0 → take earliest sample seen.
-  // (timerel/timeAt are optional on the single-entity GET, so startNs may
-  // be unset; aggregating over the full data range is the natural default.)
-  // An explicit query upper bound (endTimeAt) is a real boundary the client
-  // asked for, so a period may be clipped to it. A winEnd DERIVED from the
-  // data below is not: § 5.3.2.7 element 3 is "the end DateTime of the
-  // corresponding period", and a period does not end where the samples
-  // happen to stop (ETSI TS 104-175 021_17_0x pins exactly this).
-  bool     endExplicit = (endNs != 0);
-  uint64_t winEnd   = endNs;
-  uint64_t winStart = startNs;
-  if (winEnd == 0 || winStart == 0)
-  {
-    uint64_t earliest = UINT64_MAX;
-    uint64_t latest   = 0;
-    for (CorNode* instP = firstP; instP != NULL; instP = instP->next)
-    {
-      if (instP->type != CorObject) continue;
-      CorNode* tsP = corTreeLookup(instP, timeProp);
-      if (tsP == NULL || tsP->type != CorString) continue;
-      uint64_t ts = isoToNs(tsP->value.s);
-      if (ts > latest)   latest   = ts;
-      if (ts < earliest) earliest = ts;
-    }
-    // Bump winEnd by 1 ns when derived from latest sample so the bucket
-    // window includes that sample (the per-instance gate below uses a
-    // half-open [start,end) check — without the bump, an attr whose
-    // latest instance lands exactly on the implicit end would lose a
-    // bucket and be off-by-one vs. § 5.3.2.7).
-    if (winEnd   == 0) winEnd   = latest + 1;
-    if (winStart == 0) winStart = earliest == UINT64_MAX ? 0 : earliest;
-  }
-  if (winEnd <= winStart)
-    return;
-
-  // § 5.3.2.7: aggrPeriodDuration of 0 (PT0S / P0D) — or absent — means ONE
-  // bucket spanning the whole [winStart, winEnd) window. Use that width as the
-  // bucket period so the rest of the bucketing math (index, "to" timestamp) is
-  // uniform; without this a 0 period bailed out and the attr stayed normalized.
-  // § 5.3.2.7 bucket boundaries. Three cases:
-  //   zero duration      - ONE bucket spanning the whole [winStart, winEnd)
-  //   fixed (W/D/H/M/S)  - constant width, so the count is a division
-  //   calendar (Y/M)     - width varies per bucket, so the boundaries are walked
-  bool zeroPeriod = ((periodMonths == 0) && (periodNs == 0));
-  int  bucketCount;
+  bool zeroPeriod  = ((periodMonths == 0) && (periodNs == 0));
+  int  bucketCount = 0;
 
   if (zeroPeriod)
     bucketCount = 1;
   else if (periodMonths == 0)
-    bucketCount = (int) ((winEnd - winStart + periodNs - 1) / periodNs);
+    bucketCount = (int) (((uint64_t) (winEnd - winStart) + periodNs - 1) / periodNs);
   else
   {
-    bucketCount = 0;
-    for (uint64_t b = winStart; b < winEnd; b = periodAdvance(b, periodMonths, periodNs))
+    for (int64_t b = winStart; b < winEnd; b = periodAdvance(b, periodMonths, periodNs))
       bucketCount++;
   }
-  if (bucketCount <= 0) bucketCount = 1;
 
-  Bucket*  buckets = (Bucket*) corAlloc(faP, sizeof(Bucket) * bucketCount);
-  uint64_t boundary = winStart;
+  Bucket* buckets  = (Bucket*) corAlloc(faP, sizeof(Bucket) * bucketCount);
+  int64_t boundary = winStart;
   for (int i = 0; i < bucketCount; i++)
   {
-    uint64_t next = zeroPeriod ? winEnd : periodAdvance(boundary, periodMonths, periodNs);
-    if (endExplicit && (next > winEnd))      // clipped to an EXPLICIT endTimeAt only
+    int64_t next = zeroPeriod ? winEnd : periodAdvance(boundary, periodMonths, periodNs);
+    if (clip && (next > winEnd))
       next = winEnd;
     bucketInit(&buckets[i], boundary, next);
     boundary = next;
   }
 
-  // Bucket the instances. Per § 5.3.2.7:
-  //   Property:     Number / Boolean / String / Array / Object — different
-  //                 sub-accumulators per kind (the bucket holds all three).
-  //   Relationship: object URI → string sub-accumulator only.
+  *bucketCountP = bucketCount;
+  return buckets;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// Series - the instances of an attribute that share a datasetId
+//
+typedef struct Series
+{
+  struct Series*  next;
+  const char*     datasetId;                        // NULL: the default instance
+  const char*     attrType;
+  const char*     valueKey;                         // where the aggregated value is; NULL: not aggregated
+  Bucket*         buckets;
+} Series;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seriesOf - the series of an instance, a new one if it is the first with its datasetId. NULL: no memory
+//
+static Series* seriesOf(Series** listPP, CorNode* instP, CorAlloc* faP)
+{
+  CorNode*    datasetIdP = corTreeLookup(instP, "datasetId");
+  const char* datasetId  = ((datasetIdP != NULL) && (datasetIdP->type == CorString)) ? datasetIdP->value.s : NULL;
+
+  while (*listPP != NULL)
+  {
+    const char* id = (*listPP)->datasetId;
+
+    if ((id == datasetId) || ((id != NULL) && (datasetId != NULL) && (strcmp(id, datasetId) == 0)))
+      return *listPP;
+    listPP = &(*listPP)->next;
+  }
+
+  Series* seriesP = (Series*) corAlloc(faP, sizeof(Series));
+  if (seriesP == NULL)
+    return NULL;
+
+  CorNode* typeP = corTreeLookup(instP, "type");
+
+  seriesP->next      = NULL;
+  seriesP->datasetId = datasetId;
+  seriesP->attrType  = ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : "Property";
+  seriesP->valueKey  = (strcmp(seriesP->attrType, "Property") == 0) ? "value" : (strcmp(seriesP->attrType, "Relationship") == 0) ? "object" : NULL;
+  seriesP->buckets   = NULL;
+
+  *listPP = seriesP;
+  return seriesP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seriesFill - the object 'outP' becomes { type, datasetId, "<method>": [[v, t-start, t-end], ...], ... }
+//
+static void seriesFill(CorNode* outP, Series* seriesP, char** methodsV, int bucketCount, CorAlloc* allocP, CorAlloc* faP)
+{
+  corTreeChildAdd(outP, corTreeString(allocP, "type", seriesP->attrType));
+  if (seriesP->datasetId != NULL)
+    corTreeChildAdd(outP, corTreeString(allocP, "datasetId", seriesP->datasetId));
+
+  for (int m = 0; methodsV[m] != NULL; m++)
+    corTreeChildAdd(outP, emitValueArray(methodsV[m], seriesP->buckets, bucketCount, seriesP->attrType, allocP, faP));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// aggregateAttr - replace a Property attr's instance array with the
+//                 simplified-aggregated shape:
+//                   { type, "<method>": [[v, t-start, t-end], ...], ... }
+//                 and one with several datasetIds with an array of them, "separated by datasetId" (§ 5.3.2.7)
+//
+static void aggregateAttr(CorNode*     attrP,
+                          char**       methodsV,
+                          uint32_t     periodMonths,
+                          uint64_t     periodNs,
+                          int64_t      startNs,
+                          int64_t      endNs,
+                          const char*  timeProp,
+                          CorAlloc*    allocP,
+                          CorAlloc*    faP)
+{
+  CorNode* firstP = attrP->value.head;
+  if ((firstP == NULL) || (firstP->type != CorObject))
+    return;
+
+  //
+  // The series, and the range of the samples: it stands in for a bound that the client left out (0) - timerel/timeAt
+  // are optional on the single-entity GET. One ns past the latest sample: the end of the range is exclusive
+  //
+  Series*  seriesList = NULL;
+  int64_t  earliest   = INT64_MAX;
+  int64_t  latest     = INT64_MIN;
+  bool     aggregated = false;
+
   for (CorNode* instP = firstP; instP != NULL; instP = instP->next)
   {
-    if (instP->type != CorObject) continue;
-    CorNode* valP = corTreeLookup(instP, valueKey);
-    if (valP == NULL) continue;
+    if (instP->type != CorObject)
+      continue;
+
+    Series* seriesP = seriesOf(&seriesList, instP, faP);
+    if (seriesP == NULL)
+      return;
+
+    // § 5.3.2.7 covers only Property (table 1) and Relationship (table 3) - the other types are left as they are
+    if (seriesP->valueKey == NULL)
+      continue;
+    aggregated = true;
 
     CorNode* tsP = corTreeLookup(instP, timeProp);
-    if (tsP == NULL || tsP->type != CorString) continue;
-    uint64_t ts = isoToNs(tsP->value.s);
-    if (ts < winStart || ts >= winEnd) continue;
-
-    int idx = bucketIndexOf(buckets, bucketCount, ts);
-    if (idx < 0) continue;
-    Bucket* b = &buckets[idx];
-
-    if (isRelationship)
-    {
-      if (valP->type == CorString) bucketAddString(b, valP->value.s);
+    if ((tsP == NULL) || (tsP->type != CorString))
       continue;
-    }
 
-    switch (valP->type)
+    int64_t ts = isoToNs(tsP->value.s);
+    if (ts > latest)   latest   = ts;
+    if (ts < earliest) earliest = ts;
+  }
+
+  if (aggregated == false)
+    return;
+
+  if ((latest == INT64_MIN) && ((startNs == 0) || (endNs == 0)))              // no sample, and no range
+    return;
+
+  int64_t winStart = (startNs != 0) ? startNs : earliest;
+  int64_t winEnd   = (endNs   != 0) ? endNs   : latest + 1;
+  if (winEnd <= winStart)
+    return;
+
+  int     bucketCount;
+  Bucket* buckets = bucketsCreate(winStart, winEnd, endNs != 0, periodMonths, periodNs, &bucketCount, faP);
+
+  for (Series* seriesP = seriesList; seriesP != NULL; seriesP = seriesP->next)
+  {
+    if ((seriesP == seriesList) && (seriesP->next == NULL))
+      seriesP->buckets = buckets;
+    else
     {
-      case CorInt:    bucketAddNumber(b, (double) valP->value.i, faP); break;
-      case CorFloat:  bucketAddNumber(b, valP->value.f, faP);          break;
-      case CorBoolean: bucketAddBool (b, valP->value.b != 0, faP);     break;
-      case CorString: bucketAddString(b, valP->value.s);               break;
-      case CorArray:  bucketAddArray (b, valP, faP);                   break;
-      case CorObject: bucketAddObject(b, valP, faP);                   break;
-      default: break;
+      seriesP->buckets = (Bucket*) corAlloc(faP, sizeof(Bucket) * bucketCount);
+      if (seriesP->buckets == NULL)
+        return;
+      memcpy(seriesP->buckets, buckets, sizeof(Bucket) * bucketCount);
     }
   }
 
-  // Replace the array contents with { type, "<method>": [...], ... }.
-  attrP->type              = CorObject;
-  attrP->value.head = NULL;
-  attrP->value.tail        = NULL;
-  corTreeChildAdd(attrP, corTreeString(allocP, "type", attrType));
+  bool distinct = false;
+  for (int m = 0; methodsV[m] != NULL; m++)
+    distinct = distinct || (strcmp(methodsV[m], "distinctCount") == 0);
 
-  for (int m = 0; methodsV != NULL && methodsV[m] != NULL; m++)
+  //
+  // The instances into their periods. Those of a series that is not aggregated stay, beside the aggregated ones
+  //
+  CorNode* keptHead = NULL;
+  CorNode* keptTail = NULL;
+
+  for (CorNode* nextP, *instP = firstP; instP != NULL; instP = nextP)
   {
-    CorNode* methodArr = emitValueArray(methodsV[m], buckets, bucketCount,
-                                       attrType, allocP, faP);
-    corTreeChildAdd(attrP, methodArr);
+    nextP = instP->next;
+    if (instP->type != CorObject)
+      continue;
+
+    Series* seriesP = seriesOf(&seriesList, instP, faP);
+
+    if (seriesP->valueKey == NULL)
+    {
+      instP->next = NULL;
+      if (keptHead == NULL)
+        keptHead = instP;
+      else
+        keptTail->next = instP;
+      keptTail = instP;
+      continue;
+    }
+
+    CorNode* valP = corTreeLookup(instP, seriesP->valueKey);
+    CorNode* tsP  = corTreeLookup(instP, timeProp);
+    if ((valP == NULL) || (tsP == NULL) || (tsP->type != CorString))
+      continue;
+
+    int64_t ts = isoToNs(tsP->value.s);
+    int     ix = bucketIndexOf(seriesP->buckets, bucketCount, ts);
+    if ((ix >= 0) && (ts < winEnd))
+      bucketAdd(&seriesP->buckets[ix], valP, distinct, faP);
+  }
+
+  attrP->value.head = NULL;
+  attrP->value.tail = NULL;
+
+  if (seriesList->next == NULL)
+  {
+    attrP->type = CorObject;
+    seriesFill(attrP, seriesList, methodsV, bucketCount, allocP, faP);
+    return;
+  }
+
+  for (Series* seriesP = seriesList; seriesP != NULL; seriesP = seriesP->next)
+  {
+    if (seriesP->valueKey == NULL)
+      continue;
+
+    CorNode* objectP = corTreeObject(allocP, NULL);
+    seriesFill(objectP, seriesP, methodsV, bucketCount, allocP, faP);
+    corTreeChildAdd(attrP, objectP);
+  }
+
+  for (CorNode* nextP, *instP = keptHead; instP != NULL; instP = nextP)
+  {
+    nextP       = instP->next;
+    instP->next = NULL;
+    corTreeChildAdd(attrP, instP);
   }
 }
 
@@ -724,7 +881,7 @@ static void aggregateEntity(CorNode*      entityP,
     if ((childP->name != NULL) && ((ldTermId(childP) == CorTermScope) || (strcmp(childP->name, "expiresAtHistory") == 0)))
       corTreeChildRemove(entityP, childP);
     else if ((childP->name != NULL) && (ldIsEntityMember(childP) == false) && (childP->type == CorArray))
-      aggregateAttr(childP, methodsV, periodMonths, periodNs, startNs, endNs, timeProp, allocP, faP);
+      aggregateAttr(childP, methodsV, periodMonths, periodNs, (int64_t) startNs, (int64_t) endNs, timeProp, allocP, faP);
 
     childP = nextP;
   }
