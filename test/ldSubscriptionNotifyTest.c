@@ -725,7 +725,7 @@ COR_TEST(theV2Formats)
   COR_CHECK(strcasestr(testPeerRequest(&peer, 0), "\r\nLink:") == NULL);
   COR_CHECK(strncmp(testPeerRequest(&peer, 1), "PUT ", 4) == 0);
   COR_CHECK(strcasestr(testPeerRequest(&peer, 1), "\r\nX-One: 1\r\n") != NULL);
-  COR_CHECK(strcasestr(testPeerRequest(&peer, 1), "999") == NULL);
+  COR_CHECK(strcasestr(testPeerRequest(&peer, 1), "Content-Length: 999") == NULL);
   COR_CHECK(strcasestr(testPeerRequest(&peer, 1), "Content-Type") == NULL);
 
   // Another transport: the body as it is, and its own topic

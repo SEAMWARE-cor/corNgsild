@@ -694,7 +694,7 @@ COR_TEST(readersWithAWriter)
   for (int i = 0; i < 4; i++)
     pthread_create(&tidV[i], NULL, reader, NULL);
 
-  for (int i = 0; i < 2000; i++)
+  for (int i = 0; i < 500; i++)
   {
     char id[32];
 

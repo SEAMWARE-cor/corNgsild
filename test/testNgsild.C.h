@@ -272,6 +272,7 @@ __attribute__((unused)) static const char* V(CorNode* treeP, const char* path)
 // An answer is written as it is; NULL: the connection closed with nothing written; "-<ms>": silence for so long, then closed.
 //
 #define TEST_PEER_MAX 256
+#define TEST_PEER_LIVE 256
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0                                    // macOS
@@ -287,6 +288,8 @@ typedef struct TestPeer
   pthread_t         tid;
   pthread_mutex_t   mutex;
   int               requestN;
+  int               liveV[TEST_PEER_LIVE];        // the connections there are
+  int               liveN;
   char*             requestV[TEST_PEER_MAX];      // the head and the body, as they came
   bool              stop;
 } TestPeer;
@@ -351,16 +354,29 @@ __attribute__((unused)) static void* testPeerConn(void* vP)
 
     if ((answer != NULL) && (answer[0] == '-'))
       usleep(atoi(&answer[1]) * 1000);
-    if ((answer == NULL) || (answer[0] == '-'))
-      break;
-    if (send(fd, answer, strlen(answer), MSG_NOSIGNAL) < 0)
-      break;
-    if (strstr(answer, "Connection: close") != NULL)
+
+    bool last = (answer == NULL) || (answer[0] == '-') || (strstr(answer, "Connection: close") != NULL);
+
+    if ((answer != NULL) && (answer[0] != '-') && (send(fd, answer, strlen(answer), MSG_NOSIGNAL) < 0))
+      last = true;
+
+    if (last == true)
       break;
   }
 
-  close(fd);
   free(buf);
+
+  pthread_mutex_lock(&peerP->mutex);
+  for (int i = 0; i < peerP->liveN; i++)
+  {
+    if (peerP->liveV[i] == fd)
+    {
+      peerP->liveV[i] = peerP->liveV[--peerP->liveN];
+      break;
+    }
+  }
+  close(fd);
+  pthread_mutex_unlock(&peerP->mutex);                     // the last use of the peer
   return NULL;
 }
 
@@ -374,6 +390,18 @@ __attribute__((unused)) static void* testPeerThread(void* vP)
 
     if (fd < 0)
       return NULL;
+
+    pthread_mutex_lock(&peerP->mutex);
+    bool room = peerP->liveN < TEST_PEER_LIVE;
+    if (room == true)
+      peerP->liveV[peerP->liveN++] = fd;
+    pthread_mutex_unlock(&peerP->mutex);
+    if (room == false)
+    {
+      printf("  more connections than TEST_PEER_LIVE\n");
+      close(fd);
+      continue;
+    }
 
     TestPeerConn* cP = (TestPeerConn*) malloc(sizeof(TestPeerConn));
     pthread_t     tid;
@@ -468,9 +496,17 @@ __attribute__((unused)) static void testPeerStop(TestPeer* peerP)
   shutdown(peerP->fd, SHUT_RDWR);
   close(peerP->fd);
   pthread_join(peerP->tid, NULL);
-  usleep(1000);
 
+  // The peer and its answers belong to the test: no connection uses them once it goes on
   pthread_mutex_lock(&peerP->mutex);
+  for (int i = 0; i < peerP->liveN; i++)
+    shutdown(peerP->liveV[i], SHUT_RDWR);
+  while (peerP->liveN > 0)
+  {
+    pthread_mutex_unlock(&peerP->mutex);
+    usleep(500);
+    pthread_mutex_lock(&peerP->mutex);
+  }
   for (int i = 0; (i < peerP->requestN) && (i < TEST_PEER_MAX); i++)
     free(peerP->requestV[i]);
   peerP->requestN = 0;
