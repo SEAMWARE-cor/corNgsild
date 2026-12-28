@@ -365,4 +365,68 @@ COR_TEST(temporalValuesOutOfMemory)                     // the attribute stays a
   COR_CHECK(bOomDoneMock());
   COR_CHECK_STR(bText(entityP), "{'^P':[{'type':'Property','value':1}]}");
 }
+COR_TEST(aggregationOutOfMemory)
+{
+  char* methodV[] = { (char*) "distinctCount", NULL };
+  int   n         = 0;
+
+  bInit();
+  do
+  {
+    CorNode* entityP = bTree("{'^P':[" V("'a'", "00:00:10") "," V("1", "00:00:20") "," D("1", "2", "00:00:30") "]}");
+    ldToAggregatedValues(entityP, methodV, 0, 0, at("0:0:0"), at("0:1:0"), NULL, &corRest.kalloc, bOomMock(n++));
+    COR_CHECK(entityP->value.head->value.head != NULL);
+  } while (bOomDoneMock() && (n < 100));
+  COR_CHECK(n > 5);
+}
 #endif  // mocks
+
+
+COR_TEST(shortPeriodsInALongRange)                      // a request's: as many periods as it likes, with a sample in few
+{
+  COR_CHECK_STR(aggregated("[" V("1", "00:00:10") "," V("2", "00:00:10") "," V("4", "00:00:12") "]", "sum", "PT1S", 1000000000LL, at("0:1:0")),
+                "{'type':'Property','sum':[[3," DAY("00:00:10") "," DAY("00:00:11") "],[4," DAY("00:00:12") "," DAY("00:00:13") "]]}");
+  COR_CHECK_STR(aggregated("[" ON("1", "1970-01-02") "," ON("2", "2261-01-01") "]", "sum", "PT1S", 1000000000LL, 0),
+                "{'type':'Property','sum':[[1,'1970-01-02T12:00:00Z','1970-01-02T12:00:01Z'],[2,'2261-01-01T12:00:00Z','2261-01-01T12:00:01Z']]}");
+}
+
+COR_TEST(longPeriods)                                   // to the end of the times there are
+{
+  const char* periodV[] = { "P9999999999Y", "P99999999999999999999M", "P2147483647M", "P178956970Y", "P300Y", "P300Y1D", "P213504D", "P99999999999999999999D", "P30500W", "PT9999999999999999H", "P1M213504D" };
+  for (int i = 0; i < 11; i++)
+  {
+    const char* got = aggregated("[" ON("1", "2026-01-01") "," ON("2", "2026-06-01") "]", "sum", periodV[i], 0, 0);
+    if (strcmp(got, "{'type':'Property','sum':[[3,'2026-01-01T12:00:00Z','2262-04-11T23:47:16.854Z']]}") != 0)
+      COR_CHECK_STR(got, periodV[i]);
+  }
+  COR_CHECK_STR(aggregated("[" ON("1", "2026-01-01") "," ON("2", "2261-12-31") "]", "sum", "P1Y", 0, 0),
+                "{'type':'Property','sum':[[1,'2026-01-01T12:00:00Z','2027-01-01T12:00:00Z'],[2,'2261-01-01T12:00:00Z','2262-01-01T12:00:00Z']]}");
+  COR_CHECK_STR(aggregated("[" ON("1", "2262-04-01") "]", "sum", "P1Y", at("0:0:0"), 0), "{'type':'Property','sum':[[1,'2262-01-01T00:00:00Z','2262-04-11T23:47:16.854Z']]}");
+  COR_CHECK_STR(aggregated("[" ON("1", "2026-01-01") "," ON("2", "2262-04-01") "]", "sum", "P100D", 0, INT64_MAX),
+                "{'type':'Property','sum':[[1,'2026-01-01T12:00:00Z','2026-04-11T12:00:00Z'],[2,'2262-01-04T12:00:00Z','2262-04-11T23:47:16.854Z']]}");
+}
+
+COR_TEST(manyInstancesOfManyPeriods)                    // each its own: what is kept grows with the instances, not with their square
+{
+  char* methodV[] = { (char*) "sum", NULL };
+  bInit();
+  CorNode* entityP = corTreeObject(&corRest.kalloc, NULL);
+  CorNode* attrP   = corTreeArray(&corRest.kalloc, "P");
+  corTreeChildAdd(entityP, attrP);
+  for (int i = 3000; i > 0; i--)
+  {
+    char datasetId[32];
+    char observedAt[32];
+    snprintf(datasetId,  sizeof(datasetId),  "urn:d:%d", i);
+    snprintf(observedAt, sizeof(observedAt), "2026-01-01T%02d:%02d:%02dZ", i / 3600, (i / 60) % 60, i % 60);
+    CorNode* instP = corTreeObject(&corRest.kalloc, NULL);
+    corTreeChildAdd(instP, corTreeString(&corRest.kalloc,  "type", "Property"));
+    corTreeChildAdd(instP, corTreeInteger(&corRest.kalloc, "value", i));
+    corTreeChildAdd(instP, corTreeString(&corRest.kalloc,  "datasetId", datasetId));
+    corTreeChildAdd(instP, corTreeString(&corRest.kalloc,  "observedAt", observedAt));
+    corTreeChildAdd(attrP, instP);
+  }
+  ldToAggregatedValues(entityP, methodV, 0, 1000000000, at("0:0:0"), 0, NULL, &corRest.kalloc, &corRest.kalloc);
+  COR_CHECK_INT(childCount(attrP), 3000);
+  COR_CHECK_STR(bText(attrP->value.tail), "{'type':'Property','datasetId':'urn:d:1','sum':[[1," DAY("00:00:01") "," DAY("00:00:02") "]]}");
+}
