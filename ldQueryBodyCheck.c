@@ -127,7 +127,7 @@ static void temporalQMembersName(CorNode* temporalQP)
 // sets the ProblemDetails (ldError) and returns false; on success every present
 // field is recorded in its descriptor's 'nodeP'.
 //
-static bool ldFieldsExtract(CorNode* objP, LdField* fieldV, int fields, bool errorOnUnknown)
+static bool ldFieldsExtract(CorNode* objP, LdField* fieldV, int fields)
 {
   for (CorNode* nodeP = objP->value.head; nodeP != NULL; nodeP = nodeP->next)
   {
@@ -166,12 +166,8 @@ static bool ldFieldsExtract(CorNode* objP, LdField* fieldV, int fields, bool err
 
     if (fP == NULL)
     {
-      if (errorOnUnknown == true)
-      {
-        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid field for query", "%s", nodeP->name);
-        return false;
-      }
-      continue;
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid field for query", "%s", nodeP->name);
+      return false;
     }
 
     // Duplicate fields are rejected uniformly by the duplicate-member check in
@@ -244,7 +240,7 @@ static bool entitiesCheck(CorNode* entitiesP)
       { "type",      (1 << CorString),                   PC_MANDATORY, NULL }
     };
 
-    if (ldFieldsExtract(entityP, selV, 3, true) == false)
+    if (ldFieldsExtract(entityP, selV, 3) == false)
       return false;
 
     //
@@ -295,7 +291,7 @@ static bool geoQCheck(CorNode* geoQP)
     { "geoproperty", (1 << CorString),                 0,            NULL }
   };
 
-  if (ldFieldsExtract(geoQP, geoV, 4, true) == false)
+  if (ldFieldsExtract(geoQP, geoV, 4) == false)
     return false;
 
   // georel syntax (near;maxDistance==N, within, ...) — ldGeoRelParse sets its
@@ -422,7 +418,7 @@ bool ldQueryBodyCheck(void)
   };
   int fields = sizeof(fieldV) / sizeof(fieldV[0]);
 
-  if (ldFieldsExtract(bodyP, fieldV, fields, true) == false)
+  if (ldFieldsExtract(bodyP, fieldV, fields) == false)
     return false;
 
   //
