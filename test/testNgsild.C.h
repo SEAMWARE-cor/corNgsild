@@ -47,6 +47,7 @@
 #include "corNgsild/CorNgsild.h"                         // corNgsild
 #include "corNgsild/ldCoreTermIds.h"                     // ldCoreTermIdsInit
 #include "corNgsild/ldExtensionTerms.h"                  // ldExtensionTermsAdd
+#include "corNgsild/ldForwarding.h"                      // ldForwardingRegister
 #include "corNgsild/ldInit.h"                            // ldInit
 #include "corNgsild/LdSubCache.h"                        // LdSubCache
 #include "corNgsild/ldSubCache.h"                        // ldSubCacheCreate
@@ -469,6 +470,61 @@ __attribute__((unused)) static void testPeerStop(TestPeer* peerP)
     free(peerP->requestV[i]);
   peerP->requestN = 0;
   pthread_mutex_unlock(&peerP->mutex);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// testForwarding - requests forwarded over HTTP: the transport is the application's, as an LdForwardingPlugin
+//
+__attribute__((unused)) static int testHttpSend(LdForwardRequest* reqP, LdForwardResponse* respP)
+{
+  CorRestClientRequest  req;
+  CorRestClientResponse resp;
+
+  corRestClientRequestInit(&req, reqP->verb, reqP->endpoint, respP->allocP);
+  for (int i = 0; i < reqP->headerCount; i++)
+    corRestClientRequestHeader(&req, reqP->headerV[i].key, reqP->headerV[i].value);
+  if (reqP->body != NULL)
+    corRestClientRequestBody(&req, reqP->body, reqP->bodyLen);
+  corRestClientRequestTimeout(&req, reqP->connectTimeoutMs, reqP->requestTimeoutMs);
+
+  if (corRestClientSend(&req, &resp) != 0)
+  {
+    snprintf(respP->errorDetail, sizeof(respP->errorDetail), "%s", resp.errorDetail);
+    respP->error = 1;
+  }
+  else
+  {
+    respP->statusCode  = resp.statusCode;
+    respP->bodyLen     = resp.bodyLen;
+    respP->headerCount = resp.headerCount;
+    respP->headerV     = (CorRestKeyValue*) corAlloc(respP->allocP, (resp.headerCount + 1) * sizeof(CorRestKeyValue));
+    if (resp.bodyLen > 0)
+    {
+      respP->body = corAlloc(respP->allocP, resp.bodyLen + 1);
+      memcpy(respP->body, resp.body, resp.bodyLen);
+      respP->body[resp.bodyLen] = 0;
+    }
+    for (int i = 0; i < resp.headerCount; i++)
+    {
+      respP->headerV[i].key   = corAllocStrdup(respP->allocP, resp.headerV[i].key);
+      respP->headerV[i].value = corAllocStrdup(respP->allocP, resp.headerV[i].value);
+    }
+  }
+
+  corRestClientResponseCleanup(&resp);
+  corRestClientRequestCleanup(&req);
+  return respP->error;
+}
+
+__attribute__((unused)) static void testForwarding(void)
+{
+  static const char* const        schemeV[] = { "http", "https", NULL };
+  static const LdForwardingPlugin plugin    = { .alias = "http", .schemes = schemeV, .send = testHttpSend };
+
+  COR_CHECK(ldForwardingRegister(&plugin) == true);
 }
 
 #endif  // CORNGSILD_TEST_TESTNGSILD_C_H_
