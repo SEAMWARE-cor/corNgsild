@@ -39,6 +39,7 @@
 #include "corNgsild/ldTraceLevels.h"                      // LdTCheckReg
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
 #include "corNgsild/ldConformanceDowngrade.h"             // ldConformanceParse
+#include "corNgsild/ldHeaderIsTransport.h"                // ldHeaderValid
 #include "corNgsild/ldNotifyTransport.h"                  // ldNotifyIsHttp
 
 
@@ -384,6 +385,13 @@ static bool checkContextSourceInfo(CorNode* arrP)
 
     STRING_CHECK(keyP,   "Invalid Registration", "'contextSourceInfo.key' must be a string");
     STRING_CHECK(valueP, "Invalid Registration", "'contextSourceInfo.value' must be a string");
+
+    if (ldHeaderValid(keyP->value.s, valueP->value.s) == false)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
+              "'contextSourceInfo': a key is the name of an HTTP header, and its value has no control characters");
+      return false;
+    }
 
     // Well-known keys — § 9.5.2
     if (strcmp(keyP->value.s, "accept") == 0 || strcmp(keyP->value.s, "contentType") == 0)
@@ -1017,6 +1025,12 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
   NONEMPTY_STRING(registrationNameP, "registrationName");
   NONEMPTY_STRING(csourceAliasP,     "contextSourceAlias");
   NONEMPTY_STRING(tenantP,           "tenant");
+
+  if ((tenantP != NULL) && (ldHeaderValid("NGSILD-Tenant", tenantP->value.s) == false))   // sent in that header
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration", "'tenant' must not have control characters");
+    return false;
+  }
 
   #undef NONEMPTY_STRING
 

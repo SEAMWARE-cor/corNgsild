@@ -271,6 +271,13 @@ static bool checkReceiverInfo(CorNode* riP, CorNode* acceptP)
     const char* val      = vP->value.s;
     bool        sentinel = (strcmp(val, "urn:ngsi-ld:request") == 0);
 
+    if (ldHeaderValid(key, val) == false)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Subscription",
+              "'notification.endpoint.receiverInfo': a key is the name of an HTTP header, and its value has no control characters");
+      return false;
+    }
+
     // Broker-managed framing/metadata - never user-settable (any value): HTTP's own (ldHeaderIsTransport: Content-Length,
     // Host and the connection's - Connection, Keep-Alive, Transfer-Encoding, ...), and Date
     if ((ldHeaderIsTransport(key) == true) || (strcasecmp(key, "Date") == 0))

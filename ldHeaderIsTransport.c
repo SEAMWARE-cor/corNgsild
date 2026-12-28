@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 #include <stdbool.h>                                     // bool
+#include <string.h>                                      // strspn
 #include <strings.h>                                     // strcasecmp
 
 #include "corNgsild/ldHeaderIsTransport.h"               // Own interface
@@ -32,4 +33,26 @@ bool ldHeaderIsTransport(const char* key)
   }
 
   return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldHeaderValid - see ldHeaderIsTransport.h
+//
+bool ldHeaderValid(const char* key, const char* value)
+{
+  size_t tokenLen = strspn(key, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~");
+
+  if ((tokenLen == 0) || (key[tokenLen] != 0))
+    return false;
+
+  for (const unsigned char* p = (const unsigned char*) value; *p != 0; p++)
+  {
+    if (((*p < ' ') && (*p != '\t')) || (*p == 0x7f))
+      return false;
+  }
+
+  return true;
 }
