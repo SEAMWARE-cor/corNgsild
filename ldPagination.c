@@ -481,19 +481,8 @@ void ldTemporalPaginationLinkHeader(bool hasMore, int pageLimit)
 
   // Rebuild the query string from the original URI params, skipping
   // offsetN (we add our own value per pointer).
-  char params[2048];
-  int  pLen = 0;
-  params[0] = '\0';
-
-  for (int i = 0; i < corRest.in.uriParamCount; i++)
-  {
-    const char* name = corRest.in.uriParamV[i].key;
-
-    if (strcmp(name, "offsetN") == 0)
-      continue;
-
-    pLen += snprintf(params + pLen, sizeof(params) - pLen, "%s=%s&", name, corRest.in.uriParamV[i].value);
-  }
+  int   pLen   = 0;
+  char* params = linkQueryString(LD_PARAM_OFFSET_N, 0, &pLen);
 
   const char* mediaType = ldPaginationMediaType();
 
