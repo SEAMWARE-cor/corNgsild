@@ -615,8 +615,6 @@ COR_TEST(temporalAnswers)
 
 
 // An object of many members: a duplicate is found wherever it is, and in a time that a request may take
-static void* noMalloc(size_t size) { (void) size; return NULL; }
-
 COR_TEST(manyMembers)
 {
   init();
@@ -638,12 +636,32 @@ COR_TEST(manyMembers)
     COR_CHECK_INT(ldRawInputCheck(J(body), true), dup < 0);
     COR_CHECK_STR(corRest.out.problemTitle, (dup < 0) ? NULL : "Duplicate Member");
   }
+  testRequestEnd();
+}
 
-  // No memory to sort them: found all the same
+
+
+#if defined(__linux__)    // mocks
+static void* noMalloc(size_t size) { (void) size; return NULL; }
+
+// No memory to sort them: found all the same
+COR_TEST(manyMembersNoMemory)
+{
+  init();
+
+  char  body[4096];
+  char* p = body + sprintf(body, "{'x':1");
+
+  for (int i = 0; i < 100; i++)
+    p += sprintf(p, ",'a%d':1", i);
+  strcpy(p, ",'a90':1}");
+
   CorNode* treeP = J(body);
   mallocMock = noMalloc;
   bool ok = ldRawInputCheck(treeP, true);
   mallocMock = NULL;
   COR_CHECK(ok == false);
+  COR_CHECK_STR(corRest.out.problemTitle, "Duplicate Member");
   testRequestEnd();
 }
+#endif  // mocks
