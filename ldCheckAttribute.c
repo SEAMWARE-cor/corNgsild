@@ -830,12 +830,14 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
         return false;
       }
 
-      if ((ldTermId(childP) == CorTermObservedAt) || (ldTermId(childP) == CorTermExpiresAt))
+      CorTerm term = ldTermId(childP);
+
+      if ((term == CorTermObservedAt) || (term == CorTermExpiresAt))
       {
         if (checkDateTimeMember(attrP, childP, nullAllowed) == false)
           return false;
       }
-      else if (ldTermId(childP) == CorTermUnitCode)
+      else if (term == CorTermUnitCode)
       {
         if (childP->type != CorString)
         {
@@ -843,7 +845,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
           return false;
         }
       }
-      else if (ldTermId(childP) == CorTermDatasetId)
+      else if (term == CorTermDatasetId)
       {
         if (childP->type != CorString)
         {
@@ -858,7 +860,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
         }
         URI_CHECK(childP->value.s);
       }
-      else if (ldTermId(childP) == CorTermObjectType)
+      else if (term == CorTermObjectType)
       {
         if (stringOrStrings(childP) == false)
         {
@@ -866,7 +868,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
           return false;
         }
       }
-      else if (ldTermId(childP) == CorTermValueType)
+      else if (term == CorTermValueType)
       {
         if (childP->type != CorString)
         {
