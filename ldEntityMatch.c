@@ -290,6 +290,10 @@ static CorNode* getAttrValue(CorNode* entityP, const char* attrName)
   if (flatValueP != NULL)
     return flatValueP;
 
+  CorNode* flatObjectP = corTreeLookup(wrapperP, "object");
+  if (flatObjectP != NULL)
+    return flatObjectP;
+
   // DB-model nested shape: wrapper.firstChild → instance object → "value"
   CorNode* instP = wrapperP->value.head;
   if (instP == NULL || instP->type != CorObject)
@@ -528,6 +532,23 @@ static bool temporalCompare(LdQTerm* term, CorNode* valueP, LdTemporalForm form)
 
 // -----------------------------------------------------------------------------
 //
+// valueCompare - a term against a value that is no time
+//
+// A store keeps a time as an integer, so qLeafCompare takes an integer for one: against a DateTime, a number in the
+// entity is of another type (§ 7.2.3.3 - only != matches)
+//
+static bool valueCompare(LdQTerm* term, CorNode* valueP)
+{
+  if ((valueP->type == CorInt) && ((term->valueType == LdQDateTime) || (term->valueType == LdQDateRange) || (term->quotedTime == true)))
+    return (term->op == LdQUnequal);
+
+  return qLeafCompare(term, valueP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // isTimeMember - a member that a store keeps as a time (int64 nanoseconds), and that is no attribute
 //
 static bool isTimeMember(const char* name)
@@ -553,7 +574,7 @@ static int valuePathMatch(LdQTerm* term, CorNode* valueP, int ix, bool isLanguag
   {
     if (term->op == LdQExists)     return 1;
     if (term->op == LdQNotExists)  return 0;
-    return qLeafCompare(term, valueP);
+    return valueCompare(term, valueP);
   }
 
   if ((valueP->type == CorArray) && (isLanguageMap == false))
@@ -700,11 +721,6 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
     return (result == -1) ? (term->op == LdQNotExists) : (result == 1);
   }
 
-  if (term->op == LdQExists)
-    return true;
-  if (term->op == LdQNotExists)
-    return false;  // the attribute/path resolved, so not-exists is false
-
   //
   // A user-defined TemporalProperty's value is a time (an int64): it compares with times only. So do the times of an
   // entity and of an attribute
@@ -720,7 +736,7 @@ static bool matchTermOnInstance(CorNode* entityP, LdQTerm* term, int instIx)
       return temporalCompare(term, valueP, form);
   }
 
-  return qLeafCompare(term, valueP);
+  return valueCompare(term, valueP);
 }
 
 
@@ -1138,17 +1154,6 @@ static bool qLeafCompare(LdQTerm* term, CorNode* valueP)
       else if ((itemType == LdQBool) && (valueP->type == CorBoolean))
       {
         if (valueP->value.b == (strcmp(term->value.list.values[i], "true") == 0))
-          return (term->op == LdQEqual);
-      }
-      else if ((itemType == LdQDateTime) && (valueP->type == CorInt))
-      {
-        if ((long long) valueP->value.i == (long long) ldIsoToNanoseconds(term->value.list.values[i]))
-          return (term->op == LdQEqual);
-      }
-      else if ((itemType == LdQString) && (valueP->type == CorInt) && (term->value.list.quotedTimeV != NULL) && term->value.list.quotedTimeV[i])
-      {
-        // a quoted DateTime against a time: as the unquoted one
-        if ((long long) valueP->value.i == (long long) ldIsoToNanoseconds(term->value.list.values[i]))
           return (term->op == LdQEqual);
       }
     }
