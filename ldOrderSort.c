@@ -17,11 +17,14 @@
 #include <unicode/ucol.h>                              // UCollator, ucol_open, ucol_strcollUTF8
 #endif
 
+#include "corBase/corLibLog.h"                         // COR_LIB_E
 #include "corBase/corCollate.h"                        // CorCollation, corCollationParse, corCollate
 #include "corTree/CorNode.h"                           // CorNode, CorObject, CorArray
 #include "corTree/corTreeLookup.h"                     // corTreeLookup
 
 #include "corNgsild/LdOrder.h"                          // LdOrderTerm, LdOrderDir
+#include "corNgsild/ldTermClass.h"                      // ldTermClass, LD_TC_VALUE_KEY
+#include "corNgsild/ldTermId.h"                         // ldTermId
 #include "corNgsild/ldOrderSort.h"                      // Own interface
 
 
@@ -74,8 +77,6 @@ static int strCollate(const char* a, const char* b)
 //
 static int valueRank(CorNode* valP)
 {
-  if (valP == NULL)         return 99;
-
   switch (valP->type)
   {
     case CorInt:
@@ -83,10 +84,51 @@ static int valueRank(CorNode* valP)
     case CorString:         return 1;
     case CorObject:         return 2;
     case CorArray:          return 3;
-    case CorBoolean:        return 4;
-    case CorNull:           return 5;
-    default:                return 6;
+    default:                return 4;           // CorBoolean: null and missing values never get here (entityCompare)
   }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// valueMember - the member that is the value of an Attribute instance: "value", "object", "vocab", ... (NULL: none)
+//
+// The current-state storage has every Attribute's value under "value"; the temporal representation, and a
+// sub-attribute, under the name its type gives it.
+//
+static CorNode* valueMember(CorNode* instP)
+{
+  for (CorNode* childP = instP->value.head; childP != NULL; childP = childP->next)
+  {
+    if ((ldTermClass[ldTermId(childP)] & LD_TC_VALUE_KEY) != 0)
+      return childP;
+  }
+
+  return NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// isoLater - is the timestamp a later than b?
+//
+// Both as the broker writes them (ldSysTimestampToIso): UTC, the fraction of a second without its trailing zeros -
+// so the 'Z' may stand where the other one has a '.' or a digit, and is the earlier one there.
+//
+static bool isoLater(const char* a, const char* b)
+{
+  while ((*a != 0) && (*a == *b))
+  {
+    ++a;
+    ++b;
+  }
+
+  if ((*a == 'Z') || (*b == 'Z'))
+    return (*b == 'Z') && (*a != 'Z') && (*a != 0);
+
+  return *a > *b;
 }
 
 
@@ -101,13 +143,13 @@ static int valueRank(CorNode* valP)
 //   - Temporal API (§ 11.3.2):  attrArray → [ { type, value, observedAt, ... }, ... ]
 //
 // For the temporal shape we walk the array and pick the instance with the
-// largest observedAt (falling back to modifiedAt, then to the last array
+// largest observedAt (falling back to modifiedAt, then to the first array
 // element). That gives users an intuitive "most recent value" for orderBy
 // rather than the SQL-ordered first/last entry, which would flip with lastN.
 //
 static CorNode* temporalLatestInstance(CorNode* arrayP)
 {
-  CorNode* bestP = NULL;
+  CorNode*    bestP   = NULL;
   const char* bestKey = NULL;
 
   for (CorNode* instP = arrayP->value.head; instP != NULL; instP = instP->next)
@@ -119,7 +161,7 @@ static CorNode* temporalLatestInstance(CorNode* arrayP)
     if (obsP == NULL) obsP = corTreeLookup(instP, "modifiedAt");
     const char* key = (obsP != NULL && obsP->type == CorString) ? obsP->value.s : "";
 
-    if (bestP == NULL || (bestKey != NULL && strcmp(key, bestKey) > 0))
+    if ((bestP == NULL) || (isoLater(key, bestKey) == true))
     {
       bestP   = instP;
       bestKey = key;
@@ -133,14 +175,14 @@ static CorNode* temporalLatestInstance(CorNode* arrayP)
 static CorNode* temporalLatestValue(CorNode* arrayP)
 {
   CorNode* bestP = temporalLatestInstance(arrayP);
-  return (bestP != NULL) ? corTreeLookup(bestP, "value") : NULL;
+  return (bestP != NULL) ? valueMember(bestP) : NULL;
 }
 
 
 // lookupSeg - linear lookup of a child by exact name in a CorObject.
 static CorNode* lookupSeg(CorNode* base, const char* seg)
 {
-  if (base == NULL || base->type != CorObject || seg == NULL)
+  if (base->type != CorObject)
     return NULL;
   for (CorNode* c = base->value.head; c != NULL; c = c->next)
     if (c->name != NULL && strcmp(c->name, seg) == 0)
@@ -204,9 +246,9 @@ static CorNode* getAttrValueByPath(CorNode* entityP, char** segV, int segN)
       cur = corTreeLookup(cur, segV[i]);
       if (cur == NULL) return NULL;
     }
-    if (cur != NULL && cur->type == CorObject)
+    if (cur->type == CorObject)
     {
-      CorNode* v = corTreeLookup(cur, "value");
+      CorNode* v = valueMember(cur);
       if (v != NULL) return v;
     }
     return cur;
@@ -219,7 +261,7 @@ static CorNode* getAttrValueByPath(CorNode* entityP, char** segV, int segN)
     return NULL;
 
   if (segN == 1)
-    return corTreeLookup(noneP, "value");
+    return valueMember(noneP);
 
   // Walk remaining segments inside @none.
   CorNode* cur = noneP;
@@ -238,9 +280,9 @@ static CorNode* getAttrValueByPath(CorNode* entityP, char** segV, int segN)
   }
 
   // Leaf: a Property-shaped object → return its scalar `value`.
-  if (cur != NULL && cur->type == CorObject)
+  if (cur->type == CorObject)
   {
-    CorNode* v = corTreeLookup(cur, "value");
+    CorNode* v = valueMember(cur);
     if (v != NULL) return v;
   }
   return cur;
@@ -258,9 +300,6 @@ static int compareValues(CorNode* a, CorNode* b)
   int rb = valueRank(b);
   if (ra != rb)
     return ra - rb;
-
-  if (a == NULL || b == NULL)
-    return 0;
 
   //
   // A number is a number: an integer beside a decimal (19 beside 23.5) compares by value - the switch below takes the
@@ -401,6 +440,13 @@ void ldOrderSort(CorNode* arrayP, LdOrderTerm* terms, int termCount, const char*
 
   // Build pointer array for qsort
   CorNode** ptrV = (CorNode**) malloc(count * sizeof(CorNode*));
+
+  if (ptrV == NULL)
+  {
+    COR_LIB_E("out of memory: %d entities are left in the order they had", count);
+    return;
+  }
+
   int ix = 0;
   for (CorNode* p = arrayP->value.head; p != NULL; p = p->next)
     ptrV[ix++] = p;
