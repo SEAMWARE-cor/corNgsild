@@ -334,7 +334,7 @@ static inline CorNode* bHeap(CorNode* treeP)
 
 // -----------------------------------------------------------------------------
 //
-// bOomInit, bOomAfter - every allocation of the arena bOom is a calloc, and all but the first 'n' fail
+// bOomInit, bOomMock - every allocation of the arena bOom is a calloc, and all but the first 'n' fail
 //
 #if defined(__linux__)                                    // mocks
 static __attribute__((unused)) CorAlloc bOom;
@@ -345,7 +345,7 @@ static inline void* bOomCalloc(size_t n, size_t size)
   return (bOomLeft-- > 0) ? __real_calloc(n, size) : NULL;
 }
 
-static inline CorAlloc* bOomAfter(int n)
+static inline CorAlloc* bOomMock(int n)
 {
   corAllocBufferInit(&bOom, NULL, 0, sizeof(CorAllocBuffer) + 1, NULL, "out of memory");   // everything is oversized
   bOomLeft   = n;
@@ -353,7 +353,7 @@ static inline CorAlloc* bOomAfter(int n)
   return &bOom;
 }
 
-static inline bool bOomDone(void)                         // true: an allocation failed since bOomAfter
+static inline bool bOomDoneMock(void)                         // true: an allocation failed since bOomMock
 {
   callocMock = NULL;
   corAllocBufferReset(&bOom, false);

@@ -128,6 +128,7 @@ COR_TEST(render)
 
 
 
+#if defined(__linux__)    // mocks
 // -----------------------------------------------------------------------------
 //
 // ldSysTimestamp.c
@@ -144,10 +145,12 @@ COR_TEST(sysTimestampsToIso)
   ldSysTimestampsToIso(bTree("7"), &corRest.kalloc);
 
   treeP = bTree("{'createdAt':1}");
-  ldSysTimestampsToIso(treeP, bOomAfter(0));
-  COR_CHECK(bOomDone());
+  ldSysTimestampsToIso(treeP, bOomMock(0));
+  COR_CHECK(bOomDoneMock());
   COR_CHECK_STR(bText(treeP), "{'createdAt':1}");
 }
+#endif  // mocks
+
 
 COR_TEST(sysTimestamps)
 {

@@ -510,3 +510,20 @@ COR_TEST(replaceReport)
   COR_CHECK(report.changes == NULL);
   ldEntityReplaceReport(oldP, newP, NULL);
 }
+
+COR_TEST(onTheHeap)                                     // a store in RAM: what is copied and not used is freed
+{
+  CorNode* targetP = bHeap(bDb("{'id':'urn:E1','type':'T','P':{'type':'Property','value':1}}"));
+
+  COR_CHECK(ldEntityMerge(targetP, bFragment("{'X':{'type':'Property','value':'urn:ngsi-ld:null'}}"), NULL, B_NOW + 1, NULL));
+  COR_CHECK_STR(bSorted(targetP), "{'^P':{'@none':{'createdAt':T0,'modifiedAt':T0,'type':'Property','value':1}},'createdAt':T0,'id':'urn:E1','modifiedAt':T0,'type':'^T'}");
+  corTreeFree(targetP);
+}
+
+COR_TEST(entityWithoutType)                             // a tree of the caller's own: the fragment's type is added
+{
+  bInit();
+  CorNode* targetP = bTree("{'id':'urn:E1'}");
+  COR_CHECK(ldEntityMerge(targetP, bTree("{'type':'^T'}"), NULL, B_NOW + 1, &corRest.kalloc));
+  COR_CHECK_STR(bSorted(targetP), "{'id':'urn:E1','modifiedAt':T1,'type':'^T'}");
+}

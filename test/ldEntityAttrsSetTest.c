@@ -235,3 +235,10 @@ COR_TEST(twiceIsOnce)
   const char* once     = bSorted(dbP);
   COR_CHECK_STR(bSorted(setAs(dbP, bFragment(fragment), false)), once);
 }
+
+COR_TEST(fragmentWithoutTimes)                          // one that is not from ldApiEntityToDbModel: an instance has its times
+{
+  CorNode* targetP = bDb(E1);
+  setAs(targetP, bTree("{'^Q':{'@none':{'type':'Property','value':2}}}"), true);
+  COR_CHECK_STR(bSorted(corTreeLookup(targetP, B_PREFIX "Q")), "{'@none':{'createdAt':T1,'modifiedAt':T1,'type':'Property','value':2}}");
+}

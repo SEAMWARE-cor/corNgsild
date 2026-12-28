@@ -170,7 +170,39 @@ COR_TEST(qTypesThatDiffer)                              // "considered unequal",
   YES("n!='5'", "n!=true", "n!=2026-01-01T00:00:00Z", "n!='5','x'", "n!=2026-01-01T00:00:00Z..2026-01-02T00:00:00Z");
   YES("s!=5", "s!=true", "s!=2026-01-01T00:00:00Z", "s!=1..9", "s!=5,6", "s!=2026-01-01T00:00:00Z..2026-01-02T00:00:00Z", "b!=1", "b!='true'", "o!=1", "o!='a'");
   NO("n=='5'", "n==true", "n==2026-01-01T00:00:00Z", "n=='5','x'", "n>'4'", "n~=5", "n!~=6", "b!~=x", "o!~=x");
+  YES("n!='2026-01-01T00:00:00Z'", "n!=1970-01-01T00:00:00.000000005Z");
+  NO("n<2026-01-01T00:00:00Z", "n<'2026-01-01T00:00:00Z'", "n==1970-01-01T00:00:00.000000005Z", "n==1970-01-01T00:00:00Z..2026-01-01T00:00:00Z", "n=='1970-01-01T00:00:00.000000005Z','x'");
   NO("s==5", "s==true", "s==1..9", "s>4", "s<6", "s==5,6", "s>2025-01-01T00:00:00Z", "b==1", "b=='true'", "o==1");
+}
+
+COR_TEST(qOperatorsThatDoNotApply)                      // no q can say these: the parser refuses them
+{
+  const char* qV[] = { "n==5", "s=='mid'", "b==true", "o==true", "a==1", "a=='x'", "a==true", "createdAt==" "2026-01-01T00:00:00Z", "createdAt==2026-01-01T00:00:00Z..2027-01-01T00:00:00Z", "n==1..5", "a==1..5",
+                       "createdAt=='2026-01-01T00:00:00Z','x'" };
+  entityP = bDb("{'id':'urn:E1','type':'T','n':{'type':'Property','value':5},'s':{'type':'Property','value':'mid'},'b':{'type':'Property','value':true},'a':{'type':'Property','value':[1,true]}}");
+  for (int ix = 0; ix < 12; ix++)
+  {
+    char buf[128];
+    int  c = 0;
+    for (; qV[ix][c] != 0; c++)
+      buf[c] = (qV[ix][c] == '\'') ? '"' : qV[ix][c];
+    buf[c] = 0;
+    LdQNode* nodeP = ldQParse(buf, &corRest.kalloc);
+    nodeP->term.op = (nodeP->term.valueType == LdQString) ? (LdQOperator) 99 : LdQPattern;
+    if (ldEntityMatchQ(entityP, nodeP) == true)
+      COR_CHECK_STR(qV[ix], "no match");
+  }
+
+  LdQNode* nodeP = ldQParse("n", &corRest.kalloc);
+  nodeP->term.op = LdQEqual;                                                              // without a value
+  COR_CHECK(ldEntityMatchQ(entityP, nodeP) == false);
+  nodeP->term.op        = LdQPattern;
+  nodeP->term.valueType = LdQString;
+  nodeP->term.value.s   = (char*) "([";                                                   // no regular expression
+  nodeP->term.attr      = (char*) B_PREFIX "s";
+  COR_CHECK(ldEntityMatchQ(entityP, nodeP) == false);
+  nodeP->type = (LdQNodeType) 99;
+  COR_CHECK(ldEntityMatchQ(entityP, nodeP) == false);
 }
 
 COR_TEST(qArrays)                                       // "is included in the target value, and the latter is an array"
@@ -304,9 +336,9 @@ COR_TEST(qDefaultInstance)
 COR_TEST(qOtherShapes)                                  // the API's normalized format, and the plain members of a registration
 {
   bInit();
-  entityP = bTree("{'^P':{'type':'Property','value':1,'^Q':{'type':'Property','value':2},'^U':{'type':'Relationship','object':'urn:a:b'},'^V':7},'^R':{'type':'Relationship','object':'urn:a:b'},'^S':'x','^N':7,'^A':[1,2],'^E':{},'^X':{'a':7}}");
-  YES("P==1", "P.Q==2", "R=='urn:a:b'", "S=='x'", "N>6", "A==2", "!N.Q", "P.V==7", "E", "!P.V.x");
-  NO("P==2", "P.Q==3", "R>'a'", "E==1", "X==7", "P.V.x.y==7", "X.Q==1");
+  entityP = bTree("{'^P':{'type':'Property','value':1,'^Q':{'type':'Property','value':2},'^U':{'type':'Relationship','object':'urn:a:b'},'^V':7,'^E':{},'^W':{'@none':{'type':'Property','value':3,'^Z':{'type':'Property','value':4}}}},'^R':{'type':'Relationship','object':'urn:a:b'},'^S':'x','^N':7,'^A':[1,2],'^E':{},'^X':{'a':7}}");
+  YES("P==1", "P.Q==2", "R=='urn:a:b'", "S=='x'", "N>6", "A==2", "!N.Q", "P.V==7", "E", "!P.V.x", "P.U=='urn:a:b'", "P.W==3", "P.W.Z==4", "!P.V.x.y", "!S[*]", "!P.E.x.y");
+  NO("P==2", "P.Q==3", "R>'a'", "E==1", "X==7", "P.V.x.y==7", "P.U>'a'", "S~=y", "P.E==1", "X.Q==1");
 }
 
 

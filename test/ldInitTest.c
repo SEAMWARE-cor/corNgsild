@@ -9,6 +9,7 @@
 #include "testNgsild.B.h"               // bInit, bTree, bText, bError
 
 #include "corJsonld/corLdExpand.h"      // corLdExpand
+#include "corJsonld/corLdCompactTree.h" // corLdCompactTree
 #include "corNgsild/ldInit.h"           // ldInit, ldCleanup, ldTypedValueCheck
 #include "corNgsild/ldServiceDescription.h"  // ldServiceDescription*
 #include "corNgsild/ldTermClass.h"      // ldTermClass, LD_TC_*
@@ -306,4 +307,14 @@ COR_TEST(serviceDescription)
   COR_CHECK(ldServiceDescriptionIs(bTree("{}"))                   == false);
   COR_CHECK(ldServiceDescriptionIs(bTree("'ServiceDescription'")) == false);
   COR_CHECK(ldServiceDescriptionIs(NULL)                          == false);
+}
+
+COR_TEST(watchedInstances)                              // "attr@datasetId": the name is a term, the datasetId a URI
+{
+  bInit();
+  CorNode* treeP = bTree("{'watchedAttributes':['P','P@urn:d:1','@urn:d:1','P@x']}");
+  corLdExpandTree(treeP, NULL, &corRest.kalloc);
+  COR_CHECK_STR(bText(treeP), "{'watchedAttributes':['^P','^P@urn:d:1','@urn:d:1','P@x']}");
+  corLdCompactTree(treeP, &corRest.kalloc);
+  COR_CHECK_STR(bText(treeP), "{'watchedAttributes':['P','P@urn:d:1','@urn:d:1','P@x']}");
 }

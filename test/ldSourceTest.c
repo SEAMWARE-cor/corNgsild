@@ -25,6 +25,7 @@
 
 
 
+#if defined(__linux__)    // mocks
 COR_TEST(alias)
 {
   bInit();
@@ -34,9 +35,11 @@ COR_TEST(alias)
   COR_CHECK_STR(ldCsourceAliasForTenant(NULL, &corRest.kalloc), "broker:1026");
   COR_CHECK_STR(ldCsourceAliasForTenant("",   &corRest.kalloc), "broker:1026");
   COR_CHECK_STR(ldCsourceAliasForTenant("t1", &corRest.kalloc), "broker:1026:t1");
-  COR_CHECK_STR(ldCsourceAliasForTenant("t1", bOomAfter(0)), NULL);
-  COR_CHECK(bOomDone());
+  COR_CHECK_STR(ldCsourceAliasForTenant("t1", bOomMock(0)), NULL);
+  COR_CHECK(bOomDoneMock());
 }
+#endif  // mocks
+
 
 static bool via(const char* key, const char* value, const char* aliasName)
 {
@@ -160,6 +163,7 @@ COR_TEST(probe)
 
 
 
+#if defined(__linux__)    // mocks
 COR_TEST(ids)
 {
   bInit();
@@ -169,9 +173,11 @@ COR_TEST(ids)
   char          rest;
 
   COR_CHECK_INT(sscanf(id, "urn:ngsi-ld:Subscription:%lx:%4x%c", &seconds, &n, &rest), 2);
-  COR_CHECK(ldIdGenerate(bOomAfter(0), "Subscription") == NULL);
-  bOomDone();
+  COR_CHECK(ldIdGenerate(bOomMock(0), "Subscription") == NULL);
+  bOomDoneMock();
 }
+#endif  // mocks
+
 
 static int stringCompare(const void* a, const void* b)
 {
@@ -218,6 +224,7 @@ COR_TEST(nameLists)
   COR_CHECK_STR(nameList("['P,Q']"),   "400 Invalid List");
 }
 
+#if defined(__linux__)    // mocks
 COR_TEST(nameListsAsText)
 {
   COR_CHECK_STR(ldNameListCsv(bTree("'P,Q'"),         &corRest.kalloc), "P,Q");
@@ -229,10 +236,10 @@ COR_TEST(nameListsAsText)
   COR_CHECK_STR(ldNameListCsv(bTree("7"),             &corRest.kalloc), NULL);
   COR_CHECK_STR(ldNameListCsv(NULL,                   &corRest.kalloc), NULL);
   CorNode* listP = bTree("['P','Q']");
-  COR_CHECK_STR(ldNameListCsv(listP, bOomAfter(0)), NULL);
-  COR_CHECK(bOomDone());
+  COR_CHECK_STR(ldNameListCsv(listP, bOomMock(0)), NULL);
+  COR_CHECK(bOomDoneMock());
 }
-
+#endif  // mocks
 
 
 // -----------------------------------------------------------------------------
@@ -295,6 +302,7 @@ COR_TEST(hostedContextReaped)
   COR_CHECK(corLdCacheLookup(newP->id) == newP);
 }
 
+#if defined(__linux__)    // mocks
 COR_TEST(hostedContextOutOfMemory)
 {
   bInit();
@@ -304,12 +312,38 @@ COR_TEST(hostedContextOutOfMemory)
   do
   {
     CorAlloc saved = bContextArena;
-    bContextArena = *bOomAfter(n++);
+    bContextArena = *bOomMock(n++);
     CorLdContext* ctxP = ldContextHostVolatile(bodyP);
     failed = (bOomLeft < 0);
     callocMock = NULL;
+    if (failed)
+      corAllocBufferReset(&bContextArena, false);
     bContextArena = saved;
     COR_CHECK((ctxP == NULL) == failed);
   } while (failed && (n < 100));
   COR_CHECK(n > 4);
 }
+#endif  // mocks
+
+
+COR_TEST(noContextCache)
+{
+  CorNode body;
+  memset(&body, 0, sizeof(body));
+  body.type = CorObject;
+  COR_CHECK(ldContextHostVolatile(&body) == NULL);                                        // before corLdInit
+}
+
+#if defined(__linux__)    // mocks
+COR_TEST(hostedContextOutOfRequestMemory)
+{
+  bInit();
+  CorNode* bodyP = bTree("{'a':'http://a.b/a'}");
+  CorAlloc saved = corRest.kalloc;
+
+  corRest.kalloc = *bOomMock(0);
+  COR_CHECK(ldContextHostVolatile(bodyP) == NULL);
+  COR_CHECK(bOomDoneMock());
+  corRest.kalloc = saved;
+}
+#endif  // mocks

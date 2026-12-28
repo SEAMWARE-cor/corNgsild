@@ -20,6 +20,7 @@
 
 
 
+#if defined(__linux__)    // mocks
 static CorNode* api(const char* text)                   // stored, and read again, without the system attributes
 {
   CorNode* entityP = bDb(text);
@@ -29,6 +30,8 @@ static CorNode* api(const char* text)                   // stored, and read agai
   ldStripSysAttrs(entityP);
   return entityP;
 }
+#endif  // mocks
+
 
 static const char* normalized(const char* attrs)        // what the API makes of the attributes, or its error
 {
@@ -39,6 +42,7 @@ static const char* normalized(const char* attrs)        // what the API makes of
   return (entityP == NULL) ? bError() : bSorted(entityP);
 }
 
+#if defined(__linux__)    // mocks
 static const char* concise(const char* attrs)
 {
   char text[1024];
@@ -56,7 +60,7 @@ static const char* simplified(const char* attrs)
   COR_CHECK(ldToSimplified(entityP, &corRest.kalloc));
   return bSorted(entityP);
 }
-
+#endif  // mocks
 
 
 // -----------------------------------------------------------------------------
@@ -124,6 +128,8 @@ COR_TEST(notAttributes)
   bInit();
   COR_CHECK(bFragment("{'P':{'Q':{'type':'x','value':1}}}") == NULL);
   COR_CHECK_STR(bError(), BAD_TYPE);
+  COR_CHECK(ldNormalizeInput(bTree("{'^P':[{'value':1},{'type':'Banana','value':1}]}"), &corRest.kalloc, false, false) == false);
+  COR_CHECK_STR(bError(), BAD_TYPE);
   COR_CHECK(ldNormalizeInput(NULL, &corRest.kalloc, false, false));
   COR_CHECK(ldNormalizeInput(bTree("[]"), &corRest.kalloc, false, false));
 }
@@ -135,6 +141,7 @@ COR_TEST(jsonLiterals)                                  // {"@type": "@json", "@
   COR_CHECK_STR(bSorted(entityP), "{'^P':{'type':'Property','value':{'@type':'@json','@value':{'value':1}}}}");
 }
 
+#if defined(__linux__)    // mocks
 COR_TEST(serviceDescriptions)                           // no value, and its members are no sub-attributes
 {
 #define SERVICE "{'endpoint':'http://a.b','inputSchema':{'properties':{'type':'object','value':7}},'type':'ServiceDescription'}"
@@ -149,6 +156,7 @@ COR_TEST(fragments)                                     // of a Merge Entity
   COR_CHECK_STR(bText(corTreeLookup(bEntityAs("{'P':{'Q':1,'unitCode':'MTR'}}", true, false), B_PREFIX "P")), "{'^Q':{'type':'Property','value':1},'unitCode':'MTR'}");
   COR_CHECK_STR(bText(bEntityAs("{'P':1,'Q':[1,2],'R':'x','S':[{'value':1},7],'U':[]}", true, true)),
                 "{'^P':1,'^Q':[1,2],'^R':'x','^S':[{'type':'Property','value':1},7],'^U':[]}");
+  COR_CHECK_STR(bSorted(bFragmentAs("{'P':[{'value':1},7]}", true)), "{'^P':{'@none':{'createdAt':T1,'modifiedAt':T1,'type':'Property','value':1},'@none':7},'createdAt':T1,'modifiedAt':T1}");
   COR_CHECK_STR(bText(bFragmentAs("{'P':1,'Q':[1,2]}", true)), "{'^P':1,'^Q':[1,2],'createdAt':T1,'modifiedAt':T1}");
 }
 
@@ -172,6 +180,12 @@ COR_TEST(databaseForm)
                 "{'^P':{'@none':{'createdAt':T1,'modifiedAt':T1,'observedAt':'urn:ngsi-ld:null','type':'Property','value':1}},"
                 "'^Q':{'@none':{'createdAt':T1,'dateValue':'urn:ngsi-ld:null','modifiedAt':T1,'type':'TemporalProperty'}},"
                 "'createdAt':T1,'expiresAt':'urn:ngsi-ld:null','modifiedAt':T1}");
+}
+
+COR_TEST(nullGeometry)
+{
+  COR_CHECK_STR(bSorted(corTreeLookup(bFragment("{'P':{'type':'GeoProperty','value':'urn:ngsi-ld:null'}}"), B_PREFIX "P")),
+                "{'@none':{'createdAt':T1,'modifiedAt':T1,'type':'GeoProperty','value':'urn:ngsi-ld:null'}}");
 }
 
 COR_TEST(databaseFormOfExpandedValues)                  // {"@value": ..., "@type": "DateTime"}, and expanded names
@@ -248,6 +262,9 @@ COR_TEST(oneElementArrays)                              // compaction of JSON-LD
   COR_CHECK_STR(bSorted(api("{" ID ",'P':{'type':'Property','value':[7]}}")),              "{'^P':{'type':'Property','value':7}," XID);
   COR_CHECK_STR(bSorted(api("{" ID ",'P':{'type':'Property','value':[{'a':[1,2]}]}}")),    "{'^P':{'type':'Property','value':{'^a':[1,2]}}," XID);
   COR_CHECK_STR(bSorted(api("{" ID ",'P':{'type':'Property','value':[]}}")),               "{'^P':{'type':'Property','value':[]}," XID);
+  CorNode* entityP = bTree("{'^P':{'@none':{'type':'Property','value':[[1,2]]}},'^R':{'@none':{'type':'Relationship','value':['urn:a:b']}},'^Q':{'@none':{'type':'Property','value':[{'a':1}]}}}");      // as an older broker stored them
+  ldEntityToApi(entityP, &corRest.kalloc);
+  COR_CHECK_STR(bText(entityP), "{'^P':{'type':'Property','value':[1,2]},'^R':{'type':'Relationship','object':'urn:a:b'},'^Q':{'type':'Property','value':{'a':1}}}");
   COR_CHECK_STR(bSorted(api("{" ID ",'P':{'type':'ListProperty','valueList':[7]}}")),      "{'^P':{'type':'ListProperty','valueList':[7]}," XID);
   COR_CHECK_STR(bSorted(api("{" ID ",'P':{'type':'JsonProperty','json':[7]}}")),           "{'^P':{'json':[7],'type':'JsonProperty'}," XID);
 }
@@ -255,8 +272,8 @@ COR_TEST(oneElementArrays)                              // compaction of JSON-LD
 COR_TEST(apiFormOutOfMemory)                            // a time that cannot be text stays the number it is
 {
   CorNode* entityP = bDb("{" ID ",'P':{'type':'TemporalProperty','dateTimeValue':" TIME "}}");
-  ldEntityToApi(entityP, bOomAfter(0));
-  COR_CHECK(bOomDone());
+  ldEntityToApi(entityP, bOomMock(0));
+  COR_CHECK(bOomDoneMock());
   COR_CHECK_STR(bSorted(entityP), "{'^P':{'createdAt':T0,'dateTimeValue':1767323045000000000,'modifiedAt':T0,'type':'TemporalProperty'},'createdAt':T0,'id':'urn:E1','modifiedAt':T0,'type':'^T'}");
 }
 
@@ -420,7 +437,7 @@ static const char* generated(int n, bool compound)
       len += sprintf(&text[len], "[");
       for (int i = 0; i < instances; i++)
       {
-        char datasetId[16];
+        char datasetId[32];
         snprintf(datasetId, sizeof(datasetId), "urn:d:%d", i);
         len += sprintf(&text[len], "%s", (i == 0) ? "" : ",");
         len += attribute(&text[len], 3, (i == 0) ? NULL : datasetId, compound);
@@ -474,3 +491,17 @@ COR_TEST(conciseSaysTheSame)                            // ... read in the conci
     corNgsild.contextP = NULL;
   }
 }
+
+COR_TEST(normalizedOutOfMemory)                         // the value stays as it was sent
+{
+  bInit();
+  CorNode* entityP = bTree("{'^P':1,'^G':{'type':'Point','coordinates':[1,2]}}");
+  COR_CHECK(ldNormalizeInput(entityP, bOomMock(0), false, false));
+  COR_CHECK(bOomDoneMock());
+  corRest.kallocP = bOomMock(0);
+  COR_CHECK(ldNormalizeInput(entityP, &corRest.kalloc, false, false));
+  COR_CHECK(bOomDoneMock());
+  corRest.kallocP = &corRest.kalloc;
+  COR_CHECK_STR(bText(entityP), "{'^P':1,'^G':{'type':'Point','coordinates':[1,2]}}");
+}
+#endif  // mocks

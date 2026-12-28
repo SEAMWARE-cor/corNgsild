@@ -66,6 +66,7 @@ COR_TEST(projection)
   COR_CHECK_STR(parsed(NULL),                                         "");
 }
 
+#if defined(__linux__)    // mocks
 COR_TEST(projectionErrors)
 {
 #define EMPTY    "empty attribute name in projection"
@@ -85,8 +86,8 @@ COR_TEST(projectionErrors)
   COR_CHECK_STR(parsed("a{b{c}"),     MISSING);
   COR_CHECK_STR(parsed("a}"),         TRAILING);
   COR_CHECK_STR(parsed("a{b}c"),      TRAILING);
-  COR_CHECK_STR(parsed("}"),          TRAILING);
-  COR_CHECK_STR(parsed("}a"),         TRAILING);
+  COR_CHECK_STR(parsed("}"),          TRAILING);    // without its {
+  COR_CHECK_STR(parsed("}a"),         TRAILING);    // without its {
 
   bInit();
   char bad[] = "a{";
@@ -99,16 +100,18 @@ COR_TEST(projectionDepth)                               // each level is a call:
   int   len  = 0;
 
   for (int i = 0; i < 100000; i++)
-    len += sprintf(&text[len], "a{");
+    len += sprintf(&text[len], "a%c", 0x7b);
   len += sprintf(&text[len], "b");
   for (int i = 0; i < 100000; i++)
-    len += sprintf(&text[len], "}");
+    len += sprintf(&text[len], "%c", 0x7d);
   COR_CHECK_STR(parsed(text), "too many levels in projection");
 
   len = 0;
   for (int i = 0; i < 20; i++)
-    len += sprintf(&text[len], "a{");
-  sprintf(&text[len], "b}}}}}}}}}}}}}}}}}}}}");
+    len += sprintf(&text[len], "a%c", 0x7b);
+  len += sprintf(&text[len], "b");
+  for (int i = 0; i < 20; i++)
+    len += sprintf(&text[len], "%c", 0x7d);
   COR_CHECK_STR(parsed(text), text);
   free(text);
 }
@@ -153,16 +156,16 @@ COR_TEST(projectionOutOfMemory)
 
   do
   {
-    treeP = ldProjectionParse(text, bOomAfter(n), &error);
+    treeP = ldProjectionParse(text, bOomMock(n), &error);
     COR_CHECK_STR(error, (bOomLeft < 0) ? "out of memory parsing projection" : NULL);
     COR_CHECK((treeP == NULL) == (bOomLeft < 0));
     n++;
-  } while (bOomDone());
+  } while (bOomDoneMock());
   COR_CHECK_INT(n, 7);                                  // three items, each with its name
 
   treeP = ldProjectionParse(text, &corRest.kalloc, &error);
-  COR_CHECK(ldProjectionTopLevelNames(treeP, bOomAfter(0), true) == NULL);
-  bOomDone();
+  COR_CHECK(ldProjectionTopLevelNames(treeP, bOomMock(0), true) == NULL);
+  bOomDoneMock();
 }
 
 
@@ -216,3 +219,4 @@ COR_TEST(attrsFilter)
   COR_CHECK_STR(filtered(NULL), ENTITY);
   ldAttrsFilter(NULL, p);
 }
+#endif  // mocks

@@ -111,6 +111,7 @@ COR_TEST(manyEntities)
   free(itemP);
 }
 
+#if defined(__linux__)    // mocks
 static void* noRealloc(void* p, size_t size)
 {
   (void) p;
@@ -154,3 +155,4 @@ COR_TEST(outOfMemory)                                   // what is there stays, 
   ldThrottleDirtyFree(itemP);
   free(itemP);
 }
+#endif  // mocks

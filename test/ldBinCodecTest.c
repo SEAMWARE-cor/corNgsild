@@ -126,6 +126,7 @@ COR_TEST(idThatIsNotOfTheName)                          // the name is what coun
   COR_CHECK_STR(bText(there(treeP)), "{'https://uri.etsi.org/ngsi-ld/unitCode':1,'^P':2}");
 }
 
+#if defined(__linux__)    // mocks
 COR_TEST(codecItself)                                   // ids and kinds no encoder of ours writes
 {
   CorNode* objectP = bTree("{'value':1}");
@@ -134,10 +135,12 @@ COR_TEST(codecItself)                                   // ids and kinds no enco
   COR_CHECK_STR(ldBinCodec.termName(CorTermLast),  NULL);
   ldBinCodec.objectKindExpand(objectP, 0, &corRest.kalloc);
   ldBinCodec.objectKindExpand(objectP, LdAttrTemporalProperty + 1, &corRest.kalloc);
-  ldBinCodec.objectKindExpand(objectP, LdAttrProperty, bOomAfter(0));
-  COR_CHECK(bOomDone());
+  ldBinCodec.objectKindExpand(objectP, LdAttrProperty, bOomMock(0));
+  COR_CHECK(bOomDoneMock());
   COR_CHECK_STR(bText(objectP), "{'value':1}");
 }
+#endif  // mocks
+
 
 COR_TEST(anEntityInTheDatabasesForm)
 {

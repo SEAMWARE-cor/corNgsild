@@ -116,17 +116,18 @@ COR_TEST(batchErrorsWithoutAnAllocator)
   COR_CHECK_INT(ldBatchErrorListCount(&list), 0);
 }
 
+#if defined(__linux__)    // mocks
 COR_TEST(batchErrorsOutOfMemory)
 {
   bInit();
   LdBatchErrorList list;
 
-  ldBatchErrorListInit(&list, bOomAfter(0));
+  ldBatchErrorListInit(&list, bOomMock(0));
   ldBatchErrorListAdd(&list, "urn:E1", 404, "", "", "", NULL);
-  COR_CHECK(bOomDone());
+  COR_CHECK(bOomDoneMock());
   COR_CHECK_INT(ldBatchErrorListCount(&list), 0);
 }
-
+#endif  // mocks
 
 
 // -----------------------------------------------------------------------------

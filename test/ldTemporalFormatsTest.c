@@ -354,3 +354,13 @@ COR_TEST(notAggregated)
   ldToAggregatedValues(treeP, NULL, 0, 0, 0, 0, NULL, &corRest.kalloc, &corRest.kalloc);
   ldToAggregatedValues(treeP, &methodV[1], 0, 0, 0, 0, NULL, &corRest.kalloc, &corRest.kalloc);
 }
+
+#if defined(__linux__)    // mocks
+COR_TEST(temporalValuesOutOfMemory)                     // the attribute stays as it is
+{
+  CorNode* entityP = bTree("{'^P':[{'type':'Property','value':1}]}");
+  ldToTemporalValues(entityP, NULL, &corRest.kalloc, bOomMock(0));
+  COR_CHECK(bOomDoneMock());
+  COR_CHECK_STR(bText(entityP), "{'^P':[{'type':'Property','value':1}]}");
+}
+#endif  // mocks
