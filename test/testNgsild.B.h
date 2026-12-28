@@ -347,7 +347,7 @@ static inline void* bOomCalloc(size_t n, size_t size)
 
 static inline CorAlloc* bOomAfter(int n)
 {
-  corAllocBufferInit(&bOom, NULL, 0, 1, NULL, "out of memory");
+  corAllocBufferInit(&bOom, NULL, 0, sizeof(CorAllocBuffer) + 1, NULL, "out of memory");   // everything is oversized
   bOomLeft   = n;
   callocMock = bOomCalloc;
   return &bOom;
