@@ -29,9 +29,10 @@
 static LdSubCache*      subCacheP;
 static LdRegCache*      regCacheP;
 static TestPeer         peer;
-static LdPeriodicTickFn tick;
 
 #if defined(__linux__)    // mocks
+static LdPeriodicTickFn tick;
+
 static void capture(LdPeriodicTickFn fn, void* ctx) { (void) ctx; tick = fn; }
 
 static void visitAll(LdTenantCachesVisitFn visit, void* arg)

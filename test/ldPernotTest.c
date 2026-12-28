@@ -26,6 +26,8 @@
 #define NOW    1700000000000000000ULL
 
 static LdPernotCache*    cacheP;
+
+#if defined(__linux__)    // mocks
 static LdPeriodicTickFn  tick;
 static const char*       entities = NULL;      // what the query finds
 static int               queries  = 0;
@@ -33,7 +35,6 @@ static TestPeer          peerV[2];             // a peer that is started again i
 static int               peerIx   = 0;
 #define peer             peerV[peerIx]
 
-#if defined(__linux__)    // mocks
 static void capture(LdPeriodicTickFn fn, void* ctx) { (void) ctx; tick = fn; }
 
 static void visitAll(LdPernotCacheVisitFn visit, void* arg)
@@ -69,7 +70,6 @@ static void init(void)
              "'https://example.org/name':{'@none':{'type':'LanguageProperty','value':{'en':'Tower','sv':'Torn'},'createdAt':1700000000000000000,'modifiedAt':1700000000000000000}},"
              "'location':{'@none':{'type':'GeoProperty','value':{'type':'Point','coordinates':[1,2]},'createdAt':1700000000000000000,'modifiedAt':1700000000000000000}}}]";
 }
-#endif  // mocks
 
 
 static void done(void)
@@ -99,7 +99,7 @@ static LdPernotItem* add(const char* id, const char* members, const char* notifi
            "'notification':{'endpoint':{'uri':'%s/notify'%s}%s}}", id, members, peer.url, endpoint, notification);
   return ldPernotCacheItemAdd(cacheP, X(json), cacheP, "");
 }
-
+#endif  // mocks
 
 
 COR_TEST(theMembers)
@@ -195,6 +195,7 @@ COR_TEST(theInterval)
 
 
 
+#if defined(__linux__)    // mocks
 COR_TEST(whenItIsDue)
 {
   init();
@@ -522,7 +523,7 @@ COR_TEST(anEventStream)
   COR_CHECK_INT(itemP->subP->format, LdFormatNone);
   done();
 }
-
+#endif  // mocks
 
 
 COR_TEST(theCache)
@@ -613,7 +614,6 @@ COR_TEST(noMemory)
   ldPernotCacheRelease(cacheP);
   testRequestEnd();
 }
-#endif  // mocks
 
 
 static bool stop;
@@ -658,3 +658,4 @@ COR_TEST(patchedWhileItNotifies)
   COR_CHECK(ldPernotCacheItemLookup(cacheP, "urn:S1")->timesSent > 0);
   done();
 }
+#endif  // mocks

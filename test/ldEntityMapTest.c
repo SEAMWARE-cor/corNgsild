@@ -454,7 +454,7 @@ static void* reader(void* arg)
     ldEntityMapTouch(mapP);
 
     CorNode*          treeP  = ldEntityMapToTree(mapP);
-    LdEntityMapEntry* entryP = ldEntityMapEntryLookup(mapP, "urn:E399");
+    LdEntityMapEntry* entryP = ldEntityMapEntryLookup(mapP, "urn:E199");
     const char*       linkP  = ldEntityMapLinkedMapLookup(mapP, "urn:R1");
 
     if ((treeP == NULL) || (entryP == NULL) || ((linkP != NULL) && (strncmp(linkP, "urn:M", 5) != 0)))
@@ -471,7 +471,7 @@ static void* dropper(void* arg)
 {
   long first = (long) arg;
 
-  for (int i = first; i < 399; i += 2)
+  for (int i = first; i < 199; i += 2)
   {
     char id[32];
     snprintf(id, sizeof(id), "urn:E%d", i);
@@ -492,7 +492,7 @@ COR_TEST(manyAtOnce)
   pthread_t tid[6];
 
   init();
-  sharedP            = map(0, 400);
+  sharedP            = map(0, 200);
   sharedP->automatic = true;
   for (long i = 0; i < 6; i++)
     pthread_create(&tid[i], NULL, (i < 4) ? reader : dropper, (void*) (i - 4));

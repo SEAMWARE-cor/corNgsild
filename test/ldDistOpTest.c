@@ -430,7 +430,6 @@ COR_TEST(aTransportOfTrees)
 
 
 
-#if defined(__linux__)    // mocks
 COR_TEST(manyAtOnce)
 {
   init();
@@ -567,6 +566,7 @@ COR_TEST(theWarningsAgent)
 
 
 
+#if defined(__linux__)    // mocks
 // -----------------------------------------------------------------------------
 //
 // The broker as its own context source: no request to itself over the network
@@ -675,7 +675,7 @@ COR_TEST(noMemoryForTheFanOut)
   COR_CHECK_INT(itemV[0].csr->timesFailed, 1);
   done();
 }
-
+#endif  // mocks
 
 
 COR_TEST(theContextOfAForward)
@@ -888,4 +888,3 @@ COR_TEST(theEntriesAreSent)
   testPeerStop(&peer);
   done();
 }
-#endif  // mocks
