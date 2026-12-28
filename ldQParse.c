@@ -20,6 +20,7 @@
 //
 #define _GNU_SOURCE
 #include <ctype.h>                                       // isdigit, isalpha
+#include <math.h>                                        // isfinite
 #include <stdlib.h>                                      // strtod
 #include <string.h>                                      // strlen, strncmp, strcmp, strchr, memcpy
 
@@ -27,6 +28,8 @@
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corAlloc/corAllocStrdup.h"                    // corAllocStrdup
 #include "corJsonld/corLdExpand.h"                           // corLdExpand
+
+#include "corRest/CorRestState.h"                         // corRest
 
 #include "corNgsild/LdProblem.h"                          // LD_ERROR_BAD_REQUEST_DATA
 #include "corNgsild/CorNgsild.h"                          // corNgsild
@@ -41,10 +44,6 @@
 
 // -----------------------------------------------------------------------------
 //
-// Forward declarations
-//
-// -----------------------------------------------------------------------------
-//
 // QParseMode - which q this is (ldQParse, ldQParseStored)
 //
 //   QParseStrict     every value a Value of the grammar; names expanded with the request's @context
@@ -57,7 +56,7 @@ typedef enum QParseMode
   QParseStored
 } QParseMode;
 
-static LdQNode* parseOr(const char** pp, CorAlloc* kaP, QParseMode mode);
+static LdQNode* parseOr(const char** pp, CorAlloc* kaP, QParseMode mode, int depth);
 
 
 
@@ -75,30 +74,36 @@ static void skipWs(const char** pp)
 
 // -----------------------------------------------------------------------------
 //
-// expandAttr - expand an attribute name via the request's @context
+// expandAttr - expand an attribute name via the request's @context - NULL, with the 400 set, if it is no name
 //
-static char* expandAttr(const char* name, int len, CorAlloc* kaP)
+static char* expandAttr(char* name, CorAlloc* kaP)
 {
-  // Make a NUL-terminated copy
-  char* buf = (char*) corAlloc(kaP, len + 1);
-  if (buf == NULL)
+  if (name[0] == 0)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "empty name in an attribute path of a q expression");
     return NULL;
-  memcpy(buf, name, len);
-  buf[len] = 0;
+  }
 
   // Already a full IRI — don't expand again
-  if (corLdAlreadyExpanded(buf))
-    return buf;
+  if (corLdAlreadyExpanded(name))
+    return name;
 
-  char* expanded = corLdExpand(corNgsild.contextP, buf, kaP, NULL, NULL);
+  // ',' and '&' separate names in other parameters: corLdExpand's own check of a name lets them through
+  if (strpbrk(name, ",&") != NULL)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "'%s' is not a valid attribute name (§ 5.2.2.3)", name);
+    return NULL;
+  }
+
+  char* expanded = corLdExpand(corNgsild.contextP, name, kaP, NULL, NULL);
+
+  if (expanded == NULL)                       // not a name - § 5.2.2.3: the check has set the 400
+    return (corRest.out.problemType != NULL) ? NULL : name;
 
   // corLdExpand may return a pointer into the context structure (itemP->id),
   // which lives in the request allocator.  The q-expr tree persists in the
   // subscription cache, so copy the result into kaP (the cache allocator).
-  if (expanded != NULL && expanded != buf)
-    return corAllocStrdup(kaP, expanded);
-
-  return buf;
+  return (expanded != name) ? corAllocStrdup(kaP, expanded) : name;
 }
 
 
@@ -163,9 +168,9 @@ static void storedDotsRestore(char* segment)
 //
 // First segment → term.attr, the rest → term.subPathV. All segments are
 // context aliases (sub-attribute names expand exactly like attribute
-// names do).
+// names do). Returns false, with the 400 set, if a segment is no name.
 //
-static void expandAttrPath(LdQTerm* termP, const char* start, int len, CorAlloc* kaP)
+static bool expandAttrPath(LdQTerm* termP, const char* start, int len, CorAlloc* kaP)
 {
   int segN = 1;
   for (int i = 0; i < len; i++)
@@ -185,9 +190,9 @@ static void expandAttrPath(LdQTerm* termP, const char* start, int len, CorAlloc*
       char* decoded  = urlDecodeSegment(start + segStart, i - segStart, kaP);
 
       storedDotsRestore(decoded);
-
-      char* expanded = expandAttr(decoded, strlen(decoded), kaP);
-
+      char* expanded = expandAttr(decoded, kaP);
+      if (expanded == NULL)
+        return false;
       if (segIx == 0)
         termP->attr = expanded;
       else
@@ -214,13 +219,9 @@ static void expandAttrPath(LdQTerm* termP, const char* start, int len, CorAlloc*
                          (strcmp(leaf, "objectType") == 0) ||
                          (strcmp(leaf, "unitCode")   == 0));
   }
+
+  return true;
 }
-
-
-
-// -----------------------------------------------------------------------------
-//
-static bool looksLikeDateTime(const char* s);   // fwd decl (defined below)
 
 
 
@@ -237,38 +238,79 @@ static int twoDigits(const char* s)
 
 // -----------------------------------------------------------------------------
 //
-// looksLikeTime - HH:MM[:SS[.frac]][Z|(+|-)HH:MM], the ABNF's `time` production
+// looksLikeTime - hh:mm[:ss[.frac]][Z|(+|-)hh:mm], the ABNF's `time` production (and hh:mm)
 //
 // A bare Time has no date in front of it, so looksLikeDateTime cannot see it and
 // ldUriValid rejects it (a scheme must start with a letter). Without this it
 // would be the one ComparableValue the grammar allows and the parser refuses.
 // Compared as a string, which is how a Time-valued Property is stored.
 //
+// All of s: a time with anything after it is none, nor is 25:61 - and qValueError then says so.
+//
 static bool looksLikeTime(const char* s)
 {
-  int len = strlen(s);
-
-  if ((len < 5) || !isdigit(s[0]) || !isdigit(s[1]) || (s[2] != ':') || !isdigit(s[3]) || !isdigit(s[4]))
+  if (!isdigit((unsigned char) s[0]) || !isdigit((unsigned char) s[1]) || (s[2] != ':') || !isdigit((unsigned char) s[3]) || !isdigit((unsigned char) s[4]))
     return false;
+  if ((twoDigits(&s[0]) > 23) || (twoDigits(&s[3]) > 59))
+    return false;
+  s += 5;
 
-  for (int i = 5; i < len; i++)
+  if (*s == ':')
   {
-    if (!isdigit(s[i]) && (s[i] != ':') && (s[i] != '.') && (s[i] != '+') && (s[i] != '-') && (s[i] != 'Z'))
+    if (!isdigit((unsigned char) s[1]) || !isdigit((unsigned char) s[2]) || (twoDigits(&s[1]) > 60))  // 60: a leap second
       return false;
+    s += 3;
+
+    if ((*s == '.') || (*s == ','))
+    {
+      s++;
+      if (!isdigit((unsigned char) *s))
+        return false;
+      while (isdigit((unsigned char) *s))
+        s++;
+    }
   }
 
-  // The shape alone lets 25:61 through - a time that is none, and qValueError then says so
-  if (twoDigits(&s[0]) > 23 || twoDigits(&s[3]) > 59)
-    return false;
+  if (*s == 'Z')
+    s++;
+  else if ((*s == '+') || (*s == '-'))
+  {
+    s++;
+    if (!isdigit((unsigned char) s[0]) || !isdigit((unsigned char) s[1]) || (s[2] != ':') || !isdigit((unsigned char) s[3]) || !isdigit((unsigned char) s[4]))
+      return false;
+    if ((twoDigits(&s[0]) > 23) || (twoDigits(&s[3]) > 59))
+      return false;
+    s += 5;
+  }
 
-  if ((len >= 8) && (s[5] == ':') && isdigit(s[6]) && isdigit(s[7]) && (twoDigits(&s[6]) > 60))  // 60: a leap second
-    return false;
-
-  return true;
+  return (*s == 0);
 }
 
 
 
+// -----------------------------------------------------------------------------
+//
+// looksLikeDateTime - is all of s a DateTime or a Date (§ 5.2.2.4) that nanoseconds since the epoch can hold?
+//
+static bool looksLikeDateTime(const char* s)
+{
+  if (!isdigit((unsigned char) s[0]) || (strlen(s) < 10))
+    return false;
+
+  if (s[10] != 0)
+    return ldCheckDateTime(s, NULL);
+
+  char dateTime[24];                          // a Date is midnight of its day
+
+  memcpy(dateTime, s, 10);
+  strcpy(&dateTime[10], "T00:00:00Z");
+  return ldCheckDateTime(dateTime, NULL);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // -----------------------------------------------------------------------------
 //
 // qValueError - a q value that is none of the grammar's Values: say what it most likely tried to be
@@ -304,6 +346,68 @@ static void qValueError(const char* tok, bool listItem)
 
 // -----------------------------------------------------------------------------
 //
+// numberParse - is all of the token a Number?
+//
+// § 7.2.3.2: IETF RFC 8259 § 6 - [minus] int [frac] [exp]. strtod alone also takes "nan", "inf", "0x10", "+5", ".5"
+// and "007". And finite: 1e999 is no value to compare with. A stored q was checked when it came in - what
+// strtod takes, that is, before there was more to it: it is taken still.
+//
+static bool numberParse(const char* tok, double* numP, QParseMode mode)
+{
+  const char* p = tok;
+
+  if (mode == QParseStored)
+  {
+    char* end = NULL;
+
+    *numP = strtod(tok, &end);
+    return (end != tok) && (*end == 0);
+  }
+
+  if (*p == '-')
+    p++;
+
+  if (*p == '0')
+    p++;
+  else if (isdigit((unsigned char) *p))
+  {
+    while (isdigit((unsigned char) *p))
+      p++;
+  }
+  else
+    return false;
+
+  if (*p == '.')
+  {
+    p++;
+    if (!isdigit((unsigned char) *p))
+      return false;
+    while (isdigit((unsigned char) *p))
+      p++;
+  }
+
+  if ((*p == 'e') || (*p == 'E'))
+  {
+    p++;
+    if ((*p == '+') || (*p == '-'))
+      p++;
+    if (!isdigit((unsigned char) *p))
+      return false;
+    while (isdigit((unsigned char) *p))
+      p++;
+  }
+
+  if (*p != 0)
+    return false;
+
+  *numP = strtod(tok, NULL);                  // the grammar checked: strtod reads exactly the token
+  return isfinite(*numP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // qValueClassify - which Value production does this UNQUOTED token match?
 //
 // § 7.2.3.3:
@@ -328,7 +432,7 @@ static void qValueError(const char* tok, bool listItem)
 //
 // Returns LdQNoValue when the token matches nothing - the caller raises the 400.
 //
-static LdQValueType qValueClassify(const char* tok, double* numP)
+static LdQValueType qValueClassify(const char* tok, double* numP, QParseMode mode)
 {
   if ((tok == NULL) || (tok[0] == 0))
     return LdQNoValue;
@@ -336,18 +440,12 @@ static LdQValueType qValueClassify(const char* tok, double* numP)
   if (strcmp(tok, "true") == 0 || strcmp(tok, "false") == 0)
     return LdQBool;
 
-  // A Number must be the WHOLE token. strtod stops where the number stops and
-  // reports where that was; if anything follows, this was never a number.
+  double n;
+  if (numberParse(tok, &n, mode) == true)
   {
-    char*  end = NULL;
-    double n   = strtod(tok, &end);
-
-    if ((end != NULL) && (end != tok) && (*end == 0))
-    {
-      if (numP != NULL)
-        *numP = n;
-      return LdQNumber;
-    }
+    if (numP != NULL)
+      *numP = n;
+    return LdQNumber;
   }
 
   if (looksLikeDateTime(tok))
@@ -356,64 +454,64 @@ static LdQValueType qValueClassify(const char* tok, double* numP)
   if (looksLikeTime(tok) || ldUriValid(tok))
     return LdQString;
 
+  // Stored: it was a Value when it came in. A string at least - refused, it takes the whole filter with it
+  if (mode == QParseStored)
+    return LdQString;
   return LdQNoValue;
 }
 
 
 
-// -----------------------------------------------------------------------------
+// scanTokenLen - the length of an unquoted token: up to ; | ) } or the end
 //
-// looksLikeDateTime - check if string starts with YYYY-MM-DD pattern
+// The AND/OR group separators, the paren close, and - for § 7.2.3 LinkedEntityRelation - the closing '}' of a
+// sub-q. The surrounding parser handles each terminator separately.
 //
-static bool looksLikeDateTime(const char* s)
+static int scanTokenLen(const char* p)
 {
-  // Minimum: "YYYY-MM-DDT..."
-  if (strlen(s) < 10)
-    return false;
-
-  if (!(isdigit(s[0]) && isdigit(s[1]) && isdigit(s[2]) && isdigit(s[3]) && s[4] == '-' && isdigit(s[5]) && isdigit(s[6]) && s[7] == '-' && isdigit(s[8]) && isdigit(s[9])))
-    return false;
-
-  // The shape alone lets 2021-13-45 through - a date that is none, and qValueError then says so
-  static const int daysInMonth[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-  int year  = twoDigits(&s[0]) * 100 + twoDigits(&s[2]);
-  int month = twoDigits(&s[5]);
-  int day   = twoDigits(&s[8]);
-
-  if ((month < 1) || (month > 12))
-    return false;
-
-  int maxDay = daysInMonth[month - 1];
-  if ((month == 2) && (((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0)))
-    maxDay = 29;
-
-  if ((day < 1) || (day > maxDay))
-    return false;
-
-  // The time after the 'T' is checked as a bare time is
-  if ((s[10] == 'T') && !looksLikeTime(&s[11]))
-    return false;
-
-  return true;
+  return (int) strcspn(p, ";|)}");
 }
 
 
 
 // -----------------------------------------------------------------------------
 //
-// scanValue - scan to end of a value token (stops at ; | ) or NUL)
+// scanValueLen - the length of a value: a token, a quoted string or a list of them - or -1, a quoted string without its end
 //
-static int scanValueLen(const char* p)
+// A quote starts a string where a list item starts, and all up to the next one is in the string, separators too.
+//
+static int scanValueLen(const char* start)
 {
-  const char* start = p;
+  const char* p = start;
 
-  // Stop at the AND/OR group separators, the paren close, and — for
-  // § 7.2.3 LinkedEntityRelation — the closing '}' of a sub-q. The
-  // surrounding parser handles each terminator separately.
-  while (*p != 0 && *p != ';' && *p != '|' && *p != ')' && *p != '}')
+  while (true)
+  {
+    while (*p == ' ')
+      p++;
+    if (*p == '"')
+    {
+      p = strchr(&p[1], '"');
+      if (p == NULL)
+        return -1;
+      p++;
+    }
+
+    p += strcspn(p, ",;|)}");
+    if (*p != ',')
+      return (int) (p - start);
     p++;
+  }
+}
 
-  return (int)(p - start);
+
+
+// -----------------------------------------------------------------------------
+//
+// quoteMissing - the 400 for a quoted string without its end
+//
+static void quoteMissing(void)
+{
+  ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "a quoted string without its closing quote in q expression");
 }
 
 
@@ -422,84 +520,76 @@ static int scanValueLen(const char* p)
 //
 // parseValueList - parse a comma-separated value list: v1,v2,...
 //
-// Items can be quoted strings, numbers, or booleans (all same type expected).
+// ValueList = Value 1*("," Value): quoted strings and unquoted Values, of any mix of types - and none empty.
 //
 static bool parseValueList(const char* raw, int rawLen, LdQTerm* term, CorAlloc* kaP, QParseMode mode)
 {
-  // Count commas to determine size
+  // Count commas to determine size (those inside quoted strings make it more than needed)
   int count = 1;
-
   for (int i = 0; i < rawLen; i++)
   {
-    if (raw[i] == ',' && (i == 0 || raw[i - 1] != '\\'))
+    if (raw[i] == ',')
       count++;
   }
 
-  char** values  = (char**) corAlloc(kaP, count * sizeof(char*));
-  int    ix      = 0;
-  const char* p  = raw;
-  const char* end = raw + rawLen;
-
+  char**        values      = (char**) corAlloc(kaP, count * sizeof(char*));
   LdQValueType* itemTypeV   = (LdQValueType*) corAlloc(kaP, count * sizeof(LdQValueType));
   bool*         quotedTimeV = NULL;   // allocated at the first quoted DateTime
+  int           ix          = 0;
+  const char*   p           = raw;
+  const char*   end         = raw + rawLen;
 
-  while (p < end && ix < count)
+  while (true)
   {
     // Skip leading whitespace
     while (p < end && *p == ' ')
       p++;
 
-    const char* itemStart;
+    bool        quoted    = (p < end) && (*p == '"');
+    const char* itemStart = p;
     int         itemLen;
 
-    if (*p == '"')
+    if (quoted == true)
     {
-      // Quoted string
-      p++;  // skip opening quote
-      itemStart = p;
-
-      while (p < end && *p != '"')
+      itemStart = ++p;
+      p         = (const char*) memchr(p, '"', end - p);     // it is there: scanValueLen has seen it
+      itemLen   = (int) (p - itemStart);
+      p++;
+      while (p < end && *p == ' ')
         p++;
-
-      itemLen = (int)(p - itemStart);
-
-      if (p < end)
-        p++;  // skip closing quote
-
-      itemTypeV[ix] = LdQString;   // quoted: a string - and a time too when it is a Date or a DateTime (quotedTimeV)
-
-      if ((itemLen == 10) || ((itemLen > 10) && (itemStart[10] == 'T')))
+      if (p < end && *p != ',')
       {
-        char text[64];
-
-        if (itemLen < (int) sizeof(text))
-        {
-          memcpy(text, itemStart, itemLen);
-          text[itemLen] = 0;
-
-          if (looksLikeDateTime(text))
-          {
-            if (quotedTimeV == NULL)
-              quotedTimeV = (bool*) corAlloc(kaP, count * sizeof(bool));
-            quotedTimeV[ix] = true;
-          }
-        }
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "a value list has a ',' after \"%.*s\"", itemLen, itemStart);
+        return false;
       }
     }
     else
     {
-      // Unquoted value
-      itemStart = p;
-
       while (p < end && *p != ',')
         p++;
-
-      itemLen = (int)(p - itemStart);
+      itemLen = (int) (p - itemStart);
 
       // Trim trailing whitespace
       while (itemLen > 0 && itemStart[itemLen - 1] == ' ')
         itemLen--;
+    }
 
+    char* item = (char*) corAlloc(kaP, itemLen + 1);
+    memcpy(item, itemStart, itemLen);
+    item[itemLen] = 0;
+
+    if (quoted == true)
+    {
+      itemTypeV[ix] = LdQString;   // quoted: a string - and a time too when it is a Date or a DateTime (quotedTimeV)
+      if (looksLikeDateTime(item))
+      {
+        if (quotedTimeV == NULL)
+          quotedTimeV = (bool*) corAlloc(kaP, count * sizeof(bool));
+        quotedTimeV[ix] = true;
+      }
+    }
+    else
+    {
       //
       // Classify THIS item, and reject it if it is not a Value. The old code
       // declared the whole list's type from the first item and called anything
@@ -507,27 +597,19 @@ static bool parseValueList(const char* raw, int rawLen, LdQTerm* term, CorAlloc*
       // matcher's strtod turned `[3` into 0 and `7]` into 7, and a list of
       // unquoted URIs compared as numbers and matched nothing at all.
       //
-      char* probe = (char*) corAlloc(kaP, itemLen + 1);
-      memcpy(probe, itemStart, itemLen);
-      probe[itemLen] = 0;
-
-      itemTypeV[ix] = qValueClassify(probe, NULL);
-
+      itemTypeV[ix] = qValueClassify(item, NULL, mode);
       if (itemTypeV[ix] == LdQNoValue)
       {
-        qValueError(probe, true);
+        qValueError(item, true);
         return false;
       }
     }
 
-    char* item = (char*) corAlloc(kaP, itemLen + 1);
-    memcpy(item, itemStart, itemLen);
-    item[itemLen] = 0;
     values[ix++] = item;
 
-    // Skip comma
-    if (p < end && *p == ',')
-      p++;
+    if (p >= end)
+      break;
+    p++;  // skip comma
   }
 
   term->valueType              = LdQValueList;
@@ -545,7 +627,7 @@ static bool parseValueList(const char* raw, int rawLen, LdQTerm* term, CorAlloc*
 //
 // parseRange - parse a range value: lo..hi
 //
-static bool parseRange(const char* raw, int rawLen, const char* dotdot, LdQTerm* term, CorAlloc* kaP)
+static bool parseRange(const char* raw, int rawLen, const char* dotdot, LdQTerm* term, CorAlloc* kaP, QParseMode mode)
 {
   int loLen = (int)(dotdot - raw);
   int hiLen = rawLen - loLen - 2;  // skip ".."
@@ -582,7 +664,7 @@ static bool parseRange(const char* raw, int rawLen, const char* dotdot, LdQTerm*
     term->value.dateRange.loNs = ldIsoToNanoseconds(lo);
     term->value.dateRange.hiNs = ldIsoToNanoseconds(hi);
   }
-  else if ((qValueClassify(lo, &loNum) == LdQNumber) && (qValueClassify(hi, &hiNum) == LdQNumber))
+  else if ((qValueClassify(lo, &loNum, mode) == LdQNumber) && (qValueClassify(hi, &hiNum, mode) == LdQNumber))
   {
     term->valueType         = LdQRange;
     term->value.numRange.lo = loNum;
@@ -610,7 +692,7 @@ static bool parseRange(const char* raw, int rawLen, const char* dotdot, LdQTerm*
 //
 // parseTerm - parse: attrName [operator value]
 //
-static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
+static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode, int depth)
 {
   const char* p = *pp;
 
@@ -656,9 +738,14 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
   skipWs(&p);
   if (*p == '{')
   {
-    p++;  // consume '{'
+    if (notExists == true)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "the '!' not-exists operator is not supported on a linked-entity sub-query");
+      return NULL;
+    }
 
-    LdQNode* subQ = parseOr(&p, kaP, mode);
+    p++;  // consume '{'
+    LdQNode* subQ = parseOr(&p, kaP, mode, depth + 1);
     if (subQ == NULL)
       return NULL;
 
@@ -673,9 +760,13 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
 
     LdQNode* linkedP        = (LdQNode*) corAlloc(kaP, sizeof(LdQNode));
     linkedP->type           = LdQLinkedNode;
-    linkedP->linked.relName = expandAttr(attrStart, attrLen, kaP);
     linkedP->linked.subQ    = subQ;
 
+    char* relName = urlDecodeSegment(attrStart, attrLen, kaP);
+    storedDotsRestore(relName);
+    linkedP->linked.relName = expandAttr(relName, kaP);
+    if (linkedP->linked.relName == NULL)
+      return NULL;
     *pp = p;
     return linkedP;
   }
@@ -685,8 +776,8 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
   //
   LdQNode* nodeP = (LdQNode*) corAlloc(kaP, sizeof(LdQNode));
   nodeP->type = LdQTermNode;
-  expandAttrPath(&nodeP->term, attrStart, attrLen, kaP);
-
+  if (expandAttrPath(&nodeP->term, attrStart, attrLen, kaP) == false)
+    return NULL;
   //
   // § 7.2.3 "[...]" — path INTO the value. Dots separate members, %XX decoded per
   // segment (a literal dot inside a member name travels %2E-encoded), and each
@@ -725,12 +816,16 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
       {
         char* segP = urlDecodeSegment(vpStart + segStart, i - segStart, kaP);
 
-        if (segP != NULL)
-          storedDotsRestore(segP);   // a value's member names are stored expanded too (they are JSON-LD)
+        if (segP[0] == 0)
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "empty name in the value path '[%.*s]' of a q expression", vpLen, vpStart);
+          return NULL;
+        }
+        storedDotsRestore(segP);   // a value's member names are stored expanded too (they are JSON-LD)
 
         char* rawP = segP;                                  // as sent: a language tag stays this (langProperties)
 
-        if ((segP != NULL) && (mode != QParseStored) && (strcmp(segP, "*") != 0) && (corLdAlreadyExpanded(segP) == false))
+        if ((mode != QParseStored) && (strcmp(segP, "*") != 0) && (corLdAlreadyExpanded(segP) == false))
         {
           //
           // Expanded exactly as the value's own member names were (corLdExpandValueKey:
@@ -830,41 +925,63 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
     return NULL;
   }
 
-  if (*p == '"')
+  bool pattern = (nodeP->term.op == LdQPattern) || (nodeP->term.op == LdQNotPattern);
+
+  if ((pattern == true) && (*p != '"'))
   {
-    // Quoted string
-    p++;  // skip opening quote
-    const char* sStart = p;
-
-    while (*p != 0 && *p != '"')
-      p++;
-
-    int sLen = (int)(p - sStart);
-
-    if (*p == '"')
-      p++;
-
-    char* s = (char*) corAlloc(kaP, sLen + 1);
-    memcpy(s, sStart, sLen);
-    s[sLen] = 0;
-
     //
-    // Check for comma-separated list of quoted strings: "red","blue"
+    // An unquoted regular expression: everything until the delimiter, "true" and 5 too
     //
-    if (*p == ',' && (nodeP->term.op == LdQEqual || nodeP->term.op == LdQUnequal))
+    int   rLen = scanTokenLen(p);
+    char* s    = (char*) corAlloc(kaP, rLen + 1);
+
+    memcpy(s, p, rLen);
+    s[rLen] = 0;
+    p += rLen;
+
+    nodeP->term.valueType = LdQString;
+    nodeP->term.value.s   = s;
+  }
+  else if (*p == '"')
+  {
+    const char* sStart = &p[1];
+    const char* sEnd   = strchr(sStart, '"');
+
+    if (sEnd == NULL)
     {
-      // Reparse from original position as a value list
-      const char* listStart = sStart - 1;  // back to opening quote
-      int listLen = scanValueLen(listStart);
-      parseValueList(listStart, listLen, &nodeP->term, kaP, mode);
-      *pp = listStart + listLen;
+      quoteMissing();
+      return NULL;
+    }
+
+    //
+    // The first of a list?  "red","blue"
+    //
+    if (sEnd[1] == ',' && (nodeP->term.op == LdQEqual || nodeP->term.op == LdQUnequal))
+    {
+      int listLen = scanValueLen(p);
+
+      if (listLen < 0)
+      {
+        quoteMissing();
+        return NULL;
+      }
+      if (parseValueList(p, listLen, &nodeP->term, kaP, mode) == false)
+        return NULL;   // parseValueList raised the ProblemDetails
+
+      *pp = p + listLen;
       return nodeP;
     }
+
+    int   sLen = (int) (sEnd - sStart);
+    char* s    = (char*) corAlloc(kaP, sLen + 1);
+
+    memcpy(s, sStart, sLen);
+    s[sLen] = 0;
+    p = &sEnd[1];
 
     // No %-decoding here: a URL's q was decoded ONCE by the HTTP layer, and a q in a JSON body (POST
     // Query, Subscription) is a JSON string - its only escaping is JSON's (\"). Decoding again made a
     // literal "50%25 off" unfindable, and a stored q changed on every re-read.
-
     nodeP->term.valueType = LdQString;
     nodeP->term.value.s   = s;
 
@@ -874,10 +991,9 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
     // starts like a date (2026-12-01x) is a string.
     //
     int64_t dayNs;
-
-    if ((nodeP->term.op == LdQPattern) || (nodeP->term.op == LdQNotPattern))
+    if (pattern == true)
       ;
-    else if (((sLen == 10) || ((sLen > 10) && (s[10] == 'T'))) && looksLikeDateTime(s))
+    else if (looksLikeDateTime(s))
     {
       nodeP->term.quotedTime = true;
       nodeP->term.quotedNs   = (long long) ldIsoToNanoseconds(s);
@@ -888,72 +1004,35 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
       nodeP->term.timeOfDayNs = (long long) dayNs;
     }
   }
-  else if (strncmp(p, "true", 4) == 0 && (p[4] == 0 || p[4] == ';' || p[4] == '|' || p[4] == ')' || p[4] == '}'))
-  {
-    nodeP->term.valueType = LdQBool;
-    nodeP->term.value.b   = true;
-    p += 4;
-  }
-  else if (strncmp(p, "false", 5) == 0 && (p[5] == 0 || p[5] == ';' || p[5] == '|' || p[5] == ')' || p[5] == '}'))
-  {
-    nodeP->term.valueType = LdQBool;
-    nodeP->term.value.b   = false;
-    p += 5;
-  }
-  else if (nodeP->term.op == LdQPattern || nodeP->term.op == LdQNotPattern)
-  {
-    // Regex pattern: take everything until delimiter
-    const char* rStart = p;
-    int rLen = scanValueLen(p);
-    p += rLen;
-
-    char* s = (char*) corAlloc(kaP, rLen + 1);
-    memcpy(s, rStart, rLen);
-    s[rLen] = 0;
-
-    nodeP->term.valueType = LdQString;
-    nodeP->term.value.s   = s;
-  }
   else
   {
-    // Number, range, date-time, or value list
-    const char* vStart = p;
+    //
+    // Boolean, number, date-time, URI, range or value list - a copy of it: nothing below looks at the rest of q
+    //
     int vLen = scanValueLen(p);
+    if (vLen < 0)
+    {
+      quoteMissing();
+      return NULL;
+    }
+
+    char* tok = (char*) corAlloc(kaP, vLen + 1);
+    memcpy(tok, p, vLen);
+    tok[vLen] = 0;
     p += vLen;
 
-    // Check for range: look for ".." (not preceded by digit+'.'+digit — i.e. not a decimal number)
-    const char* dotdot = NULL;
+    bool        list   = (strchr(tok, ',') != NULL) && (nodeP->term.op == LdQEqual || nodeP->term.op == LdQUnequal);
+    const char* dotdot = (list == true) ? NULL : strstr(tok, "..");
 
-    for (int i = 0; i < vLen - 1; i++)
+    if (list == true)
     {
-      if (vStart[i] == '.' && vStart[i + 1] == '.')
-      {
-        // Make sure it's not inside a decimal number (e.g. "3.14")
-        // A ".." range has two consecutive dots
-        dotdot = vStart + i;
-        break;
-      }
-    }
-
-    if (dotdot != NULL)
-    {
-      if (parseRange(vStart, vLen, dotdot, &nodeP->term, kaP) == false)
-        return NULL;   // parseRange raised the ProblemDetails
-    }
-    else if (strchr(vStart, ',') != NULL && (int)(strchr(vStart, ',') - vStart) < vLen && (nodeP->term.op == LdQEqual || nodeP->term.op == LdQUnequal))
-    {
-      // Value list (comma-separated)
-      if (parseValueList(vStart, vLen, &nodeP->term, kaP, mode) == false)
+      if (parseValueList(tok, vLen, &nodeP->term, kaP, mode) == false)
         return NULL;   // parseValueList raised the ProblemDetails
     }
-    else if (looksLikeDateTime(vStart))
+    else if ((dotdot != NULL) && (ldUriValid(tok) == false))      // a URI may have two dots in it
     {
-      char* s = (char*) corAlloc(kaP, vLen + 1);
-      memcpy(s, vStart, vLen);
-      s[vLen] = 0;
-
-      nodeP->term.valueType = LdQDateTime;
-      nodeP->term.value.ns  = (long long) ldIsoToNanoseconds(s);
+      if (parseRange(tok, vLen, dotdot, &nodeP->term, kaP, mode) == false)
+        return NULL;   // parseRange raised the ProblemDetails
     }
     else
     {
@@ -964,13 +1043,8 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
       // admits those on its own (`CompEqualityValue` lists URI), so the
       // fallback was only ever covering tokens that are not Values at all.
       //
-      char* tok = (char*) corAlloc(kaP, vLen + 1);
-      memcpy(tok, vStart, vLen);
-      tok[vLen] = 0;
-
       double       num  = 0;
-      LdQValueType type = qValueClassify(tok, &num);
-
+      LdQValueType type = qValueClassify(tok, &num, mode);
       if (type == LdQNoValue)
       {
         qValueError(tok, false);
@@ -978,7 +1052,6 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
       }
 
       nodeP->term.valueType = type;
-
       if      (type == LdQNumber)   nodeP->term.value.n  = num;
       else if (type == LdQBool)     nodeP->term.value.b  = (strcmp(tok, "true") == 0);
       else if (type == LdQDateTime) nodeP->term.value.ns = (long long) ldIsoToNanoseconds(tok);
@@ -988,7 +1061,6 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
       // An unquoted Time: a string, and a time of day too - LdQTerm::timeOfDay
       //
       int64_t dayNs;
-
       if ((type == LdQString) && looksLikeTime(tok) && ldTemporalValueParse(LdTemporalTime, tok, &dayNs))
       {
         nodeP->term.timeOfDay   = true;
@@ -996,7 +1068,6 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
       }
     }
   }
-
 
   //
   // § 7.2.3.3 - the ordering operators take a ComparableValue and nothing else:
@@ -1062,14 +1133,14 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode)
 //
 // parseAtom - parse: '(' expr ')' | term
 //
-static LdQNode* parseAtom(const char** pp, CorAlloc* kaP, QParseMode mode)
+static LdQNode* parseAtom(const char** pp, CorAlloc* kaP, QParseMode mode, int depth)
 {
   skipWs(pp);
 
   if (**pp == '(')
   {
     (*pp)++;  // skip '('
-    LdQNode* inner = parseOr(pp, kaP, mode);
+    LdQNode* inner = parseOr(pp, kaP, mode, depth + 1);
 
     if (inner == NULL)
       return NULL;
@@ -1086,7 +1157,7 @@ static LdQNode* parseAtom(const char** pp, CorAlloc* kaP, QParseMode mode)
     return inner;
   }
 
-  return parseTerm(pp, kaP, mode);
+  return parseTerm(pp, kaP, mode, depth);
 }
 
 
@@ -1118,9 +1189,9 @@ static void groupAdd(LdQNode* groupP, LdQNode* childP, CorAlloc* kaP)
 //
 // parseAnd - parse: atom *(';' atom)
 //
-static LdQNode* parseAnd(const char** pp, CorAlloc* kaP, QParseMode mode)
+static LdQNode* parseAnd(const char** pp, CorAlloc* kaP, QParseMode mode, int depth)
 {
-  LdQNode* left = parseAtom(pp, kaP, mode);
+  LdQNode* left = parseAtom(pp, kaP, mode, depth);
 
   if (left == NULL)
     return NULL;
@@ -1142,7 +1213,7 @@ static LdQNode* parseAnd(const char** pp, CorAlloc* kaP, QParseMode mode)
   while (**pp == ';')
   {
     (*pp)++;  // skip ';'
-    LdQNode* right = parseAtom(pp, kaP, mode);
+    LdQNode* right = parseAtom(pp, kaP, mode, depth);
 
     if (right == NULL)
       return NULL;
@@ -1160,9 +1231,15 @@ static LdQNode* parseAnd(const char** pp, CorAlloc* kaP, QParseMode mode)
 //
 // parseOr - parse: andExpr *('|' andExpr)
 //
-static LdQNode* parseOr(const char** pp, CorAlloc* kaP, QParseMode mode)
+static LdQNode* parseOr(const char** pp, CorAlloc* kaP, QParseMode mode, int depth)
 {
-  LdQNode* left = parseAnd(pp, kaP, mode);
+  if (depth > 100)                            // the depth corJson admits; every level is stack, here and wherever the tree is walked
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "q expression nested deeper than 100 levels");
+    return NULL;
+  }
+
+  LdQNode* left = parseAnd(pp, kaP, mode, depth);
 
   if (left == NULL)
     return NULL;
@@ -1184,7 +1261,7 @@ static LdQNode* parseOr(const char** pp, CorAlloc* kaP, QParseMode mode)
   while (**pp == '|')
   {
     (*pp)++;  // skip '|'
-    LdQNode* right = parseAnd(pp, kaP, mode);
+    LdQNode* right = parseAnd(pp, kaP, mode, depth);
 
     if (right == NULL)
       return NULL;
@@ -1206,8 +1283,6 @@ static LdQNode* parseOr(const char** pp, CorAlloc* kaP, QParseMode mode)
 //
 static int linkedDepth(LdQNode* nodeP)
 {
-  if (nodeP == NULL)
-    return 0;
   if (nodeP->type == LdQLinkedNode)
     return 1 + linkedDepth(nodeP->linked.subQ);
   if (nodeP->type == LdQAndNode || nodeP->type == LdQOrNode)
@@ -1235,7 +1310,7 @@ static LdQNode* qParse(const char* q, CorAlloc* kaP, QParseMode mode)
 
   const char* p = q;
 
-  LdQNode* root = parseOr(&p, kaP, mode);
+  LdQNode* root = parseOr(&p, kaP, mode, 0);
 
   if (root == NULL)
     return NULL;
