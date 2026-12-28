@@ -56,7 +56,20 @@ extern void corRestUriParamsParse(void);                                 // corR
 extern void ldParamHook(const char* name, const char* value);
 
 static CorNgsild     testState;
+static const char*   testContext;                                        // what every remote @context holds - NULL: none can be had
 static __thread int  testStateUsed;                                      // the thread has a request to release
+
+
+
+// -----------------------------------------------------------------------------
+//
+// testDownload - the download of a remote @context
+//
+static inline char* testDownload(const char* url, int* statusP)
+{
+  *statusP = (testContext != NULL) ? 200 : 404;
+  return (testContext != NULL) ? strdup(testContext) : NULL;
+}
 
 
 
@@ -75,7 +88,7 @@ static inline void testLibraries(void)
   done = true;
 
   corAllocBufferInit(&arena, buf, sizeof(buf), 256 * 1024, NULL, "core context");
-  COR_CHECK_INT(corLdInit(&arena, NULL, NULL, NULL), 0);
+  COR_CHECK_INT(corLdInit(&arena, NULL, testDownload, NULL), 0);
   COR_CHECK_INT(ldExtensionTermsAdd(&arena), 0);
   COR_CHECK_INT(ldTemporalTermsAdd(&arena), 0);
   COR_CHECK_INT(ldCoreTermIdsInit(&arena), 0);
