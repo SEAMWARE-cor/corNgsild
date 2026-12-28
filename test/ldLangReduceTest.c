@@ -160,6 +160,7 @@ COR_TEST(nothingToReduce)
   ldLangReduce(NULL, "en", NULL);
   testRequest("/");
   ldLangReduce(testTree("[]"), "en", &corRest.kalloc);
+  ldLangReduce(testTree("[5, 'x']"), "en", &corRest.kalloc);
 
   CorNode* entityP = testTree("{'p': {'type': 'LanguageProperty', 'languageMap': {}}, 'q1': {'languageMap': 5}, 'u': {'languageMap': {'en': 'x'}}}");
   ldLangReduce(entityP, "en", &corRest.kalloc);

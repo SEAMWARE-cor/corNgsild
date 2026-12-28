@@ -155,6 +155,11 @@ COR_TEST(entityMap)
   ldPaginationEntityMapLinkHeader(&map, 3, 5, 0, 5, false);
   COR_CHECK_STR(link(), "</ngsi-ld/v1/entities?entityMap=urn:map:1&limit=5&offset=0>;rel=\"first\"" JSON
                         ", </ngsi-ld/v1/entities?entityMap=urn:map:1&limit=5&offset=0>;rel=\"prev\"" JSON);
+  ldPaginationEntityMapLinkHeader(&map, 5, 5, 10, 23, true);
+  COR_CHECK_STR(link(), "</ngsi-ld/v1/entities?entityMap=urn:map:1&limit=5&offset=0>;rel=\"first\"" JSON
+                        ", </ngsi-ld/v1/entities?entityMap=urn:map:1&limit=5&offset=0>;rel=\"prev\"" JSON
+                        ", </ngsi-ld/v1/entities?entityMap=urn:map:1&limit=5&offset=10>;rel=\"next\"" JSON
+                        ", </ngsi-ld/v1/entities?entityMap=urn:map:1&limit=5&offset=20>;rel=\"last\"" JSON);
   ldPaginationEntityMapLinkHeader(&map, 0, 5, 3, 5, true);                             // the page ended early: "last" starts after it
   COR_CHECK_STR(strstr(link(), "offset=3>;rel=\"last\""), "offset=3>;rel=\"last\"" JSON);
   ldPaginationEntityMapLinkHeader(&map, 0, 5, 0, 0, true);

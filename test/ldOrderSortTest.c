@@ -258,6 +258,13 @@ COR_TEST(nothingToSort)
 }
 
 
+// An Attribute without a value goes last
+COR_TEST(noValue)
+{
+  COR_CHECK_STR(SORTED("[{'id': 'a', 'p': {'@none': {'type': 'Property'}}}," E("b", "2") "," E("c", "1") "]", "p"), "cba");
+}
+
+
 #if defined(__linux__)    // mocks
 static void* noMemory(size_t size)
 {

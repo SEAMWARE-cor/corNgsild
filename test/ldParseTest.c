@@ -10,7 +10,7 @@
 //
 #include "corJson/corJsonRender.h"      // corJsonFastRender
 
-#include "corNgsild/ldParse.h"          // ldParseKeyHook, ldParseAliasesApply
+#include "corNgsild/ldParse.h"          // ldPrePayloadParseHook, ldParseKeyHook, ldParseAliasesApply
 #include "corNgsild/ldTermId.h"         // LD_TERM_NOT_CORE
 
 #include "testNgsild.A.h"               // test*
@@ -135,6 +135,29 @@ COR_TEST(manyAndDeep)
 
   free(json);
   free(want);
+}
+
+
+// An NGSI-LD service has its body read with the hook, another service (a plugin's) has not
+COR_TEST(aRequest)
+{
+  static CorRestService ngsild = { .ldOp = LdOpCreateEntity };
+  static CorRestService other;
+
+  testRequest("/ngsi-ld/v1/entities");
+  corRest.corJsonP = corJsonCreate(&corRest.corJson, &corRest.kalloc);
+  ldPrePayloadParseHook();
+  COR_CHECK(corRest.corJsonP->keyF == NULL);
+
+  corRest.serviceP = &other;
+  ldPrePayloadParseHook();
+  COR_CHECK(corRest.corJsonP->keyF == NULL);
+  COR_CHECK(corNgsild.parseP == NULL);
+
+  corRest.serviceP = &ngsild;
+  ldPrePayloadParseHook();
+  COR_CHECK(corRest.corJsonP->keyF == ldParseKeyHook);
+  COR_CHECK((corNgsild.parseP != NULL) && (corNgsild.parseP->aliasN == 0));
 }
 
 

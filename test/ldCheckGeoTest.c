@@ -133,6 +133,8 @@ COR_TEST(selfIntersection)
     { "[[0,0],[4,0],[4,4],[2,0],[0,4],[0,0]]",       true  },      // a vertex on another edge
     { "[[2,0],[0,4],[0,0],[4,0],[4,4],[2,0]]",       true  },
     { "[[0,0],[4,0],[5,1],[3,0],[1,0],[0,0]]",       true  },      // edges on top of each other
+    { "[[0,0],[4,0],[5,0],[2,0],[3,4],[0,0]]",       true  },      // ... on one line
+    { "[[0,0],[1,0],[2,0],[4,0],[2,3],[0,0]]",       false },      // on one line, one after the other
     { "[[0,0],[1,1]]",                               false },      // no ring
     { "[[0,0],[1,1],[2],[0,0]]",                     false },
     { "[[0,0],[1,1],5,[0,0]]",                       false }

@@ -80,6 +80,7 @@ COR_TEST(noGeometry)
   NONE("p", "{'type':5}");
   NONE("p", "{'type':'Place'}");
   NONE("p", "{'type':'Point'}");
+  NONE("p", "{'type':'Place','coordinates':[1,2]}");
 }
 
 
