@@ -462,6 +462,7 @@ static void* reader(void* arg)
     testRequestEnd();                                                  // the pin goes with the request
     ldEntityMapRequestRelease();
     testRequest();
+    usleep(100);                                                        // the lock prefers readers: a writer needs a gap
   }
   testRequestEnd();
   return NULL;

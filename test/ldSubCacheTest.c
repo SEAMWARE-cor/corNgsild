@@ -678,6 +678,7 @@ static void* reader(void* vP)
     }
     corAllocBufferReset(&corRest.kalloc, true);
     typeP = J("'A'");
+    usleep(100);                                                        // the lock prefers readers: a writer needs a gap
   }
 
   testRequestEnd();

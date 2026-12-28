@@ -636,6 +636,7 @@ static void* reader(void* vP)
       ldRegCacheMatchRelease(matchV, n);
     if (ldRegCacheAttrExclusivelyClaimed(sharedP, "urn:E1", typeV, "p", 0) == true)
       __atomic_add_fetch(&bad, 1, __ATOMIC_SEQ_CST);
+    usleep(100);                                                        // the lock prefers readers: a writer needs a gap
   }
   testRequestEnd();
   return NULL;
