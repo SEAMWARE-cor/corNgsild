@@ -356,7 +356,7 @@ COR_TEST(aTransportOfTrees)
 
   LdRegCacheItem*     tree  = reg("urn:R1", "tree://a", "");
   LdRegCacheItem*     twice = reg("urn:R2", "twice://a", "");
-  LdRegCacheItem*     none  = reg("urn:R3", "none://a", "");
+  LdRegCacheItem*     none  = reg("urn:R3", "none://u:secret@a", "");
   char*               body  = NULL;
   int                 len   = 0;
   LdDistOpBatchItem*  itemV = items(3);
@@ -373,7 +373,7 @@ COR_TEST(aTransportOfTrees)
   itemV[1].csr = twice;
   itemV[1].url = "twice://a/x";
   itemV[2].csr = none;
-  itemV[2].url = "none://a/x";
+  itemV[2].url = "none://u:secret@a/x";
   COR_CHECK_INT(ldDistOpSendMulti(itemV, 3, CorVerbGet, "me", resultV), 0);
   COR_CHECK_INT(started, 1);
   for (int i = 0; i < 2; i++)
@@ -528,13 +528,15 @@ COR_TEST(manyAtOnce)
 
 
 
-// The agent of a warning is the host of the endpoint
+// A warning goes to the client: the agent is a host, never the user and password of the endpoint
 COR_TEST(theWarningsAgent)
 {
   init();
 
   struct { const char* endpoint; const char* agent; } v[] =
   {
+    { "http://user:secret@host:1026/x", "host:1026" },
+    { "http://user@host",               "host"      },
     { "http://host/a@b",                "host"      },
     { "host:7",                         "host:7"    },
     { "http:///x",                      "-"         }

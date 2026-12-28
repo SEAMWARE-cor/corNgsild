@@ -1101,12 +1101,20 @@ char* ldDistOpWarnings(LdDistOpBatchItem* itemV, LdDistOpBatchResult* resultV, i
       if (afterScheme != NULL)
         ep = afterScheme + 3;
 
-      int a = 0;
-      while ((ep[a] != 0) && (ep[a] != '/') && (a < (int) sizeof(authority) - 1))
+      // The user information (user:password@) is for the source, not for the client
+      int epLen = (int) strcspn(ep, "/?#");
+      for (int c = epLen - 1; c >= 0; c--)
       {
-        authority[a] = ep[a];
-        a++;
+        if (ep[c] == '@')
+        {
+          ep    += c + 1;
+          epLen -= c + 1;
+          break;
+        }
       }
+
+      int a = (epLen < (int) sizeof(authority)) ? epLen : (int) sizeof(authority) - 1;
+      memcpy(authority, ep, a);
       authority[a] = 0;
       if (a == 0)
         strcpy(authority, "-");
