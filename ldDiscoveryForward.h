@@ -30,9 +30,10 @@ extern void ldDiscoveryForwardAttrs(CorNode* agg, LdRegCache* cacheP, bool detai
 
 
 //
-// Forward GET /types/{type} (resp. /attributes/{attrId}). `typeShort`
-// (resp. `attrShort`) is the short name to use on the outgoing URL;
-// `typeIri` / `attrIri` is retained only for logging.
+// Forward GET /types/{type} (resp. /attributes/{attrId}). The outgoing URL
+// carries `typeIri` (resp. `attrIri`) as its short name in the @context the
+// source is asked in, or percent-encoded when it has none there. `typeShort`
+// (resp. `attrShort`) - the name in the request's own @context - is not used.
 //
 extern void ldDiscoveryForwardType(CorNode* agg, LdRegCache* cacheP,
                                    const char* typeIri, const char* typeShort,

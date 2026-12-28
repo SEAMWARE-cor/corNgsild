@@ -33,13 +33,14 @@
 #include "corRest/CorRestVerb.h"                        // CorVerbGet
 
 #include "corJsonld/corLdExpand.h"                      // corLdExpand
-#include "corJsonld/corLdInit.h"                        // corLdCoreContext
+#include "corJsonld/CorLdContext.h"                      // CorLdContext
 
 #include "corNgsild/LdRegCache.h"                      // LdRegCache, LdRegCacheItem
 #include "corNgsild/ldRegCache.h"                      // ldRegOpSupported, ldRegCacheRdLock, ldRegCacheItemPin, ldRegCacheMatchRelease
-#include "corNgsild/ldDistOp.h"                        // ldDistOpSendReceive, ldDistOpCsrWouldLoop
+#include "corNgsild/ldDistOp.h"                        // ldDistOpSendReceive, ldDistOpCsrWouldLoop, ldDistOpForwardContext
 #include "corNgsild/CorNgsild.h"                       // corNgsild (hops)
 #include "corNgsild/ldStripAtContext.h"                // ldStripAtContext
+#include "corNgsild/ldQRender.h"                       // ldCompactOrEncode
 #include "corNgsild/ldDiscoveryForward.h"              // Own interface
 
 
@@ -169,20 +170,18 @@ static void addAttrType(CorNode* typeEntry, const char* attrName, const char* at
 //
 // expandShort - a name or IRI from an upstream response, in the broker's own internal form
 //
-// Upstream responses default to the NGSI-LD core @context, so expanding
-// short names here against core gives the right IRI most of the time.
-// A future refinement can parse the Link header of the response and
-// use the advertised @context.
+// A source answers in the @context it was asked in (ldDistOpForwardContext, the request's Link header), so that is
+// the one its short names are expanded with.
 //
 // Also for the `id` of an upstream Attribute / EntityType: the Full URI of the
 // name (§ 5.2.6.10.1), which for a CORE term ("https://uri.etsi.org/ngsi-ld/location")
 // corLdExpand turns into the short name the broker holds core terms by - the key
 // the local entries are aggregated under. Taken raw, a core Attribute held by the
-// broker and by a source was listed twice.
+// broker and by a source would be listed twice.
 //
-static const char* expandShort(const char* name)
+static const char* expandShort(CorLdContext* ctxP, const char* name)
 {
-  const char* iri = corLdExpand(corLdCoreContext(), name, &corRest.kalloc, NULL, NULL);
+  const char* iri = corLdExpand(ctxP, name, &corRest.kalloc, NULL, NULL);
   return (iri != NULL) ? iri : name;
 }
 
@@ -192,22 +191,22 @@ static const char* expandShort(const char* name)
 //
 // forwardGet - send a GET to one CSR, parse the response JSON
 //
+// 'nameIri', if any, is the last segment of the path: the short name in the @context the source is asked in, or the
+// IRI percent-encoded.
+//
 // Returns NULL on any failure (status not 2xx, empty body, non-JSON).
 //
-static CorNode* forwardGet(LdRegCacheItem* csr, const char* path, bool details, int hops,
+static CorNode* forwardGet(LdRegCacheItem* csr, const char* path, const char* nameIri, bool details, int hops,
                            const char* ownAlias)
 {
-  char url[1024];
-  const char* sep  = "?";
-  int  n = snprintf(url, sizeof(url), "%s%s", csr->endpoint, path);
-  if (n < 0 || n >= (int) sizeof(url)) return NULL;
+  const char* name    = (nameIri != NULL) ? ldCompactOrEncode(nameIri, ldDistOpForwardContext(csr), &corRest.kalloc, false) : "";
+  int         urlSize = strlen(csr->endpoint) + strlen(path) + strlen(name) + sizeof("?details=true&hops=-2147483648");
+  char*       url     = (char*) corAlloc(&corRest.kalloc, urlSize);
 
-  if (details)
-  {
-    snprintf(url + strlen(url), sizeof(url) - strlen(url), "%sdetails=true", sep);
-    sep = "&";
-  }
-  snprintf(url + strlen(url), sizeof(url) - strlen(url), "%shops=%d", sep, hops);
+  if (url == NULL)
+    return NULL;
+
+  snprintf(url, urlSize, "%s%s%s?%shops=%d", csr->endpoint, path, name, (details == true) ? "details=true&" : "", hops);
 
   const char* upErr      = NULL;
   char*       respBody   = NULL;
@@ -232,7 +231,7 @@ static CorNode* forwardGet(LdRegCacheItem* csr, const char* path, bool details, 
 //
 // mergeEntityTypeArray - merge EntityType[] response into agg
 //
-static void mergeEntityTypeArray(CorNode* agg, CorNode* respP, bool details)
+static void mergeEntityTypeArray(CorNode* agg, CorNode* respP, CorLdContext* ctxP, bool details)
 {
   if (respP == NULL || respP->type != CorArray) return;
 
@@ -241,7 +240,7 @@ static void mergeEntityTypeArray(CorNode* agg, CorNode* respP, bool details)
     CorNode* idP = corTreeLookup(et, "id");
     if (idP == NULL || idP->type != CorString) continue;
 
-    CorNode* te = typeEntryEnsure(agg, expandShort(idP->value.s), details);
+    CorNode* te = typeEntryEnsure(agg, expandShort(ctxP, idP->value.s), details);
     CorNode* attrs = corTreeLookup(te, "attrs");
 
     CorNode* anArr = corTreeLookup(et, "attributeNames");
@@ -250,7 +249,7 @@ static void mergeEntityTypeArray(CorNode* agg, CorNode* respP, bool details)
       for (CorNode* an = anArr->value.head; an != NULL; an = an->next)
       {
         if (an->type != CorString) continue;
-        const char* iri = expandShort(an->value.s);
+        const char* iri = expandShort(ctxP, an->value.s);
         stringArrayAddUnique(attrs, iri);
       }
     }
@@ -263,14 +262,14 @@ static void mergeEntityTypeArray(CorNode* agg, CorNode* respP, bool details)
 //
 // mergeEntityTypeInfo - merge a single EntityTypeInfo (§ 5.2.6.10.4) into agg
 //
-static void mergeEntityTypeInfo(CorNode* agg, CorNode* respP)
+static void mergeEntityTypeInfo(CorNode* agg, CorNode* respP, CorLdContext* ctxP)
 {
   if (respP == NULL || respP->type != CorObject) return;
 
   CorNode* idP = corTreeLookup(respP, "id");
   if (idP == NULL || idP->type != CorString) return;
 
-  CorNode* te = typeEntryEnsure(agg, expandShort(idP->value.s), true);
+  CorNode* te = typeEntryEnsure(agg, expandShort(ctxP, idP->value.s), true);
 
   CorNode* countP = corTreeLookup(respP, "entityCount");
   if (countP != NULL && countP->type == CorInt)
@@ -290,7 +289,7 @@ static void mergeEntityTypeInfo(CorNode* agg, CorNode* respP)
       CorNode* adIdP = corTreeLookup(ad, "id");
       if (adIdP == NULL || adIdP->type != CorString) continue;
 
-      const char* adIri = expandShort(adIdP->value.s);
+      const char* adIri = expandShort(ctxP, adIdP->value.s);
 
       stringArrayAddUnique(attrs, adIri);
 
@@ -311,7 +310,7 @@ static void mergeEntityTypeInfo(CorNode* agg, CorNode* respP)
 //
 // mergeAttributeArray - merge Attribute[] response into agg
 //
-static void mergeAttributeArray(CorNode* agg, CorNode* respP, bool details)
+static void mergeAttributeArray(CorNode* agg, CorNode* respP, CorLdContext* ctxP, bool details)
 {
   if (respP == NULL || respP->type != CorArray) return;
 
@@ -320,7 +319,7 @@ static void mergeAttributeArray(CorNode* agg, CorNode* respP, bool details)
     CorNode* idP = corTreeLookup(at, "id");
     if (idP == NULL || idP->type != CorString) continue;
 
-    CorNode* ae = attrEntryEnsure(agg, expandShort(idP->value.s), details);
+    CorNode* ae = attrEntryEnsure(agg, expandShort(ctxP, idP->value.s), details);
     if (!details) continue;
 
     CorNode* tnArr = corTreeLookup(at, "typeNames");
@@ -329,7 +328,7 @@ static void mergeAttributeArray(CorNode* agg, CorNode* respP, bool details)
     {
       for (CorNode* tn = tnArr->value.head; tn != NULL; tn = tn->next)
         if (tn->type == CorString)
-          stringArrayAddUnique(typeNamesAgg, expandShort(tn->value.s));
+          stringArrayAddUnique(typeNamesAgg, expandShort(ctxP, tn->value.s));
     }
   }
 }
@@ -340,14 +339,14 @@ static void mergeAttributeArray(CorNode* agg, CorNode* respP, bool details)
 //
 // mergeAttributeInfo - merge a single Attribute (§ 5.2.6.10.1) into agg
 //
-static void mergeAttributeInfo(CorNode* agg, CorNode* respP)
+static void mergeAttributeInfo(CorNode* agg, CorNode* respP, CorLdContext* ctxP)
 {
   if (respP == NULL || respP->type != CorObject) return;
 
   CorNode* idP = corTreeLookup(respP, "id");
   if (idP == NULL || idP->type != CorString) return;
 
-  CorNode* ae = attrEntryEnsure(agg, expandShort(idP->value.s), true);
+  CorNode* ae = attrEntryEnsure(agg, expandShort(ctxP, idP->value.s), true);
 
   CorNode* countP = corTreeLookup(respP, "attributeCount");
   if (countP != NULL && countP->type == CorInt)
@@ -371,7 +370,7 @@ static void mergeAttributeInfo(CorNode* agg, CorNode* respP)
   {
     for (CorNode* tn = tnArr->value.head; tn != NULL; tn = tn->next)
       if (tn->type == CorString)
-        stringArrayAddUnique(typeNamesAgg, expandShort(tn->value.s));
+        stringArrayAddUnique(typeNamesAgg, expandShort(ctxP, tn->value.s));
   }
 }
 
@@ -459,8 +458,8 @@ void ldDiscoveryForwardTypes(CorNode* agg, LdRegCache* cacheP, bool details, con
     // the details one since we always request ?details=true below).
     if (!ldRegOpSupported(it, LdOpRetrieveEntityTypeDetails)) continue;
 
-    CorNode* respP = forwardGet(it, "/ngsi-ld/v1/types", true, hops, ownAlias);
-    mergeEntityTypeArray(agg, respP, details);
+    CorNode* respP = forwardGet(it, "/ngsi-ld/v1/types", NULL, true, hops, ownAlias);
+    mergeEntityTypeArray(agg, respP, ldDistOpForwardContext(it), details);
   }
 
   ldRegCacheMatchRelease(regV, regN);
@@ -475,14 +474,12 @@ void ldDiscoveryForwardTypes(CorNode* agg, LdRegCache* cacheP, bool details, con
 void ldDiscoveryForwardType(CorNode* agg, LdRegCache* cacheP, const char* typeIri,
                             const char* typeShort, const char* ownAlias)
 {
+  (void) typeShort;           // a source's @context may be another than the request's
+
   if (!ldDiscoveryShouldForward()) return;
   if (cacheP == NULL) return;
 
   int hops = remainingHops();
-
-  char path[512];
-  snprintf(path, sizeof(path), "/ngsi-ld/v1/types/%s",
-           (typeShort != NULL) ? typeShort : typeIri);
 
   int              regN = 0;
   LdRegCacheItem** regV = regsPinned(cacheP, &regN);
@@ -495,8 +492,8 @@ void ldDiscoveryForwardType(CorNode* agg, LdRegCache* cacheP, const char* typeIr
     if (ldDistOpCsrWouldLoop(it, ownAlias))           continue;
     if (!ldRegOpSupported(it, LdOpRetrieveEntityTypeInfo)) continue;
 
-    CorNode* respP = forwardGet(it, path, false, hops, ownAlias);
-    mergeEntityTypeInfo(agg, respP);
+    CorNode* respP = forwardGet(it, "/ngsi-ld/v1/types/", typeIri, false, hops, ownAlias);
+    mergeEntityTypeInfo(agg, respP, ldDistOpForwardContext(it));
   }
 
   ldRegCacheMatchRelease(regV, regN);
@@ -526,8 +523,8 @@ void ldDiscoveryForwardAttrs(CorNode* agg, LdRegCache* cacheP, bool details, con
     if (ldDistOpCsrWouldLoop(it, ownAlias))             continue;
     if (!ldRegOpSupported(it, LdOpRetrieveAttrTypeDetails)) continue;
 
-    CorNode* respP = forwardGet(it, "/ngsi-ld/v1/attributes", true, hops, ownAlias);
-    mergeAttributeArray(agg, respP, details);
+    CorNode* respP = forwardGet(it, "/ngsi-ld/v1/attributes", NULL, true, hops, ownAlias);
+    mergeAttributeArray(agg, respP, ldDistOpForwardContext(it), details);
   }
 
   ldRegCacheMatchRelease(regV, regN);
@@ -542,14 +539,12 @@ void ldDiscoveryForwardAttrs(CorNode* agg, LdRegCache* cacheP, bool details, con
 void ldDiscoveryForwardAttr(CorNode* agg, LdRegCache* cacheP, const char* attrIri,
                             const char* attrShort, const char* ownAlias)
 {
+  (void) attrShort;           // a source's @context may be another than the request's
+
   if (!ldDiscoveryShouldForward()) return;
   if (cacheP == NULL) return;
 
   int hops = remainingHops();
-
-  char path[512];
-  snprintf(path, sizeof(path), "/ngsi-ld/v1/attributes/%s",
-           (attrShort != NULL) ? attrShort : attrIri);
 
   int              regN = 0;
   LdRegCacheItem** regV = regsPinned(cacheP, &regN);
@@ -562,8 +557,8 @@ void ldDiscoveryForwardAttr(CorNode* agg, LdRegCache* cacheP, const char* attrIr
     if (ldDistOpCsrWouldLoop(it, ownAlias))           continue;
     if (!ldRegOpSupported(it, LdOpRetrieveAttrTypeInfo)) continue;
 
-    CorNode* respP = forwardGet(it, path, false, hops, ownAlias);
-    mergeAttributeInfo(agg, respP);
+    CorNode* respP = forwardGet(it, "/ngsi-ld/v1/attributes/", attrIri, false, hops, ownAlias);
+    mergeAttributeInfo(agg, respP, ldDistOpForwardContext(it));
   }
 
   ldRegCacheMatchRelease(regV, regN);

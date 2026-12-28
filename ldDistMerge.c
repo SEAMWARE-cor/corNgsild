@@ -266,9 +266,8 @@ void ldDistMergeSourceInto(CorNode* destP, CorNode* srcP, int64_t nowNs, CorAllo
     }
 
     CorNode* destAttrP = corTreeLookup(destP, srcAttrP->name);
-    bool    fresh     = (destAttrP == NULL);
 
-    if (fresh)
+    if (destAttrP == NULL)
     {
       destAttrP = corTreeObject(allocP, srcAttrP->name);
       corTreeChildAdd(destP, destAttrP);
@@ -325,10 +324,10 @@ void ldDistMergeSourceInto(CorNode* destP, CorNode* srcP, int64_t nowNs, CorAllo
 
     //
     // An Attribute whose every candidate was expired must not survive as an
-    // empty wrapper. Only a wrapper this call created can end up empty - a
-    // pre-existing one still holds the dsKeys srcP never mentioned.
+    // empty wrapper - neither one this call created nor one whose only
+    // instance was there already, expired.
     //
-    if (fresh && (destAttrP->value.head == NULL))
+    if (destAttrP->value.head == NULL)
       corTreeChildRemove(destP, destAttrP);
 
     srcAttrP = nextSrcAttr;
