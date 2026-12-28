@@ -270,6 +270,7 @@ COR_TEST(typeExpressions)
 }
 
 
+#if defined(__linux__)    // mocks
 static void* noMemory(size_t count, size_t size)
 {
   return NULL;
@@ -288,6 +289,7 @@ COR_TEST(outOfMemory)
   testRejected(500, LD_ERROR_INTERNAL_ERROR, "memory");
   ldSubEntityTypeExprsRelease();
 }
+#endif  // mocks
 
 
 COR_TEST(watchedAttributesAndTimes)

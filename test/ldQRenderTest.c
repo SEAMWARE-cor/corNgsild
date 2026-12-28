@@ -208,6 +208,7 @@ COR_TEST(compactOrEncode)
 }
 
 
+#if defined(__linux__)    // mocks
 static void* noCalloc(size_t n, size_t size)
 {
   return NULL;
@@ -244,3 +245,4 @@ COR_TEST(noMemory)
   COR_CHECK(ldQRenderCompactValues(&term, corLdCoreContext(), &corRest.kalloc, true, cvV) == NULL);
   COR_CHECK(ldQRenderStored(&term, &corRest.kalloc) == NULL);
 }
+#endif  // mocks

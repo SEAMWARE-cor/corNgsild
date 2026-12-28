@@ -138,6 +138,7 @@ COR_TEST(manyAndDeep)
 }
 
 
+#if defined(__linux__)    // mocks
 static void* noMemory(size_t count, size_t size)
 {
   return NULL;
@@ -164,3 +165,4 @@ COR_TEST(outOfMemory)
   callocMock       = NULL;
   COR_CHECK_INT(stateP->aliasMax, 100000);
 }
+#endif  // mocks

@@ -258,6 +258,7 @@ COR_TEST(nothingToSort)
 }
 
 
+#if defined(__linux__)    // mocks
 static void* noMemory(size_t size)
 {
   return NULL;
@@ -278,6 +279,7 @@ COR_TEST(outOfMemory)
   mallocMock    = NULL;
   COR_CHECK_STR(corTreeLookup(arrayP->value.head, "id")->value.s, "b");
 }
+#endif  // mocks
 
 
 //

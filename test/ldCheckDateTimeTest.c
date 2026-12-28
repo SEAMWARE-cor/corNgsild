@@ -200,3 +200,16 @@ COR_TEST(everyByteAndEveryLength)
     }
   }
 }
+
+
+// Not checked before (a stored value, ...): outside the range of nanoseconds, the nearest end of it
+COR_TEST(farYears)
+{
+  COR_CHECK(ldIsoToNanoseconds("0001-01-01T00:00:00Z") == INT64_MIN);
+  COR_CHECK(ldIsoToNanoseconds("1677-01-01T00:00:00.5+01:00") == INT64_MIN);
+  COR_CHECK(ldIsoToNanoseconds("1600-01-01") == INT64_MIN);
+  COR_CHECK(ldIsoToNanoseconds("9999-12-31T23:59:59.999Z") == INT64_MAX);
+  COR_CHECK(ldIsoToNanoseconds("2263-01-01") == INT64_MAX);
+  COR_CHECK(ldIsoToNanoseconds("1678-01-01T00:00:00Z") == -9214560000LL * 1000000000LL);
+  COR_CHECK(ldIsoToNanoseconds("2261-12-31T23:59:59.5Z") == 9214646399LL * 1000000000LL + 500000000LL);
+}

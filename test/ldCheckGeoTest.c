@@ -148,6 +148,7 @@ COR_TEST(selfIntersection)
 }
 
 
+#if defined(__linux__)    // mocks
 static int mallocs;
 static void* secondFails(size_t size)
 {
@@ -170,3 +171,4 @@ COR_TEST(selfIntersectionWithoutMemory)
   mallocMock = allFail;
   COR_CHECK_INT(ringSelfIntersects(ringP), false);
 }
+#endif  // mocks
