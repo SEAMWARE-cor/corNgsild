@@ -97,15 +97,10 @@ LdSnapshotCacheItem* ldSnapshotCacheItemAdd(LdSnapshotCache* cacheP, CorNode* sn
   // details, patchSnapshot fragments) must likewise use NULL=malloc to keep
   // the tree a single clean all-malloc tree that corTreeFree can release whole.
   itemP->tree   = corTreeClone(NULL, snapshotTree);
-  itemP->id     = (corTreeLookup(itemP->tree, "id") != NULL)
-                    ? corTreeLookup(itemP->tree, "id")->value.s
-                    : (char*) idP->value.s;
+  itemP->id     = corTreeLookup(itemP->tree, "id")->value.s;
   itemP->status = LdSnapshotPreparing;
 
-  CorNode* prio = corTreeLookup(itemP->tree, "snapshotPriority");
-  itemP->priority = (prio != NULL && (prio->type == CorInt || prio->type == CorFloat))
-                      ? (int) fieldAsLong(itemP->tree, "snapshotPriority", 5L)
-                      : 5;
+  itemP->priority = (int) fieldAsLong(itemP->tree, "snapshotPriority", 5L);
 
   itemP->createdAt  = corRest.requestStartTime;
   itemP->modifiedAt = corRest.requestStartTime;
