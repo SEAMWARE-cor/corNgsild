@@ -9,6 +9,8 @@
 #include "testNgsild.B.h"               // bEntity, bDb, bSorted, bText, bError
 
 #include "corJsonld/corLdExpand.h"      // KJF_ATTR_TERM
+#include "corNgsild/ldEntityAttrsSet.h" // ldEntityAttrsSet
+#include "corNgsild/ldEntityMerge.h"    // ldEntityMerge
 #include "corNgsild/ldEntityToApi.h"    // ldEntityToApi, ldEntityToApiTimesKept
 #include "corNgsild/ldRender.h"         // ldToConcise, ldToSimplified, ldAttrValueNode
 #include "corNgsild/ldServiceDescription.h"  // ldServiceDescriptionAccepted
@@ -475,6 +477,43 @@ COR_TEST(thereAndBack)                                  // stored, and read agai
     corAllocBufferReset(&corRest.kalloc, true);
     corNgsild.contextP = NULL;
   }
+}
+
+COR_TEST(mergedAndSetTwice)                             // the same as once - and as the entity itself, when that is what is merged
+{
+  int merged = 0;
+
+  bInit();
+  for (int n = 0; n < 1000; n++)
+  {
+    CorNode* entityP = bDb(generated(n, true));
+    CorNode* setP    = corTreeClone(&corRest.kalloc, entityP);
+    CorNode* againP  = corTreeClone(&corRest.kalloc, entityP);
+
+    COR_CHECK(ldEntityMerge(entityP, bFragment(generated(n, true)), NULL, B_NOW + 1, &corRest.kalloc));
+    ldEntityToApi(entityP, &corRest.kalloc);
+    ldStripSysAttrs(entityP);
+    same(n, bSorted(entityP), bSorted(bTree(generated(n, true))));
+
+    entityP = againP;
+    if (ldEntityMerge(entityP, bFragment(generated(n + 1000, true)), NULL, B_NOW + 1, &corRest.kalloc) == true)
+    {
+      const char* once = bSorted(entityP);
+      COR_CHECK(ldEntityMerge(entityP, bFragment(generated(n + 1000, true)), NULL, B_NOW + 1, &corRest.kalloc));
+      same(n, bSorted(entityP), once);
+      ++merged;
+    }
+    bError();                                                                             // an attribute of another type: refused
+
+    ldEntityAttrsSet(setP, bFragment(generated(n + 1000, true)), true, B_NOW + 1, NULL, &corRest.kalloc);
+    const char* once = bSorted(setP);
+    ldEntityAttrsSet(setP, bFragment(generated(n + 1000, true)), true, B_NOW + 1, NULL, &corRest.kalloc);
+    same(n, bSorted(setP), once);
+
+    corAllocBufferReset(&corRest.kalloc, true);
+    corNgsild.contextP = NULL;
+  }
+  COR_CHECK(merged > 50);
 }
 
 COR_TEST(conciseSaysTheSame)                            // ... read in the concise format, and sent again
