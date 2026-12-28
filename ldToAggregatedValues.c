@@ -18,7 +18,7 @@
 #include <stdbool.h>                                     // bool
 #include <stdint.h>                                      // uint64_t
 #include <stdio.h>                                       // snprintf
-#include <stdlib.h>                                      // strtoll / strtod
+#include <stdlib.h>                                      // strtoll, qsort
 #include <string.h>                                      // strcmp, strcpy, strchr, memset
 #include <time.h>                                        // strptime, timegm, gmtime_r
 
@@ -70,12 +70,17 @@ bool ldAggrMethodValid(const char* s)
 //   ns     - W/D/H/M/S, all constant       -> a fixed width
 // A duration may carry both (P1M15D); boundaries then step a month, then 15 days.
 //
+// A duration longer than the times there are (int64 nanoseconds: 292 years) is as long as they are, and one of more than
+// 1000 years is 1000 years: no sum of these overflows.
+//
 bool ldIso8601DurationParse(const char* iso, LdDuration* durationP)
 {
   static const char      dateUnitV[]  = "YMWD";
   static const char      timeUnitV[]  = "HMS";
   static const uint64_t  dateFactorV[] = { 12, 1, 7 * 86400ULL * 1000000000ULL, 86400ULL * 1000000000ULL };
   static const uint64_t  timeFactorV[] = { 3600ULL * 1000000000ULL, 60ULL * 1000000000ULL, 1000000000ULL };
+  uint64_t               months        = 0;
+  uint64_t               ns            = 0;
 
   durationP->months = 0;
   durationP->ns     = 0;
@@ -105,25 +110,31 @@ bool ldIso8601DurationParse(const char* iso, LdDuration* durationP)
       return false;
 
     char*     end   = NULL;
-    uint64_t  n     = (uint64_t) strtoll(iso, &end, 10);
+    uint64_t  n     = (uint64_t) strtoll(iso, &end, 10);      // INT64_MAX if there are too many digits
     char*     unitP = (*end == 0) ? NULL : strchr((char*) unitV, *end);
 
     if (unitP == NULL)                                        // no unit, or not one that may follow here
       return false;
 
-    if (inTime == true)
-      durationP->ns     += n * timeFactorV[unitP - timeUnitV];
-    else if (unitP - dateUnitV < 2)
-      durationP->months += (uint32_t) (n * dateFactorV[unitP - dateUnitV]);
-    else
-      durationP->ns     += n * dateFactorV[unitP - dateUnitV];
+    bool      isMonths = (inTime == false) && (unitP - dateUnitV < 2);
+    uint64_t  factor   = (inTime == true) ? timeFactorV[unitP - timeUnitV] : dateFactorV[unitP - dateUnitV];
+    uint64_t  limit    = (isMonths == true) ? 12000 : INT64_MAX;
+    uint64_t* sumP     = (isMonths == true) ? &months : &ns;
+    uint64_t  part     = (n > limit / factor) ? limit : n * factor;
+
+    *sumP = (part > limit - *sumP) ? limit : *sumP + part;
 
     unitV    = unitP + 1;
     iso      = end + 1;
     anyField = true;
   }
 
-  return anyField;
+  if (anyField == false)
+    return false;
+
+  durationP->months = (uint32_t) months;
+  durationP->ns     = ns;
+  return true;
 }
 
 
@@ -153,6 +164,8 @@ static int daysInMonth(int year, int mon)
 // overflowing mday would produce). That clamp is why P1M cannot be expressed as
 // a constant nanosecond width, and it keeps boundaries monotonic.
 //
+// The last boundary is the last time there is, INT64_MAX: a period that would end after it ends there.
+//
 static int64_t periodAdvance(int64_t ns, uint32_t months, uint64_t fixedNs)
 {
   int64_t out = ns;
@@ -172,10 +185,14 @@ static int64_t periodAdvance(int64_t ns, uint32_t months, uint64_t fixedNs)
     if (tmv.tm_mday > dim)
       tmv.tm_mday = dim;
 
-    out = (int64_t) timegm(&tmv) * 1000000000LL + frac;
+    int64_t seconds = (int64_t) timegm(&tmv);
+    if (seconds >= INT64_MAX / 1000000000LL)
+      return INT64_MAX;
+    out = seconds * 1000000000LL + frac;
   }
 
-  return out + (int64_t) fixedNs;
+  // out may be negative: the room up to INT64_MAX is then more than an int64 holds
+  return (fixedNs > (uint64_t) INT64_MAX - (uint64_t) out) ? INT64_MAX : (int64_t) ((uint64_t) out + fixedNs);
 }
 
 
@@ -196,10 +213,8 @@ static int64_t periodAdvance(int64_t ns, uint32_t months, uint64_t fixedNs)
 // so a clean second renders as `2020-08-01T12:03:00Z` (matching the
 // canonical fixtures used by ETSI's aggregated-representation tests).
 //
-static char* nsToIso(int64_t ns, CorAlloc* faP)
+static char* nsToIso(int64_t ns, char* buf, int sz)
 {
-  const int sz = 64;
-  char* buf = (char*) corAlloc(faP, sz);
   int64_t frac = ((ns % 1000000000LL) + 1000000000LL) % 1000000000LL;
   time_t  t    = (time_t) ((ns - frac) / 1000000000LL);
   long    ms   = (long) (frac / 1000000);
@@ -259,6 +274,8 @@ typedef struct DistinctValue
 //
 typedef struct Bucket
 {
+  struct Bucket*  next;                             // the series' next period that has a sample
+
   int64_t   startNs;
   int64_t   endNs;                                  // exclusive; stored, not derived - a
                                                     // calendar period has no constant width
@@ -285,41 +302,8 @@ typedef struct Bucket
   int       objectCount;
 
   DistinctValue*  distinctP;
+  int             distinctN;                        // how many: equal ones too
 } Bucket;
-
-
-
-static void bucketInit(Bucket* b, int64_t startNs, int64_t endNs)
-{
-  memset(b, 0, sizeof(*b));
-  b->startNs = startNs;
-  b->endNs   = endNs;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// bucketIndexOf - which bucket does `ts` fall in? -1 = none.
-//
-// Boundaries are monotonic, so a binary search works for both the fixed-width
-// and the calendar case without caring which produced them.
-//
-static int bucketIndexOf(const Bucket* buckets, int bucketCount, int64_t ts)
-{
-  int lo = 0;
-  int hi = bucketCount - 1;
-
-  while (lo <= hi)
-  {
-    int mid = (lo + hi) / 2;
-    if      (ts <  buckets[mid].startNs) hi = mid - 1;
-    else if (ts >= buckets[mid].endNs)   lo = mid + 1;
-    else                                 return mid;
-  }
-
-  return -1;
-}
 
 
 
@@ -379,16 +363,16 @@ static void bucketString(Bucket* b, const char* s)
 
 // -----------------------------------------------------------------------------
 //
-// bucketDistinct - keep the value as text, for distinctCount
+// bucketDistinct - keep the value as text, for distinctCount. false: no memory
 //
-static void bucketDistinct(Bucket* b, CorNode* valP, CorAlloc* faP)
+static bool bucketDistinct(Bucket* b, CorNode* valP, CorAlloc* faP)
 {
   DistinctValue*  distinctP = (DistinctValue*) corAlloc(faP, sizeof(DistinctValue));
   int             size      = ((valP->type == CorArray) || (valP->type == CorObject)) ? corJsonFastRenderSize(valP) + 1 : 32;
   char*           buf       = (valP->type == CorString) ? valP->value.s : (char*) corAlloc(faP, size);
 
   if ((distinctP == NULL) || (buf == NULL))
-    return;
+    return false;
 
   distinctP->type = valP->type;
 
@@ -412,15 +396,17 @@ static void bucketDistinct(Bucket* b, CorNode* valP, CorAlloc* faP)
   distinctP->text = buf;
   distinctP->next = b->distinctP;
   b->distinctP    = distinctP;
+  b->distinctN   += 1;
+  return true;
 }
 
 
 
 // -----------------------------------------------------------------------------
 //
-// bucketAdd - the value of one instance. Its accumulator is that of the value's type
+// bucketAdd - the value of one instance. Its accumulator is that of the value's type. false: no memory
 //
-static void bucketAdd(Bucket* b, CorNode* valP, bool distinct, CorAlloc* faP)
+static bool bucketAdd(Bucket* b, CorNode* valP, bool distinct, CorAlloc* faP)
 {
   if (valP->type == CorInt)
     bucketNumber(b, (double) valP->value.i);
@@ -440,24 +426,64 @@ static void bucketAdd(Bucket* b, CorNode* valP, bool distinct, CorAlloc* faP)
     bucketNumeric(b, items);
   }
   else
-    return;
+    return true;
 
-  if (distinct == true)
-    bucketDistinct(b, valP, faP);
+  return (distinct == false) || (bucketDistinct(b, valP, faP) == true);
 }
 
 
 
 // -----------------------------------------------------------------------------
 //
-// distinctCompare - for qsort
+// distinctCompare -
 //
-static int distinctCompare(const void* aP, const void* bP)
+static int distinctCompare(const DistinctValue* a, const DistinctValue* b)
 {
-  const DistinctValue* a = *(DistinctValue* const*) aP;
-  const DistinctValue* b = *(DistinctValue* const*) bP;
-
   return (a->type != b->type) ? a->type - b->type : strcmp(a->text, b->text);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distinctSort - the first 'n' of the list, sorted and each once (a merge sort: no memory to ask for)
+//
+static DistinctValue* distinctSort(DistinctValue* listP, int n)
+{
+  if (n <= 1)
+  {
+    if (listP != NULL)
+      listP->next = NULL;
+    return listP;
+  }
+
+  DistinctValue* secondP = listP;
+  for (int ix = 0; ix < n / 2; ix++)
+    secondP = secondP->next;
+
+  DistinctValue*  aP     = distinctSort(listP, n / 2);
+  DistinctValue*  bP     = distinctSort(secondP, n - n / 2);
+  DistinctValue*  headP  = NULL;
+  DistinctValue** tailPP = &headP;
+
+  while ((aP != NULL) && (bP != NULL))
+  {
+    int cmp = distinctCompare(aP, bP);
+
+    if (cmp == 0)
+      bP = bP->next;
+    else
+    {
+      DistinctValue** fromPP = (cmp < 0) ? &aP : &bP;
+
+      *tailPP = *fromPP;
+      tailPP  = &(*tailPP)->next;
+      *fromPP = (*fromPP)->next;
+    }
+  }
+  *tailPP = (aP != NULL) ? aP : bP;
+
+  return headP;
 }
 
 
@@ -466,28 +492,15 @@ static int distinctCompare(const void* aP, const void* bP)
 //
 // bucketDistinctCount - how many different values the period has
 //
-static int bucketDistinctCount(const Bucket* b, CorAlloc* faP)
+static int bucketDistinctCount(Bucket* b)
 {
-  int values = 0;
-  for (DistinctValue* distinctP = b->distinctP; distinctP != NULL; distinctP = distinctP->next)
-    ++values;
-
-  DistinctValue** valueV = (DistinctValue**) corAlloc(faP, (values + 1) * sizeof(DistinctValue*));
-  if (valueV == NULL)
-    return values;
-
-  int ix = 0;
-  for (DistinctValue* distinctP = b->distinctP; distinctP != NULL; distinctP = distinctP->next)
-    valueV[ix++] = distinctP;
-  qsort(valueV, values, sizeof(DistinctValue*), distinctCompare);
-
   int distinct = 0;
-  for (ix = 0; ix < values; ix++)
-  {
-    if ((ix == 0) || (distinctCompare(&valueV[ix - 1], &valueV[ix]) != 0))
-      ++distinct;
-  }
 
+  b->distinctP = distinctSort(b->distinctP, b->distinctN);
+  for (DistinctValue* distinctP = b->distinctP; distinctP != NULL; distinctP = distinctP->next)
+    ++distinct;
+
+  b->distinctN = distinct;                                    // the method may be asked for twice
   return distinct;
 }
 
@@ -498,11 +511,9 @@ static int bucketDistinctCount(const Bucket* b, CorAlloc* faP)
 // emitValueArray - build [[v, ts-start, ts-end], ...] for one method.
 //
 static CorNode* emitValueArray(const char*  method,
-                              Bucket*       buckets,
-                              int           bucketCount,
+                              Bucket*       bucketList,
                               const char*   attrType,
-                              CorAlloc*     allocP,
-                              CorAlloc*     faP)
+                              CorAlloc*     allocP)
 {
   CorNode* arr = corTreeArray(allocP, method);
 
@@ -510,9 +521,8 @@ static CorNode* emitValueArray(const char*  method,
   // distinctCount; everything else is N/A.
   bool isRelationship = (strcmp(attrType, "Relationship") == 0);
 
-  for (int i = 0; i < bucketCount; i++)
+  for (Bucket* b = bucketList; b != NULL; b = b->next)
   {
-    Bucket* b = &buckets[i];
     int totalCount = bucketTotalCount(b);
     if (totalCount == 0)
       continue;
@@ -532,7 +542,7 @@ static CorNode* emitValueArray(const char*  method,
 
     if      (strcmp(method, "totalCount")    == 0)  tupleNumeric = (double) totalCount;
     else if (strcmp(method, "count")         == 0)  tupleNumeric = (double) totalCount;
-    else if (strcmp(method, "distinctCount") == 0)  tupleNumeric = (double) bucketDistinctCount(b, faP);
+    else if (strcmp(method, "distinctCount") == 0)  tupleNumeric = (double) bucketDistinctCount(b);
     else if (strcmp(method, "avg")           == 0)
     {
       if (b->numericCount == 0) continue;
@@ -577,57 +587,14 @@ static CorNode* emitValueArray(const char*  method,
       corTreeChildAdd(tuple, corTreeString(allocP, NULL, tupleString));
     else
       corTreeChildAdd(tuple, corTreeFloat(allocP, NULL, tupleNumeric));
-    corTreeChildAdd(tuple, corTreeString(allocP, NULL, nsToIso(b->startNs, faP)));
-    corTreeChildAdd(tuple, corTreeString(allocP, NULL, nsToIso(b->endNs, faP)));
+
+    char iso[64];                                             // corTreeString copies it
+    corTreeChildAdd(tuple, corTreeString(allocP, NULL, nsToIso(b->startNs, iso, sizeof(iso))));
+    corTreeChildAdd(tuple, corTreeString(allocP, NULL, nsToIso(b->endNs,   iso, sizeof(iso))));
     corTreeChildAdd(arr, tuple);
   }
 
   return arr;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// bucketsCreate - the periods from winStart to winEnd
-//
-// § 5.3.2.7 bucket boundaries. Three cases:
-//   zero duration      - ONE bucket spanning the whole [winStart, winEnd): "PT0S" / "P0D", and no aggrPeriodDuration
-//   fixed (W/D/H/M/S)  - constant width, so the count is a division
-//   calendar (Y/M)     - width varies per bucket, so the boundaries are walked
-//
-// 'clip': winEnd is an explicit endTimeAt, a real boundary the client asked for, so the last period is clipped to it.
-// A winEnd DERIVED from the samples is not: § 5.3.2.7 element 3 is "the end DateTime of the corresponding period", and a
-// period does not end where the samples happen to stop (ETSI TS 104-175 021_17_0x pins exactly this).
-//
-static Bucket* bucketsCreate(int64_t winStart, int64_t winEnd, bool clip, uint32_t periodMonths, uint64_t periodNs, int* bucketCountP, CorAlloc* faP)
-{
-  bool zeroPeriod  = ((periodMonths == 0) && (periodNs == 0));
-  int  bucketCount = 0;
-
-  if (zeroPeriod)
-    bucketCount = 1;
-  else if (periodMonths == 0)
-    bucketCount = (int) (((uint64_t) (winEnd - winStart) + periodNs - 1) / periodNs);
-  else
-  {
-    for (int64_t b = winStart; b < winEnd; b = periodAdvance(b, periodMonths, periodNs))
-      bucketCount++;
-  }
-
-  Bucket* buckets  = (Bucket*) corAlloc(faP, sizeof(Bucket) * bucketCount);
-  int64_t boundary = winStart;
-  for (int i = 0; i < bucketCount; i++)
-  {
-    int64_t next = zeroPeriod ? winEnd : periodAdvance(boundary, periodMonths, periodNs);
-    if (clip && (next > winEnd))
-      next = winEnd;
-    bucketInit(&buckets[i], boundary, next);
-    boundary = next;
-  }
-
-  *bucketCountP = bucketCount;
-  return buckets;
 }
 
 
@@ -642,8 +609,114 @@ typedef struct Series
   const char*     datasetId;                        // NULL: the default instance
   const char*     attrType;
   const char*     valueKey;                         // where the aggregated value is; NULL: not aggregated
-  Bucket*         buckets;
+  Bucket*         bucketList;                       // its periods, in time order: only those with a sample
+  Bucket*         bucketLast;
 } Series;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// Sample - an instance with a time
+//
+typedef struct Sample
+{
+  int64_t   ts;
+  int       ix;                                     // its place among the instances: for equal times
+  Series*   seriesP;
+  CorNode*  valueP;
+} Sample;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// sampleCompare - for qsort
+//
+static int sampleCompare(const void* aP, const void* bP)
+{
+  const Sample* a = (const Sample*) aP;
+  const Sample* b = (const Sample*) bP;
+
+  if (a->ts != b->ts)
+    return (a->ts < b->ts) ? -1 : 1;
+  return a->ix - b->ix;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// samplesAggregate - the samples, in time order, into the periods of their series. false: no memory
+//
+// § 5.3.2.7 bucket boundaries. Three cases:
+//   zero duration      - ONE bucket spanning the whole [winStart, winEnd): "PT0S" / "P0D", and no aggrPeriodDuration
+//   fixed (W/D/H/M/S)  - constant width, so the period of a sample is a division
+//   calendar (Y/M)     - width varies per bucket, so the boundaries are walked (28 days or more each)
+//
+// A period without a sample is not in the output, and is not created: the request says how many there are - PT1S over
+// years - and must not decide how much memory they take.
+//
+// 'clip': winEnd is an explicit endTimeAt, a real boundary the client asked for, so the last period is clipped to it.
+// A winEnd DERIVED from the samples is not: § 5.3.2.7 element 3 is "the end DateTime of the corresponding period", and a
+// period does not end where the samples happen to stop (ETSI TS 104-175 021_17_0x pins exactly this).
+//
+static bool samplesAggregate(Sample* sampleV, int samples, int64_t winStart, int64_t winEnd, bool clip,
+                             uint32_t periodMonths, uint64_t periodNs, bool distinct, CorAlloc* faP)
+{
+  int64_t start = winStart;
+  int64_t end   = ((periodMonths == 0) && (periodNs == 0)) ? winEnd : periodAdvance(start, periodMonths, periodNs);
+
+  qsort(sampleV, samples, sizeof(Sample), sampleCompare);
+
+  for (int ix = 0; ix < samples; ix++)
+  {
+    Sample* sampleP = &sampleV[ix];
+    Series* seriesP = sampleP->seriesP;
+
+    if (sampleP->ts < winStart)
+      continue;
+    if (sampleP->ts >= winEnd)
+      break;
+
+    if ((periodMonths == 0) && (sampleP->ts >= end))
+    {
+      uint64_t offset = (uint64_t) sampleP->ts - (uint64_t) winStart;
+
+      start = (int64_t) ((uint64_t) winStart + (offset - offset % periodNs));
+      end   = periodAdvance(start, 0, periodNs);
+    }
+
+    while (sampleP->ts >= end)
+    {
+      start = end;
+      end   = periodAdvance(start, periodMonths, periodNs);
+    }
+
+    Bucket* bucketP = seriesP->bucketLast;
+    if ((bucketP == NULL) || (bucketP->startNs != start))
+    {
+      bucketP = (Bucket*) corAlloc(faP, sizeof(Bucket));
+      if (bucketP == NULL)
+        return false;
+
+      memset(bucketP, 0, sizeof(Bucket));
+      bucketP->startNs = start;
+      bucketP->endNs   = (clip && (end > winEnd)) ? winEnd : end;
+
+      if (seriesP->bucketLast == NULL)
+        seriesP->bucketList = bucketP;
+      else
+        seriesP->bucketLast->next = bucketP;
+      seriesP->bucketLast = bucketP;
+    }
+
+    if (bucketAdd(bucketP, sampleP->valueP, distinct, faP) == false)
+      return false;
+  }
+
+  return true;
+}
 
 
 
@@ -671,11 +744,10 @@ static Series* seriesOf(Series** listPP, CorNode* instP, CorAlloc* faP)
 
   CorNode* typeP = corTreeLookup(instP, "type");
 
-  seriesP->next      = NULL;
+  memset(seriesP, 0, sizeof(Series));
   seriesP->datasetId = datasetId;
   seriesP->attrType  = ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : "Property";
   seriesP->valueKey  = (strcmp(seriesP->attrType, "Property") == 0) ? "value" : (strcmp(seriesP->attrType, "Relationship") == 0) ? "object" : NULL;
-  seriesP->buckets   = NULL;
 
   *listPP = seriesP;
   return seriesP;
@@ -687,14 +759,14 @@ static Series* seriesOf(Series** listPP, CorNode* instP, CorAlloc* faP)
 //
 // seriesFill - the object 'outP' becomes { type, datasetId, "<method>": [[v, t-start, t-end], ...], ... }
 //
-static void seriesFill(CorNode* outP, Series* seriesP, char** methodsV, int bucketCount, CorAlloc* allocP, CorAlloc* faP)
+static void seriesFill(CorNode* outP, Series* seriesP, char** methodsV, CorAlloc* allocP)
 {
   corTreeChildAdd(outP, corTreeString(allocP, "type", seriesP->attrType));
   if (seriesP->datasetId != NULL)
     corTreeChildAdd(outP, corTreeString(allocP, "datasetId", seriesP->datasetId));
 
   for (int m = 0; methodsV[m] != NULL; m++)
-    corTreeChildAdd(outP, emitValueArray(methodsV[m], seriesP->buckets, bucketCount, seriesP->attrType, allocP, faP));
+    corTreeChildAdd(outP, emitValueArray(methodsV[m], seriesP->bucketList, seriesP->attrType, allocP));
 }
 
 
@@ -727,7 +799,7 @@ static void aggregateAttr(CorNode*     attrP,
   Series*  seriesList = NULL;
   int64_t  earliest   = INT64_MAX;
   int64_t  latest     = INT64_MIN;
-  bool     aggregated = false;
+  int      instances  = 0;                          // to aggregate
 
   for (CorNode* instP = firstP; instP != NULL; instP = instP->next)
   {
@@ -741,7 +813,7 @@ static void aggregateAttr(CorNode*     attrP,
     // § 5.3.2.7 covers only Property (table 1) and Relationship (table 3) - the other types are left as they are
     if (seriesP->valueKey == NULL)
       continue;
-    aggregated = true;
+    ++instances;
 
     CorNode* tsP = corTreeLookup(instP, timeProp);
     if ((tsP == NULL) || (tsP->type != CorString))
@@ -752,71 +824,66 @@ static void aggregateAttr(CorNode*     attrP,
     if (ts < earliest) earliest = ts;
   }
 
-  if (aggregated == false)
+  if (instances == 0)
     return;
 
   if ((latest == INT64_MIN) && ((startNs == 0) || (endNs == 0)))              // no sample, and no range
     return;
 
   int64_t winStart = (startNs != 0) ? startNs : earliest;
-  int64_t winEnd   = (endNs   != 0) ? endNs   : latest + 1;
+  int64_t winEnd   = (endNs   != 0) ? endNs   : (latest < INT64_MAX) ? latest + 1 : latest;
   if (winEnd <= winStart)
     return;
 
-  int     bucketCount;
-  Bucket* buckets = bucketsCreate(winStart, winEnd, endNs != 0, periodMonths, periodNs, &bucketCount, faP);
-
-  for (Series* seriesP = seriesList; seriesP != NULL; seriesP = seriesP->next)
-  {
-    if ((seriesP == seriesList) && (seriesP->next == NULL))
-      seriesP->buckets = buckets;
-    else
-    {
-      seriesP->buckets = (Bucket*) corAlloc(faP, sizeof(Bucket) * bucketCount);
-      if (seriesP->buckets == NULL)
-        return;
-      memcpy(seriesP->buckets, buckets, sizeof(Bucket) * bucketCount);
-    }
-  }
+  Sample* sampleV = (Sample*) corAlloc(faP, instances * sizeof(Sample));
+  int     samples = 0;
+  if (sampleV == NULL)
+    return;
 
   bool distinct = false;
   for (int m = 0; methodsV[m] != NULL; m++)
     distinct = distinct || (strcmp(methodsV[m], "distinctCount") == 0);
 
+  for (CorNode* instP = firstP; instP != NULL; instP = instP->next)
+  {
+    if (instP->type != CorObject)
+      continue;
+
+    Series*  seriesP = seriesOf(&seriesList, instP, faP);
+    CorNode* valP    = (seriesP->valueKey != NULL) ? corTreeLookup(instP, seriesP->valueKey) : NULL;
+    CorNode* tsP     = corTreeLookup(instP, timeProp);
+
+    if ((valP == NULL) || (tsP == NULL) || (tsP->type != CorString))
+      continue;
+
+    sampleV[samples].ts      = isoToNs(tsP->value.s);
+    sampleV[samples].ix      = samples;
+    sampleV[samples].seriesP = seriesP;
+    sampleV[samples].valueP  = valP;
+    ++samples;
+  }
+
+  if (samplesAggregate(sampleV, samples, winStart, winEnd, endNs != 0, periodMonths, periodNs, distinct, faP) == false)
+    return;
+
   //
-  // The instances into their periods. Those of a series that is not aggregated stay, beside the aggregated ones
+  // The instances of a series that is not aggregated stay, beside the aggregated ones
   //
   CorNode* keptHead = NULL;
   CorNode* keptTail = NULL;
 
-  for (CorNode* nextP, *instP = firstP; instP != NULL; instP = nextP)
+  for (CorNode* nextP, *instP = firstP; (seriesList->next != NULL) && (instP != NULL); instP = nextP)
   {
     nextP = instP->next;
-    if (instP->type != CorObject)
+    if ((instP->type != CorObject) || (seriesOf(&seriesList, instP, faP)->valueKey != NULL))
       continue;
 
-    Series* seriesP = seriesOf(&seriesList, instP, faP);
-
-    if (seriesP->valueKey == NULL)
-    {
-      instP->next = NULL;
-      if (keptHead == NULL)
-        keptHead = instP;
-      else
-        keptTail->next = instP;
-      keptTail = instP;
-      continue;
-    }
-
-    CorNode* valP = corTreeLookup(instP, seriesP->valueKey);
-    CorNode* tsP  = corTreeLookup(instP, timeProp);
-    if ((valP == NULL) || (tsP == NULL) || (tsP->type != CorString))
-      continue;
-
-    int64_t ts = isoToNs(tsP->value.s);
-    int     ix = bucketIndexOf(seriesP->buckets, bucketCount, ts);
-    if ((ix >= 0) && (ts < winEnd))
-      bucketAdd(&seriesP->buckets[ix], valP, distinct, faP);
+    instP->next = NULL;
+    if (keptHead == NULL)
+      keptHead = instP;
+    else
+      keptTail->next = instP;
+    keptTail = instP;
   }
 
   attrP->value.head = NULL;
@@ -825,7 +892,7 @@ static void aggregateAttr(CorNode*     attrP,
   if (seriesList->next == NULL)
   {
     attrP->type = CorObject;
-    seriesFill(attrP, seriesList, methodsV, bucketCount, allocP, faP);
+    seriesFill(attrP, seriesList, methodsV, allocP);
     return;
   }
 
@@ -835,7 +902,7 @@ static void aggregateAttr(CorNode*     attrP,
       continue;
 
     CorNode* objectP = corTreeObject(allocP, NULL);
-    seriesFill(objectP, seriesP, methodsV, bucketCount, allocP, faP);
+    seriesFill(objectP, seriesP, methodsV, allocP);
     corTreeChildAdd(attrP, objectP);
   }
 
