@@ -83,8 +83,8 @@ void ldNotifyStreamPut(LdSubCacheItem* itemP, bool csrSub, const char* json, uin
 
   __atomic_add_fetch(&itemP->timesSent, 1, __ATOMIC_RELAXED);      // several threads notify the same subscription
   __atomic_add_fetch(&itemP->timesFailed, 1, __ATOMIC_RELAXED);
-  itemP->lastNotification = now;
-  itemP->lastFailure      = now;
+  __atomic_store_n(&itemP->lastNotification, now, __ATOMIC_RELAXED);
+  __atomic_store_n(&itemP->lastFailure, now, __ATOMIC_RELAXED);
 
   ldNotifyStatsHookInvoke(csrSub, false);
 }
@@ -107,8 +107,8 @@ void ldNotifyStreamSent(LdSubCache* cacheP, const char* subId, bool csrSub, int 
   if (itemP != NULL)
   {
     __atomic_add_fetch(&itemP->timesSent, n, __ATOMIC_RELAXED);
-    itemP->lastNotification = when;
-    itemP->lastSuccess      = when;
+    __atomic_store_n(&itemP->lastNotification, when, __ATOMIC_RELAXED);
+    __atomic_store_n(&itemP->lastSuccess, when, __ATOMIC_RELAXED);
   }
 
   ldSubCacheUnlock(cacheP);
