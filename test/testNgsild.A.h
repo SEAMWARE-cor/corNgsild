@@ -24,6 +24,7 @@
 #include <stdio.h>                      // printf
 #include <stdlib.h>                     // malloc, free
 #include <string.h>                     // strlen, memcpy, strstr, memset
+#include <time.h>                       // clock_gettime
 
 #include "corAlloc/corAlloc.h"          // corAlloc, CorAlloc
 #include "corAlloc/corAllocBufferInit.h" // corAllocBufferInit
@@ -113,6 +114,10 @@ static inline void testRequest(const char* url)
   corRest.userData   = &testState;
   corNgsild.limit    = 20;
   corNgsild.contextP = corLdCoreContext();
+
+  struct timespec now;
+  clock_gettime(CLOCK_REALTIME, &now);
+  corRest.requestStartTime = (uint64_t) now.tv_sec * 1000000000ULL + (uint64_t) now.tv_nsec;
 }
 
 
