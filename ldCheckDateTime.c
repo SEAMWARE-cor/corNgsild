@@ -163,6 +163,22 @@ bool ldCheckDateTime(const char* dateTimeStr, double* secondsP)
 
 // -----------------------------------------------------------------------------
 //
+// secondsToNanoseconds - INT64_MIN or INT64_MAX for what does not fit, with room for a fraction and an offset to be added
+//
+static int64_t secondsToNanoseconds(int64_t seconds)
+{
+  if (seconds > 9222000000LL)                         // 2262-03-26
+    return INT64_MAX;
+  if (seconds < -9222000000LL)                        // 1677-10-06
+    return INT64_MIN;
+
+  return seconds * 1000000000LL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldIsoToNanoseconds - convert ISO 8601 date-time string to epoch nanoseconds
 //
 // A Date alone (YYYY-MM-DD, § 5.2.2.4 - the q language's date, § 7.2.3.2) is its first instant: midnight UTC.
@@ -184,12 +200,15 @@ int64_t ldIsoToNanoseconds(const char* iso)
     if ((rest == NULL) || (*rest != 0))
       return 0;
 
-    return (int64_t) timegm(&tm) * 1000000000LL;
+    return secondsToNanoseconds(timegm(&tm));
   }
 
   // Signed: timegm is negative for pre-1970 instants, and epoch-ns is stored and
   // compared as signed int64 (range ~1677..2262) so negatives order correctly.
-  int64_t ns = (int64_t) timegm(&tm) * 1000000000LL;
+  int64_t ns = secondsToNanoseconds(timegm(&tm));
+
+  if ((ns == INT64_MIN) || (ns == INT64_MAX))
+    return ns;
 
   if (*rest == '.' || *rest == ',')  // § 5.2.2.4: '.' canonical, ',' accepted on input
   {
