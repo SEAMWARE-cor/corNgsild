@@ -326,6 +326,8 @@ COR_TEST(theTimeRange)                                  // the client's, else th
   COR_CHECK_STR(aggregated(THREE, "sum", "PT1M", at("0:0:0"), at("0:2:30")),              // the last period ends with the range
                 "{'type':'Property','sum':[[3," DAY("00:00:00") "," DAY("00:01:00") "],[3," DAY("00:02:00") "," DAY("00:02:30") "]]}");
   COR_CHECK_STR(aggregated(THREE, "sum", "PT0S", at("0:0:15"), at("0:0:25")), "{'type':'Property','sum':[[2," DAY("00:00:15") "," DAY("00:00:25") "]]}");
+  COR_CHECK_STR(aggregated("[{'type':'Property','value':1,'observedAt':'2026-01-01T00:00:01Z'}]", "sum", "PT1M", at("0:1:0"), at("0:0:30")),
+                "[{'type':'Property','value':1,'observedAt':'2026-01-01T00:00:01Z'}]");
   COR_CHECK_STR(aggregated("[{'type':'Property','value':1}]", "sum", "PT1M", at("0:0:0"), 0), "[{'type':'Property','value':1}]");
   COR_CHECK_STR(aggregated("[{'type':'Property','value':1,'observedAt':'2026-01-01T00:00:01.250Z'}]", "sum", "PT1S", 0, 0),
                 "{'type':'Property','sum':[[1,'2026-01-01T00:00:01.250Z','2026-01-01T00:00:02.250Z']]}");
