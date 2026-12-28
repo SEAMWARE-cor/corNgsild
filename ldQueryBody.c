@@ -109,7 +109,7 @@ static char** selectorIdV(CorNode* selP)
 
   int n = (idP->type == CorString) ? 1 : 0;
 
-  if (idP->type == CorArray)
+  if (idP->type == CorArray)              // of strings: selectorsCheck
   {
     for (CorNode* elemP = idP->value.head; elemP != NULL; elemP = elemP->next)
       ++n;
@@ -161,6 +161,42 @@ static const char* selectorType(CorNode* selP)
 
 // -----------------------------------------------------------------------------
 //
+// selectorsCheck - every entity selector is an object, and its id a string or an array of strings
+//
+// ldQueryBodyCheck says so too, but not every Query comes past it (POST /entityMaps).
+//
+static bool selectorsCheck(CorNode* entsArr)
+{
+  for (CorNode* selP = entsArr->value.head; selP != NULL; selP = selP->next)
+  {
+    CorNode* idP = corTreeLookup(selP, "id");
+    bool     ok  = (selP->type == CorObject);
+
+    if ((ok == true) && (idP != NULL) && (idP->type != CorString))
+    {
+      ok = (idP->type == CorArray) && (idP->value.head != NULL);
+
+      for (CorNode* elemP = (ok == true) ? idP->value.head : NULL; elemP != NULL; elemP = elemP->next)
+      {
+        if (elemP->type != CorString)
+          ok = false;
+      }
+    }
+
+    if (ok == false)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Entity selector", "an Entity selector is a JSON object, and its id a URI or an array of URIs");
+      return false;
+    }
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // collectFromEntities - the Query's EntitySelectors (§ 5.2.6.6.3), checked by ldQueryBodyCheck
 //
 // An entity matches a selector when it has one of the selector's ids - or, with no id, an id its idPattern matches:
@@ -175,7 +211,10 @@ static const char* selectorType(CorNode* selP)
 //
 static void collectFromEntities(CorNode* entsArr)
 {
-  if (entsArr == NULL || entsArr->type != CorArray)
+  if (entsArr->type != CorArray)
+    return;
+
+  if (selectorsCheck(entsArr) == false)
     return;
 
   int  n         = 0;
