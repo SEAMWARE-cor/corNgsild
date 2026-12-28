@@ -50,7 +50,7 @@ typedef struct LdPernotItem
 {
   char*                  subId;            // subscription ID (malloc'd copy)
   CorNode*               subTree;          // full subscription tree (corTreeClone'd, malloc)
-  int                    timeInterval;     // notification period in seconds
+  int                    timeInterval;     // notification period in seconds (a fraction of one rounded up)
 
   // Pre-parsed query filters (built at cache-add time)
   LdSubEntitySelector*   entitySelectors;  // entity type/id/idPattern selectors
@@ -67,7 +67,6 @@ typedef struct LdPernotItem
   char*                  endpointUri;     // notification.endpoint.uri
   char*                  contextUrl;      // jsonldContext URL
   char*                  format;          // notification format (NULL=normalized)
-  bool                   streamLd;        // urn:ngsi-ld:self (ldNotifyStream.h): the @context in each entity - endpoint.accept not application/json
 
   // State
   LdPernotState          state;
@@ -82,6 +81,7 @@ typedef struct LdPernotItem
 
   // Timestamps + counters (updated by the pernot loop thread)
   uint64_t               lastNotification; // epoch nanoseconds
+  uint64_t               lastCheck;        // when the entities were last queried - a query without a match sends no notification
   uint64_t               lastSuccess;
   uint64_t               lastFailure;
   int                    timesSent;
@@ -108,6 +108,8 @@ typedef struct LdPernotItem
   // freed - so every create/delete of a periodic subscription leaked its parsed filters.
   CorAlloc               alloc;
   char                   allocBuf[512];
+
+  LdSubCacheItem*        subP;             // the subscription as ldNotificationText needs it (format, pick, lang, accept, ...)
 
   struct LdPernotItem*   next;
 } LdPernotItem;

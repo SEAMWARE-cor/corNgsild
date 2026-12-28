@@ -61,6 +61,18 @@ extern LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, L
 
 // -----------------------------------------------------------------------------
 //
+// ldSubCacheItemBuild / ldSubCacheItemFree - an item that is in no cache
+//
+// As ldSubCacheItemAdd, without the cache: what is parsed out of the subscription is allocated in kaP, which must live as
+// long as the item. A periodic subscription's item (LdPernotItem.subP) says how its notifications are rendered.
+//
+extern LdSubCacheItem* ldSubCacheItemBuild(CorNode* subTree, LdQNode* qExpr, LdFormat format, CorAlloc* kaP);
+extern void            ldSubCacheItemFree(LdSubCacheItem* itemP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldSubContext - the @context a subscription's names are expanded with
 //
 // Its own (jsonldContext, or the one it was created with: _jcResolved) - after a restart, and in a PATCH that has another

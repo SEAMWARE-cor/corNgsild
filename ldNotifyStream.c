@@ -81,8 +81,8 @@ void ldNotifyStreamPut(LdSubCacheItem* itemP, bool csrSub, const char* json, uin
   if (ldNotifyStreamHand(corNgsild.tenantP, itemP->subId, csrSub, json) == true)
     return;
 
-  itemP->timesSent       += 1;
-  itemP->timesFailed     += 1;
+  __atomic_add_fetch(&itemP->timesSent, 1, __ATOMIC_RELAXED);      // several threads notify the same subscription
+  __atomic_add_fetch(&itemP->timesFailed, 1, __ATOMIC_RELAXED);
   itemP->lastNotification = now;
   itemP->lastFailure      = now;
 
@@ -106,7 +106,7 @@ void ldNotifyStreamSent(LdSubCache* cacheP, const char* subId, bool csrSub, int 
 
   if (itemP != NULL)
   {
-    itemP->timesSent       += n;
+    __atomic_add_fetch(&itemP->timesSent, n, __ATOMIC_RELAXED);
     itemP->lastNotification = when;
     itemP->lastSuccess      = when;
   }

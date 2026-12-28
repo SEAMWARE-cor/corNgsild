@@ -27,14 +27,14 @@
 
 #include "corNgsild/LdVocab.h"                          // LD_VOCAB_*
 #include "corNgsild/LdPernotCache.h"                    // LdPernotCache, LdPernotItem
-#include "corNgsild/ldSubCache.h"                      // ldSubContext
+#include "corNgsild/ldSubCache.h"                      // ldSubContext, ldSubCacheItemBuild
 #include "corNgsild/ldPernotCache.h"                    // Own interface
 #include "corNgsild/ldCheckDateTime.h"                  // ldIsoToNanoseconds
 #include "corNgsild/ldQParse.h"                         // ldQParse
 #include "corNgsild/LdScopeExpr.h"                      // ldScopeExprParseStored
 #include "corNgsild/LdGeoRel.h"                         // ldGeoRelParse
 #include "corNgsild/ldGeopropertyAny.h"                 // ldGeopropertyAny
-#include "corNgsild/ldNotifyStream.h"                   // ldNotifyIsEventStream
+#include "corNgsild/ldTypes.h"                          // ldFormatIsV2
 
 
 
@@ -135,7 +135,8 @@ static void entitySelectorsFree(LdSubEntitySelector* head)
 //
 static void itemFree(LdPernotItem* p)
 {
-  corAllocBufferReset(&p->alloc, false);   // q, scopeQ, geoQ
+  if (p->subP != NULL) ldSubCacheItemFree(p->subP);
+  corAllocBufferReset(&p->alloc, false);   // q, scopeQ, geoQ - and what subP parsed
   free(p->subId);
   if (p->subTree)     corTreeFree(p->subTree);
   entitySelectorsFree(p->entitySelectors);
@@ -227,8 +228,15 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
 
   // timeInterval
   CorNode* tiP = corTreeLookup(itemP->subTree, "timeInterval");
-  itemP->timeInterval = (tiP != NULL && (tiP->type == CorInt || tiP->type == CorFloat))
-                        ? (int) tiP->value.i : 0;
+  if (tiP != NULL && (tiP->type == CorInt || tiP->type == CorFloat))
+  {
+    double seconds = (tiP->type == CorInt) ? (double) tiP->value.i : tiP->value.f;
+
+    if (seconds >= INT_MAX)
+      itemP->timeInterval = INT_MAX;
+    else if (seconds > 0)
+      itemP->timeInterval = (int) seconds + ((seconds > (int) seconds) ? 1 : 0);
+  }
 
   // Entity selectors
   CorNode* entitiesP = corTreeLookup(itemP->subTree, LD_VOCAB_ENTITIES);
@@ -303,14 +311,6 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
   CorNode* endpointP = (notifP != NULL) ? corTreeLookup(notifP, LD_VOCAB_ENDPOINT) : NULL;
   CorNode* uriP     = (endpointP != NULL) ? corTreeLookup(endpointP, LD_VOCAB_URI) : NULL;
   itemP->endpointUri = (uriP != NULL && uriP->type == CorString) ? uriP->value.s : NULL;
-
-#if COR_WITH_EVENT_STREAM
-  // On an event stream: an event has no Link header - the @context goes in the body, unless the
-  // subscription asks for plain JSON (as ldSubCache does for the other notifications)
-  CorNode* acceptP = (endpointP != NULL) ? corTreeLookup(endpointP, "accept") : NULL;
-  itemP->streamLd  = ldNotifyIsEventStream(itemP->endpointUri) &&
-                     ((acceptP == NULL) || (acceptP->type != CorString) || (strcmp(acceptP->value.s, "application/json") != 0));
-#endif
 
   // § 5.2.6.6.1 endpoint.cooldown — minimum ms before retrying after failure.
   CorNode* coolP = (endpointP != NULL) ? corTreeLookup(endpointP, "cooldown") : NULL;
@@ -425,6 +425,21 @@ static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tena
     if (lsP != NULL) { corTreeChildRemove(notifP, lsP); corTreeFree(lsP); }
     if (lfP != NULL) { corTreeChildRemove(notifP, lfP); corTreeFree(lfP); }
   }
+
+  //
+  // How its notifications are rendered: as any other subscription's. An NGSIv2 format is the API plugin's to render, for
+  // a change-driven notification - a periodic one is normalized NGSI-LD
+  //
+  itemP->subP = ldSubCacheItemBuild(subTree, NULL, LdFormatUnset, &itemP->alloc);
+
+#if COR_WITH_NGSIV2_FORMATS
+  if ((itemP->subP != NULL) && ldFormatIsV2(itemP->subP->format))
+  {
+    itemP->subP->format           = LdFormatNone;
+    itemP->subP->v2ActionType     = false;
+    itemP->subP->v2AlterationType = false;
+  }
+#endif
 
   return itemP;
 }
@@ -569,14 +584,16 @@ bool ldPernotCacheItemReplace(LdPernotCache* cacheP, CorNode* subTree, void* ten
   {
     if (p->subId != NULL && strcmp(p->subId, newP->subId) == 0)
     {
-      newP->lastNotification  = p->lastNotification;
-      newP->lastSuccess       = p->lastSuccess;
-      newP->lastFailure       = p->lastFailure;
-      newP->timesSent         = p->timesSent;
-      newP->timesFailed       = p->timesFailed;
-      newP->lastFlushedSent   = p->lastFlushedSent;
-      newP->lastFlushedFailed = p->lastFlushedFailed;
-      newP->noMatch           = p->noMatch;
+      // The loop's thread may be notifying the old one right now
+      newP->lastNotification  = __atomic_load_n(&p->lastNotification, __ATOMIC_RELAXED);
+      newP->lastCheck         = __atomic_load_n(&p->lastCheck, __ATOMIC_RELAXED);
+      newP->lastSuccess       = __atomic_load_n(&p->lastSuccess, __ATOMIC_RELAXED);
+      newP->lastFailure       = __atomic_load_n(&p->lastFailure, __ATOMIC_RELAXED);
+      newP->timesSent         = __atomic_load_n(&p->timesSent, __ATOMIC_RELAXED);
+      newP->timesFailed       = __atomic_load_n(&p->timesFailed, __ATOMIC_RELAXED);
+      newP->lastFlushedSent   = __atomic_load_n(&p->lastFlushedSent, __ATOMIC_RELAXED);
+      newP->lastFlushedFailed = __atomic_load_n(&p->lastFlushedFailed, __ATOMIC_RELAXED);
+      newP->noMatch           = __atomic_load_n(&p->noMatch, __ATOMIC_RELAXED);
 
       // In the old one's place
       newP->next = p->next;

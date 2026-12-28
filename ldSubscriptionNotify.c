@@ -1341,7 +1341,7 @@ LdSubStatusHook ldSubStatusHook = NULL;   // ldSubscriptionNotify.h
 
 static void notificationCountedAt(LdSubCacheItem* itemP, bool ok, int64_t requestTime, void* tenantP)
 {
-  itemP->timesSent       += 1;
+  __atomic_add_fetch(&itemP->timesSent, 1, __ATOMIC_RELAXED);      // several threads notify the same subscription
   itemP->lastNotification = requestTime;
 
   if (ok)
@@ -1351,7 +1351,7 @@ static void notificationCountedAt(LdSubCacheItem* itemP, bool ok, int64_t reques
   }
   else
   {
-    itemP->timesFailed += 1;
+    __atomic_add_fetch(&itemP->timesFailed, 1, __ATOMIC_RELAXED);
     itemP->lastFailure  = requestTime;
     itemP->failsInARow += 1;
 
@@ -1407,12 +1407,15 @@ static void notificationAnswered(void* ctx, int rc, CorRestClientResponse* respP
 // notificationDeliver - one rendered notification, to the subscription's endpoint: an event stream, a transport
 // (mqtt://), or an HTTP POST - and the subscription's counters
 //
-// link      - the Link header of the @context (NULL: none); on HTTP sent only when the @context is not in the body
-// ctxInBody - the @context is in the body (ld+json, geo+json)
-// v2BodyP   - an NGSIv2 notification (ldNotifyV2.h): its own headers, none of NGSI-LD's; NULL for NGSI-LD's
+// textP   - its body (NULL: a custom notification without one) and what goes in headers
+// v2BodyP - an NGSIv2 notification (ldNotifyV2.h): its own headers, none of NGSI-LD's; NULL for NGSI-LD's
 //
-static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const char* contentType, const char* link, bool ctxInBody, LdNotifyBody* v2BodyP)
+static void notificationDeliver(LdSubCacheItem* itemP, LdNotificationText* textP, LdNotifyBody* v2BodyP)
 {
+  const char* body        = textP->body;
+  const char* contentType = textP->contentType;
+  const char* link        = textP->link;
+
 #if COR_WITH_EVENT_STREAM
   bool onStream = ldNotifyIsEventStream(itemP->endpointUri);
 
@@ -1490,19 +1493,14 @@ static void notificationDeliver(LdSubCacheItem* itemP, const char* body, const c
     ldSnapshotHeaderAdd(&req, corNgsild.snapshotId);   // TS 104-176 § 6.4.9 - a subscription on a Snapshot
   }
 
-  // Ngsild-Attribute-Format — non-default representation format of the
-  // notification data, as the lowercase NGSI-LD format value (concise /
-  // simplified). The default (normalized) carries no header, and the v2 synonym
-  // "keyValues" is normalised to "simplified". (A non-standard extension;
-  // pending addition to TS 104-176.)
-  if ((v2BodyP == NULL) && (itemP->format != LdFormatNone) && (itemP->format != LdFormatNormalized))
-    corRestClientRequestHeader(&req, "Ngsild-Attribute-Format", ldFormatToString(itemP->format));
+  if (textP->format != NULL)
+    corRestClientRequestHeader(&req, "Ngsild-Attribute-Format", textP->format);
 
   // The Link header carries @context ONLY when it is not already in the body
   // (§ 10.5.7 / TS 104-176 § 6.2.4): plain json, or geo+json with Prefer body=json. For
   // ld+json and default geo+json the @context is inline, so a Link would be a
   // duplicate (046_14_01 asserts its absence).
-  if ((link != NULL) && !ctxInBody)
+  if ((link != NULL) && (textP->ctxInBody == false))
     corRestClientRequestHeader(&req, "Link", link);
 
   // § 5.2.6.6.1 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
@@ -1624,7 +1622,9 @@ static void notificationV2Send(LdSubCacheItem* itemP, CorNode* dataArray)
       body = json;
     }
 
-    notificationDeliver(itemP, body, (bodyV[ix].contentType != NULL) ? bodyV[ix].contentType : "application/json", NULL, false, &bodyV[ix]);
+    LdNotificationText text = { .body = body, .contentType = (bodyV[ix].contentType != NULL) ? bodyV[ix].contentType : "application/json" };
+
+    notificationDeliver(itemP, &text, &bodyV[ix]);
   }
 }
 #endif
@@ -1657,8 +1657,9 @@ static bool oneshotClaim(LdSubCacheItem* itemP)
 
 // -----------------------------------------------------------------------------
 //
-// notificationSendMany - build a Notification payload with N entities in data[]
-// and POST it to the subscription's endpoint.
+// notificationData - the data[] of a notification: the entities as the subscription wants them, before the format
+//
+// NULL when ldNotifyFilterHook leaves none.
 //
 LdNotifyFilterHook ldNotifyFilterHook = NULL;
 LdNotifyV2Hook        ldNotifyV2Hook        = NULL;   // ldNotifyV2.h
@@ -1667,28 +1668,11 @@ LdSubV2JexlMatch      ldSubV2JexlMatch      = NULL;   // ldNotifyV2.h
 
 
 
-static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** entries, int n)
+static CorNode* notificationData(LdSubCacheItem* itemP, LdNotifyPendingEntry** entries, int n)
 {
-  if (itemP->endpointUri == NULL || itemP->subId == NULL || n == 0)
-    return;
-
-  // § 5.2.6.6.1 endpoint.cooldown — none inside the cooldown after the last failure
-  if (ldSubInCooldown(itemP, corRest.requestStartTime))
-    return;
-
-  char isoTimeBuf[64];
-  isoNow(isoTimeBuf, sizeof(isoTimeBuf));
-
-  CorNode* notification = corTreeObject(corRest.kallocP, NULL);
-  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "id",  ldIdGenerate(corRest.kallocP, "Notification")));
-  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "type", "Notification"));
-  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "subscriptionId", itemP->subId));
-  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "notifiedAt", isoTimeBuf));
-
   CorNode* dataArray = corTreeArray(corRest.kallocP, "data");
   for (int i = 0; i < n; i++)
     corTreeChildAdd(dataArray, buildNotifDataEntry(itemP, entries[i]));
-  corTreeChildAdd(notification, dataArray);
 
   // § 5.2.6.7.3 notification.join — linked-entity retrieval (§ 7.7).
   // Hook is installed by the broker (it owns db.* and the reg cache);
@@ -1707,26 +1691,29 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
     ldNotifyFilterHook(corNgsild.tenantP, itemP->subId, dataArray, corRest.kallocP);
 
     if (dataArray->value.head == NULL)
-      return;
+      return NULL;
   }
 
-  //
-  // oneshot: this notification is the subscription's one - unless another thread's already is
-  //
-  if ((itemP->oneshot == true) && (oneshotClaim(itemP) == false))
-    return;
+  return dataArray;
+}
 
-#if COR_WITH_NGSIV2_FORMATS
-  //
-  // NGSIv2's formats: the NGSIv2 API plugin renders the bodies (ldNotifyV2.h)
-  //
-  if (ldFormatIsV2(itemP->format))
-  {
-    corTreeChildRemove(notification, dataArray);   // the renderer makes it part of its own bodies
-    notificationV2Send(itemP, dataArray);
-    return;
-  }
-#endif
+
+
+// -----------------------------------------------------------------------------
+//
+// notificationRender - the Notification around data[], in the subscription's format and media type, as text
+//
+static void notificationRender(LdSubCacheItem* itemP, CorNode* dataArray, LdNotificationText* textP)
+{
+  char isoTimeBuf[64];
+  isoNow(isoTimeBuf, sizeof(isoTimeBuf));
+
+  CorNode* notification = corTreeObject(corRest.kallocP, NULL);
+  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "id",  ldIdGenerate(corRest.kallocP, "Notification")));
+  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "type", "Notification"));
+  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "subscriptionId", itemP->subId));
+  corTreeChildAdd(notification, corTreeString(corRest.kallocP, "notifiedAt", isoTimeBuf));
+  corTreeChildAdd(notification, dataArray);
 
   // Format conversion (deferred from buildNotifDataEntry so the linked-
   // entity hook runs first). simplified/keyValues read `entity` off a
@@ -1893,13 +1880,16 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
       ctxUrl = coreP->url;
   }
 
-  char linkBuf[512];
-  linkBuf[0] = 0;
+  char* link = NULL;
   if (ctxUrl != NULL)
   {
-    snprintf(linkBuf, sizeof(linkBuf),
-             "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
-             ctxUrl);
+    const char rel[]  = ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"";
+    int        urlLen = strlen(ctxUrl);
+
+    link    = (char*) corAlloc(&corRest.kalloc, 1 + urlLen + sizeof(rel));
+    link[0] = '<';
+    memcpy(&link[1], ctxUrl, urlLen);
+    memcpy(&link[1 + urlLen], rel, sizeof(rel));
   }
 
   //
@@ -1911,9 +1901,95 @@ static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** e
   //   application/geo+json → GeoJSON FeatureCollection (already converted above)
   //   default              → application/json (Link header carries @context)
   //
-  const char* contentType = corMimeString(itemP->endpointAccept);
+  textP->body        = body;
+  textP->contentType = corMimeString(itemP->endpointAccept);
+  textP->link        = link;
+  textP->ctxInBody   = ctxInBody;
 
-  notificationDeliver(itemP, body, contentType, (linkBuf[0] != 0) ? linkBuf : NULL, ctxInBody, NULL);
+  // Ngsild-Attribute-Format — non-default representation format of the
+  // notification data, as the lowercase NGSI-LD format value (concise /
+  // simplified). The default (normalized) carries no header, and the v2 synonym
+  // "keyValues" is normalised to "simplified". (A non-standard extension;
+  // pending addition to TS 104-176.)
+  textP->format = ((itemP->format != LdFormatNone) && (itemP->format != LdFormatNormalized)) ? ldFormatToString(itemP->format) : NULL;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldNotificationText -
+//
+bool ldNotificationText(LdSubCacheItem* itemP, CorNode* entityArrayP, LdNotificationText* textP)
+{
+  int n = 0;
+  for (CorNode* entityP = entityArrayP->value.head; entityP != NULL; entityP = entityP->next)
+    n++;
+
+  if (n == 0)
+    return false;
+
+  LdNotifyPendingEntry*  pendingV = (LdNotifyPendingEntry*)  corAlloc(&corRest.kalloc, n * sizeof(LdNotifyPendingEntry));
+  LdNotifyPendingEntry** entries  = (LdNotifyPendingEntry**) corAlloc(&corRest.kalloc, n * sizeof(LdNotifyPendingEntry*));
+  int                    ix       = 0;
+
+  memset(pendingV, 0, n * sizeof(LdNotifyPendingEntry));
+  for (CorNode* entityP = entityArrayP->value.head; entityP != NULL; entityP = entityP->next, ix++)
+  {
+    pendingV[ix].entityP = entityP;
+    pendingV[ix].op      = LdNotifyEntityUpdate;
+    entries[ix]          = &pendingV[ix];
+  }
+
+  CorNode* dataArray = notificationData(itemP, entries, n);
+  if (dataArray == NULL)
+    return false;
+
+  notificationRender(itemP, dataArray, textP);
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// notificationSendMany - build a Notification payload with N entities in data[]
+// and POST it to the subscription's endpoint.
+//
+static void notificationSendMany(LdSubCacheItem* itemP, LdNotifyPendingEntry** entries, int n)
+{
+  if (itemP->endpointUri == NULL || itemP->subId == NULL || n == 0)
+    return;
+
+  // § 5.2.6.6.1 endpoint.cooldown — none inside the cooldown after the last failure
+  if (ldSubInCooldown(itemP, corRest.requestStartTime))
+    return;
+
+  CorNode* dataArray = notificationData(itemP, entries, n);
+  if (dataArray == NULL)
+    return;
+
+  //
+  // oneshot: this notification is the subscription's one - unless another thread's already is
+  //
+  if ((itemP->oneshot == true) && (oneshotClaim(itemP) == false))
+    return;
+
+#if COR_WITH_NGSIV2_FORMATS
+  //
+  // NGSIv2's formats: the NGSIv2 API plugin renders the bodies (ldNotifyV2.h)
+  //
+  if (ldFormatIsV2(itemP->format))
+  {
+    notificationV2Send(itemP, dataArray);
+    return;
+  }
+#endif
+
+  LdNotificationText text;
+
+  notificationRender(itemP, dataArray, &text);
+  notificationDeliver(itemP, &text, NULL);
 }
 
 
