@@ -42,12 +42,7 @@
 //
 static void vocabCompactInPlace(CorNode* valP, CorAlloc* allocP)
 {
-  if (valP == NULL)
-    return;
-
   CorLdContext* ctxP = (corNgsild.contextP != NULL) ? corNgsild.contextP : corLdCoreContext();
-  if (ctxP == NULL)
-    return;
 
   if (valP->type == CorString)
   {
@@ -381,8 +376,6 @@ static void transformEntity(CorNode* entityP, const char* timeProp, CorAlloc* al
 
   for (CorNode* childP = entityP->value.head; childP != NULL; childP = childP->next)
   {
-    if (childP->name == NULL)
-      continue;
     // § 5.3.2.5: the Scope's temporal evolution is represented as a Property,
     // so it gets the same pair-compression as any attr in simplified-temporal
     // mode (see TS 104-176 § A.3.4.3 for the wire example). Every other

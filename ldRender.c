@@ -42,40 +42,6 @@ static bool isAttrKeyword(CorNode* nodeP)
 
 // -----------------------------------------------------------------------------
 //
-// attrTypeCanBeInferred - check if the type can be inferred from the value key
-//
-// GeoProperty shares the "value" key with Property; its type is inferred from the value, a GeoJSON
-// geometry (§ 5.2.6.4 + the Concise-to-Normalized Expansion of § 5.3.2.3, step 2 - ldNormalizeInput).
-//
-static bool attrTypeCanBeInferred(LdAttrType attrType)
-{
-  switch (attrType)
-  {
-  case LdAttrProperty:         return true;    // from hasValue
-  case LdAttrRelationship:     return true;    // from hasObject
-  case LdAttrLanguageProperty: return true;    // from hasLanguageMap
-  case LdAttrVocabProperty:    return true;    // from hasVocab
-  case LdAttrListProperty:     return true;    // from hasValueList
-  case LdAttrListRelationship: return true;    // from hasObjectList
-  case LdAttrJsonProperty:     return true;    // from hasJSON
-  case LdAttrTemporalProperty: return true;    // from dateTimeValue, dateValue, timeValue
-  case LdAttrGeoProperty:      return true;    // from a GeoJSON geometry in hasValue
-  default:                     return false;
-  }
-}
-
-
-
-// =============================================================================
-//
-// toConcise - remove "type" when it can be inferred from the value key
-//
-// =============================================================================
-
-
-
-// -----------------------------------------------------------------------------
-//
 // attrToConcise - inArray: an instance of a multi-attribute - it stays an object, never collapses to its bare
 // value (see the collapse below)
 //
@@ -88,8 +54,10 @@ static void attrToConcise(CorNode* attrP, bool inArray)
   if (attrType == LdAttrNone)
     return;
 
-  // Remove "type" if it can be inferred
-  if (attrTypeCanBeInferred(attrType) == true)
+  //
+  // Remove "type": it can be inferred from the member that holds the value - and a GeoProperty from its value, a GeoJSON
+  // geometry (§ 5.2.6.4 + the Concise-to-Normalized Expansion of § 5.3.2.3, step 2 - ldNormalizeInput).
+  //
   {
     CorNode* prevP = NULL;
     for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
@@ -137,9 +105,7 @@ static void attrToConcise(CorNode* attrP, bool inArray)
 
     for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
     {
-      if (ldTermId(childP) == CorTermType)
-        continue;
-      else if (ldTermId(childP) == CorTermValue)
+      if (ldTermId(childP) == CorTermValue)
         valueP = childP;
       else
         valueOnly = false;

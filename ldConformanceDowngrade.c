@@ -103,13 +103,7 @@ static const char* attrType(CorNode* attrP)
 //
 static void reformatAttr(CorNode* attrP)
 {
-  if (attrP == NULL || attrP->type != CorObject)
-    return;
-
-  CorNode* typeP = corTreeLookup(attrP, "type");
-  if (typeP == NULL || typeP->type != CorString)
-    return;
-
+  CorNode* typeP = corTreeLookup(attrP, "type");       // a string: the caller has looked at it
   const char* t = typeP->value.s;
   const char* renameKey  = NULL;
   const char* renameDest = NULL;
@@ -119,9 +113,7 @@ static void reformatAttr(CorNode* attrP)
   else if (strcmp(t, "JsonProperty")     == 0) { renameKey = "json";        renameDest = "value";  newType = "Property"; }
   else if (strcmp(t, "VocabProperty")    == 0) { renameKey = "vocab";       renameDest = "value";  newType = "Property"; }
   else if (strcmp(t, "ListProperty")     == 0) { renameKey = "valueList";   renameDest = "value";  newType = "Property"; }
-  else if (strcmp(t, "ListRelationship") == 0) { renameKey = "objectList";  renameDest = "object"; newType = "Relationship"; }
-  else
-    return;
+  else                                         { renameKey = "objectList";  renameDest = "object"; newType = "Relationship"; }
 
   CorNode* srcP = corTreeLookup(attrP, renameKey);
   if (srcP != NULL)

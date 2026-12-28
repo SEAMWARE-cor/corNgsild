@@ -93,9 +93,6 @@ static inline bool isNgsildNull(const CorNode* nodeP)
 //
 static void bumpModifiedAt(CorNode* objP, uint64_t ts, CorAlloc* targetAllocP)
 {
-  if (objP == NULL || objP->type != CorObject)
-    return;
-
   CorNode* mP = corTreeLookup(objP, LD_VOCAB_MODIFIED_AT);
   if (mP != NULL)
   {
@@ -157,9 +154,6 @@ static CorNode* targetDefaultInstance(CorNode* wrapperP)
 //
 static bool validateNoTypeChange(const char* attrName, CorNode* tWrapper, CorNode* fWrapper)
 {
-  if (tWrapper == NULL || fWrapper == NULL || fWrapper->type != CorObject)
-    return true;
-
   for (CorNode* fInst = fWrapper->value.head; fInst != NULL; fInst = fInst->next)
   {
     if (fInst->type != CorObject)
@@ -491,9 +485,6 @@ static CorNode* buildInstanceFromScalar(const char* attrName,
 static void injectObservedAtIfNeeded(CorNode* wrapperTarget, CorNode* wrapperFragment,
                                      uint64_t observedAtNs, CorAlloc* targetAllocP)
 {
-  if (observedAtNs == 0 || wrapperTarget == NULL || wrapperFragment == NULL)
-    return;
-
   for (CorNode* fragInst = wrapperFragment->value.head; fragInst != NULL; fragInst = fragInst->next)
   {
     if (fragInst->type != CorObject)
@@ -779,9 +770,6 @@ static bool rfc7396Merge(CorNode* targetP, CorNode* patchP, uint64_t ts, CorAllo
 //
 static bool typeHasValue(CorNode* typeP, const char* s)
 {
-  if (typeP == NULL)
-    return false;
-
   if (typeP->type == CorString)
     return (strcmp(typeP->value.s, s) == 0);
 

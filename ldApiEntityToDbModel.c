@@ -150,9 +150,6 @@ static void temporalPropertiesToNanoseconds(CorNode* attrP)
 //
 static void normalizeValueKey(CorNode* attrP)
 {
-  if (attrP->type != CorObject)
-    return;
-
   for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
     for (const char** vk = expandedValueKeys; *vk != NULL; vk++)
       if (strcmp(childP->name, *vk) == 0) { ldNodeRename(childP, "value"); return; }

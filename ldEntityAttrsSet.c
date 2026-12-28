@@ -124,9 +124,6 @@ static inline bool isNgsildNull(const CorNode* nodeP)
 //
 static void bumpModifiedAt(CorNode* objP, uint64_t ts, CorAlloc* allocP)
 {
-  if (objP == NULL || objP->type != CorObject)
-    return;
-
   CorNode* mP = corTreeLookup(objP, LD_VOCAB_MODIFIED_AT);
   if (mP != NULL)
   {
@@ -145,9 +142,6 @@ static void bumpModifiedAt(CorNode* objP, uint64_t ts, CorAlloc* allocP)
 //
 static void stampCreatedAtIfMissing(CorNode* objP, uint64_t ts, CorAlloc* allocP)
 {
-  if (objP == NULL || objP->type != CorObject)
-    return;
-
   if (corTreeLookup(objP, LD_VOCAB_CREATED_AT) == NULL)
     corTreeChildAdd(objP, corTreeInteger(allocP, LD_VOCAB_CREATED_AT, (long long) ts));
 }
@@ -258,9 +252,6 @@ static void stringsUnion(CorNode* target, const char* name, CorNode* fragP, CorA
 //
 static void applyExpiresAt(CorNode* target, CorNode* fragExpiresAt, CorAlloc* allocP)
 {
-  if (fragExpiresAt == NULL)
-    return;
-
   CorNode* tExpiresAt = corTreeLookup(target, LD_VOCAB_EXPIRES_AT);
 
   if (isNgsildNull(fragExpiresAt))
@@ -289,9 +280,6 @@ static void applyExpiresAt(CorNode* target, CorNode* fragExpiresAt, CorAlloc* al
 //
 static void applyScope(CorNode* target, CorNode* fragScope, bool overwrite, CorAlloc* allocP)
 {
-  if (fragScope == NULL)
-    return;
-
   CorNode* tScope = corTreeLookup(target, LD_VOCAB_SCOPE);
 
   //
@@ -334,8 +322,6 @@ void ldEntityAttrsSet(CorNode* target, CorNode* fragment,
   //
   for (CorNode* fP = fragment->value.head; fP != NULL; fP = fP->next)
   {
-    if (fP->name == NULL)
-      continue;
     if (ldTermId(fP) == CorTermType)
     {
       stringsUnion(target, "type", fP, targetAllocP);
