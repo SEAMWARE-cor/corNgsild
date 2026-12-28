@@ -999,3 +999,39 @@ COR_TEST(manyThreadsNotify)
   COR_CHECK_INT(sharedP->refCount, 0);
   done();
 }
+
+
+
+COR_TEST(theCorners)
+{
+  init();
+  ldNotifyDefer(NULL, NULL, LdNotifyEntityCreate, NULL);
+
+  // An instance more is a change of the value
+  COR_CHECK_INT(ldNotifyChangeLevel(J("{'p':{'@none':{'value':1},'urn:d':{'value':1}}}"), J("{'attr':'p','reason':'attributeModified','preValue':{'@none':{'value':1}}}")), LdNotifyOnValueChange);
+
+  // No report of what has changed: told, also when only new values are
+  sub("urn:S1", "", "", "");
+  ldNotifyValueChangeOnly = true;
+  change(LdNotifyEntityUpdate, ENTITY, NULL);
+  ldNotifyValueChangeOnly = false;
+  COR_CHECK(testPeerCount(&peer) <= 1);
+  seen = testPeerCount(&peer);
+
+  // Times that a store keeps as text
+  sub("urn:S1", ",'notificationTrigger':['entityDeleted'],'watchedAttributes':['temperature']", ",'sysAttrs':true,'showChanges':true", "");
+  change(LdNotifyEntityDelete, "{'id':'urn:B1','type':'" EX "Building','createdAt':'c','modifiedAt':'m','" H "':{'@none':{'value':1}},'x':{},'" T "':{'@none':{'type':'Property','value':21,'createdAt':'c1','modifiedAt':'m1'}}}", NULL);
+  COR_CHECK_STR(data(), "[{'id':'urn:B1','type':'Building'," DEL ",'createdAt':'c','modifiedAt':'m',"
+                "'temperature':{'type':'Property','value':'urn:ngsi-ld:null','createdAt':'c1','modifiedAt':'m1'," DEL ",'previousValue':21}}]");
+
+  // URL parameters of the endpoint
+  LdSubCacheItem* itemP = sub("urn:S1", "", "", "");
+  char            url[128];
+  snprintf(url, sizeof(url), "%s/notify?a=b&c=d", peer.url);
+  char* was = itemP->endpointUri;
+  itemP->endpointUri = url;
+  change(LdNotifyEntityCreate, ENTITY, NULL);
+  itemP->endpointUri = was;
+  COR_CHECK(strncmp(testPeerRequest(&peer, testPeerCount(&peer) - 1), "POST /notify?a=b&c=d HTTP/1.1", 29) == 0);
+  done();
+}
