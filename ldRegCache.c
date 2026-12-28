@@ -938,7 +938,7 @@ static const char* regModeName(LdRegMode mode)
 
 
 
-static bool entityInfoMatches(LdRegEntityInfo* eiP, const char* entityId, char** entityTypeV, const char* regId)
+static inline bool entityInfoMatches(LdRegEntityInfo* eiP, const char* entityId, char** entityTypeV, const char* regId)
 {
   if (entityTypeV != NULL && eiP->type != NULL)
   {
@@ -986,7 +986,7 @@ static bool entityInfoMatches(LdRegEntityInfo* eiP, const char* entityId, char**
 //
 // itemMatches - any RegistrationInfo / EntityInfo entry matches?
 //
-static bool itemMatches(LdRegCacheItem* itemP, const char* entityId, char** entityTypeV)
+static inline bool itemMatches(LdRegCacheItem* itemP, const char* entityId, char** entityTypeV)
 {
   const char* regId = (itemP->regId != NULL) ? itemP->regId : "<no id>";
 

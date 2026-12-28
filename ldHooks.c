@@ -432,21 +432,23 @@ static const char* contextLinkUrl(void)
     if (relP == NULL)
       continue;
 
-    while ((relP > v) && (*relP != '<'))
-      --relP;
+    char* startP = strchr(v, '<');
 
-    char* endP = (*relP == '<') ? strchr(relP, '>') : NULL;
+    for (char* p = startP; (p != NULL) && (p < relP); p = strchr(&p[1], '<'))
+      startP = p;
+
+    char* endP = ((startP != NULL) && (startP < relP)) ? strchr(startP, '>') : NULL;
 
     if (endP == NULL)
       return NULL;
 
-    int   len = endP - &relP[1];
+    int   len = endP - &startP[1];
     char* url = (char*) corAlloc(&corRest.kalloc, len + 1);
 
     if (url == NULL)
       return NULL;
 
-    memcpy(url, &relP[1], len);
+    memcpy(url, &startP[1], len);
     url[len] = 0;
 
     return url;
