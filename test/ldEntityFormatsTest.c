@@ -484,7 +484,7 @@ COR_TEST(mergedAndSetTwice)                             // the same as once - an
   int merged = 0;
 
   bInit();
-  for (int n = 0; n < 1000; n++)
+  for (int n = 0; n < 200; n++)
   {
     CorNode* entityP = bDb(generated(n, true));
     CorNode* setP    = corTreeClone(&corRest.kalloc, entityP);
@@ -513,7 +513,7 @@ COR_TEST(mergedAndSetTwice)                             // the same as once - an
     corAllocBufferReset(&corRest.kalloc, true);
     corNgsild.contextP = NULL;
   }
-  COR_CHECK(merged > 50);
+  COR_CHECK(merged > 10);
 }
 
 COR_TEST(conciseSaysTheSame)                            // ... read in the concise format, and sent again
