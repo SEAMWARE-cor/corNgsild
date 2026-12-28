@@ -827,13 +827,12 @@ static void aggregateAttr(CorNode*     attrP,
   if (instances == 0)
     return;
 
-  if ((latest == INT64_MIN) && ((startNs == 0) || (endNs == 0)))              // no sample, and no range
-    return;
-
+  //
+  // No sample, or none that can be in the range: no periods - the attribute is aggregated all the same, its methods' arrays empty
+  //
   int64_t winStart = (startNs != 0) ? startNs : earliest;
   int64_t winEnd   = (endNs   != 0) ? endNs   : (latest < INT64_MAX) ? latest + 1 : latest;
-  if (winEnd <= winStart)
-    return;
+  bool    periods  = (latest != INT64_MIN) && (winEnd > winStart);
 
   Sample* sampleV = (Sample*) corAlloc(faP, instances * sizeof(Sample));
   int     samples = 0;
@@ -863,7 +862,7 @@ static void aggregateAttr(CorNode*     attrP,
     ++samples;
   }
 
-  if (samplesAggregate(sampleV, samples, winStart, winEnd, endNs != 0, periodMonths, periodNs, distinct, faP) == false)
+  if ((periods == true) && (samplesAggregate(sampleV, samples, winStart, winEnd, endNs != 0, periodMonths, periodNs, distinct, faP) == false))
     return;
 
   //
