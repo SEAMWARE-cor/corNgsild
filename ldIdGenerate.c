@@ -43,7 +43,7 @@ char* ldIdGenerate(CorAlloc* allocP, const char* kind)
   char*        buf = corAlloc(allocP, 128);
 
   if (buf != NULL)
-    snprintf(buf, 128, "urn:ngsi-ld:%s:%lx:%04x", kind, (long) time(NULL), n & 0xFFFF);
+    snprintf(buf, 128, "urn:ngsi-ld:%s:%lx:%04x", kind, (long) time(NULL), n);
 
   return buf;
 }
