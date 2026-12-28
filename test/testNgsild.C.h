@@ -72,6 +72,9 @@ static CorAlloc testContextAlloc;
 static char     testContextBuffer[64 * 1024];
 static int      testDownloads = 0;
 
+static char*                       (*testDownloadMore)(const char* url) = NULL;   // a test's own @contexts: a malloc'ed body, or NULL
+static CorLdErrorFunction          testContextErrorF  = NULL;                    // told what is wrong with an @context
+
 __attribute__((unused)) static char* testDownload(const char* url, int* statusCodeP)
 {
   ++testDownloads;
@@ -82,8 +85,10 @@ __attribute__((unused)) static char* testDownload(const char* url, int* statusCo
     return strdup(TEST_CONTEXT_BODY);
   }
 
-  *statusCodeP = 404;
-  return NULL;
+  char* body = (testDownloadMore != NULL) ? testDownloadMore(url) : NULL;
+
+  *statusCodeP = (body != NULL) ? 200 : 404;
+  return body;
 }
 
 
@@ -130,7 +135,7 @@ __attribute__((unused)) static void testInit(void)
   corAllocBufferInit(&testContextAlloc, testContextBuffer, sizeof(testContextBuffer), 256 * 1024, NULL, "contexts");
   corAllocThreadSafe(&testContextAlloc);
 
-  COR_CHECK_INT(corLdInit(&testContextAlloc, NULL, testDownload, NULL), 0);
+  COR_CHECK_INT(corLdInit(&testContextAlloc, NULL, testDownload, testContextErrorF), 0);
   COR_CHECK_INT(ldExtensionTermsAdd(&testContextAlloc), 0);
   COR_CHECK_INT(ldCoreTermIdsInit(&testContextAlloc), 0);
   COR_CHECK_INT(ldInit(), 0);
