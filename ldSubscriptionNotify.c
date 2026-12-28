@@ -805,8 +805,6 @@ static CorNode* buildNotifDataEntry(LdSubCacheItem*      itemP,
 #if COR_WITH_NGSIV2_FORMATS
     if (itemP->v2ActionType)
       v2ActionTypeAdd(out, op, NULL);
-    if (itemP->v2AlterationType)
-      v2AlterationTypeAdd(out, penP);
 #endif
 
     return out;
