@@ -119,11 +119,8 @@ static bool ownMembers(CorNode* objectP, bool inAttr)
 //
 // inputReduce -
 //
-static void inputReduce(CorNode* treeP, bool inAttr)
+static void inputReduce(CorNode* treeP, bool inAttr)          // treeP: an object or an array
 {
-  if ((treeP->type != CorObject) && (treeP->type != CorArray))
-    return;
-
   for (CorNode* childP = treeP->value.head; childP != NULL; childP = childP->next)
   {
     if (childP->name != NULL)
@@ -142,7 +139,8 @@ static void inputReduce(CorNode* treeP, bool inAttr)
       }
     }
 
-    inputReduce(childP, inAttr || (childP->name != NULL));
+    if ((childP->type == CorObject) || (childP->type == CorArray))
+      inputReduce(childP, inAttr || (childP->name != NULL));
   }
 }
 
@@ -154,7 +152,7 @@ static void inputReduce(CorNode* treeP, bool inAttr)
 //
 void ldListInputReduce(CorNode* treeP)
 {
-  if (treeP != NULL)
+  if ((treeP != NULL) && ((treeP->type == CorObject) || (treeP->type == CorArray)))
     inputReduce(treeP, false);
 }
 
@@ -188,11 +186,8 @@ static void replaceNode(CorNode* containerP, CorNode* prevP, CorNode* oldP, CorN
 //
 // outputWrap -
 //
-static void outputWrap(CorNode* treeP, CorAlloc* allocP, bool inAttr)
+static void outputWrap(CorNode* treeP, CorAlloc* allocP, bool inAttr)          // treeP: an object or an array
 {
-  if ((treeP->type != CorObject) && (treeP->type != CorArray))
-    return;
-
   CorNode* prevP = NULL;
   CorNode* nextP;
   for (CorNode* childP = treeP->value.head; childP != NULL; prevP = childP, childP = nextP)
@@ -238,7 +233,8 @@ static void outputWrap(CorNode* treeP, CorAlloc* allocP, bool inAttr)
       }
     }
 
-    outputWrap(childP, allocP, inAttr || (childP->name != NULL));
+    if ((childP->type == CorObject) || (childP->type == CorArray))
+      outputWrap(childP, allocP, inAttr || (childP->name != NULL));
   }
 }
 
@@ -250,6 +246,6 @@ static void outputWrap(CorNode* treeP, CorAlloc* allocP, bool inAttr)
 //
 void ldObjectListWrap(CorNode* treeP, CorAlloc* allocP)
 {
-  if (treeP != NULL)
+  if ((treeP != NULL) && ((treeP->type == CorObject) || (treeP->type == CorArray)))
     outputWrap(treeP, allocP, false);
 }

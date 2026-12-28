@@ -210,11 +210,14 @@ static void attrToSimplified(CorNode* attrP, CorAlloc* faP)
   // simplified) - not the URI in `object`.
   // A ListRelationship's are under `entityList` (§ 5.2.6.4.9), an array always.
   // Multivalued join (§ C.2.2.1.2): the ARRAY of inlined Entities, each itself simplified.
-  CorNode* entityValP = corTreeLookup(attrP, "entity");
-  if (entityValP == NULL)
-    entityValP = corTreeLookup(attrP, "entityList");
+  CorNode* entityValP = NULL;
+  for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
+  {
+    if (((ldAttrMemberOf(childP) & (LD_AM_ENTITY | LD_AM_ENTITY_LIST)) != 0) && ((childP->type == CorObject) || (childP->type == CorArray)))
+      entityValP = childP;
+  }
 
-  if ((entityValP != NULL) && ((entityValP->type == CorObject) || (entityValP->type == CorArray)))
+  if (entityValP != NULL)
   {
     if (entityValP->type == CorObject)
       ldToSimplified(entityValP, faP);
