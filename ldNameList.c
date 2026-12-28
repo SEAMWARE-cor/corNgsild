@@ -94,6 +94,9 @@ const char* ldNameListCsv(CorNode* nodeP, CorAlloc* kaP)
   char* csv = (char*) corAlloc(kaP, size);
   int   pos = 0;
 
+  if (csv == NULL)
+    return NULL;
+
   for (CorNode* itemP = nodeP->value.head; itemP != NULL; itemP = itemP->next)
   {
     if (itemP->type != CorString)
