@@ -40,6 +40,7 @@
 #include "corJson/corJsonRenderSize.h"                   // corJsonFastRenderSize
 #include "corJsonld/corLdInit.h"                         // corLdInit
 #include "corJsonld/corLdDownload.h"                     // corLdContextFromUrl
+#include "corJsonld/corLdExpandTree.h"                   // corLdExpandTree
 #include "corRest/corRest.h"                             // corRest
 #include "corRest/corRestClient.h"                       // corRestClientInit
 
@@ -170,6 +171,20 @@ __attribute__((unused)) static CorNode* J(const char* json)
   if (treeP == NULL)
     corUnitTestCheck(false, json, __FILE__, __LINE__);
 
+  return treeP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// X - a tree out of JSON (J), its terms expanded with the request's @context, as the broker does with a payload
+//
+__attribute__((unused)) static CorNode* X(const char* json)
+{
+  CorNode* treeP = J(json);
+
+  corLdExpandTree(treeP, corNgsild.contextP, &corRest.kalloc);
   return treeP;
 }
 
