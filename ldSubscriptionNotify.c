@@ -1342,23 +1342,24 @@ LdSubStatusHook ldSubStatusHook = NULL;   // ldSubscriptionNotify.h
 static void notificationCountedAt(LdSubCacheItem* itemP, bool ok, int64_t requestTime, void* tenantP)
 {
   __atomic_add_fetch(&itemP->timesSent, 1, __ATOMIC_RELAXED);      // several threads notify the same subscription
-  itemP->lastNotification = requestTime;
+  __atomic_store_n(&itemP->lastNotification, requestTime, __ATOMIC_RELAXED);
 
   if (ok)
   {
-    itemP->lastSuccess = requestTime;
-    itemP->failsInARow = 0;
+    __atomic_store_n(&itemP->lastSuccess, requestTime, __ATOMIC_RELAXED);
+    __atomic_store_n(&itemP->failsInARow, 0, __ATOMIC_RELAXED);
   }
   else
   {
     __atomic_add_fetch(&itemP->timesFailed, 1, __ATOMIC_RELAXED);
-    itemP->lastFailure  = requestTime;
-    itemP->failsInARow += 1;
+    __atomic_store_n(&itemP->lastFailure, requestTime, __ATOMIC_RELAXED);
+    int         failsInARow = __atomic_add_fetch(&itemP->failsInARow, 1, __ATOMIC_RELAXED);
+    LdSubStatus active      = LdSubStatusActive;
 
-    if ((itemP->maxFailsLimit > 0) && (itemP->failsInARow >= itemP->maxFailsLimit) && (itemP->status == LdSubStatusActive))
+    if ((itemP->maxFailsLimit > 0) && (failsInARow >= itemP->maxFailsLimit) &&
+        (__atomic_compare_exchange_n(&itemP->status, &active, LdSubStatusStopped, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) == true))
     {
-      itemP->status = LdSubStatusStopped;
-      COR_LIB_W("subscription %s: %d failed notifications in a row (x-ngsiv2-maxFailsLimit) - stopped", itemP->subId, itemP->failsInARow);
+      COR_LIB_W("subscription %s: %d failed notifications in a row (x-ngsiv2-maxFailsLimit) - stopped", itemP->subId, failsInARow);
 
       if (ldSubStatusHook != NULL)
         ldSubStatusHook(itemP, tenantP);
@@ -2344,6 +2345,12 @@ static void throttleFlushCache(LdSubCache* cacheP, void* tenantP, uint64_t now)
       continue;
     if (itemP->status == LdSubStatusPaused || itemP->status == LdSubStatusExpired || itemP->status == LdSubStatusStopped)
       continue;
+
+    if (itemP->expiresAt > 0 && now > itemP->expiresAt)   // § 10.5.7: notified while active only
+    {
+      itemP->status = LdSubStatusExpired;
+      continue;
+    }
 
     uint64_t throttlingNs = (uint64_t) (itemP->throttling * 1e9);
     if (itemP->lastNotification + throttlingNs > now)

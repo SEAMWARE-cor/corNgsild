@@ -1580,10 +1580,12 @@ void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP)
 //
 bool ldSubInCooldown(LdSubCacheItem* itemP, uint64_t now)
 {
-  if ((itemP->lastFailure == 0) || (itemP->lastFailure < itemP->modifiedAt))
+  uint64_t lastFailure = __atomic_load_n(&itemP->lastFailure, __ATOMIC_RELAXED);   // another thread may be notifying it
+
+  if ((lastFailure == 0) || (lastFailure < itemP->modifiedAt))
     return false;
 
   uint64_t cool = (itemP->cooldownNs != 0) ? itemP->cooldownNs : ldDefaultCooldownNs;
 
-  return (now < itemP->lastFailure) || (now - itemP->lastFailure < cool);
+  return (now < lastFailure) || (now - lastFailure < cool);
 }
