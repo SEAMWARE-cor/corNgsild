@@ -32,11 +32,12 @@ static double seconds(void)
   return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
+#if defined(__linux__)    // mocks
 static int noThread(pthread_t* tidP, const pthread_attr_t* attrP, void* (*func)(void*), void* arg)
 {
   return 11;    // EAGAIN
 }
-
+#endif  // mocks
 
 
 COR_TEST(flushEverySecondAndStopAtOnce)
@@ -69,6 +70,7 @@ COR_TEST(flushEverySecondAndStopAtOnce)
 
 
 
+#if defined(__linux__)    // mocks
 COR_TEST(flushLoopWithoutAThread)
 {
   pthread_createMock = noThread;
@@ -79,7 +81,7 @@ COR_TEST(flushLoopWithoutAThread)
   ldStatsFlushLoopStop();
   COR_CHECK_INT(flushes, 0);
 }
-
+#endif  // mocks
 
 
 static char order[64];
@@ -135,13 +137,14 @@ COR_TEST(tickOrderAndRestart)
 
 
 
+#if defined(__linux__)    // mocks
 COR_TEST(periodicLoopWithoutAThread)
 {
   pthread_createMock = noThread;
   COR_CHECK_INT(ldPeriodicLoopStart(), -1);
   ldPeriodicLoopStop();
 }
-
+#endif  // mocks
 
 
 static int eight;

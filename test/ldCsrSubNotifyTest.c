@@ -31,6 +31,7 @@ static LdRegCache*      regCacheP;
 static TestPeer         peer;
 static LdPeriodicTickFn tick;
 
+#if defined(__linux__)    // mocks
 static void capture(LdPeriodicTickFn fn, void* ctx) { (void) ctx; tick = fn; }
 
 static void visitAll(LdTenantCachesVisitFn visit, void* arg)
@@ -42,6 +43,8 @@ static void visitAll(LdTenantCachesVisitFn visit, void* arg)
   visit(&noneV[1], arg);
   visit(&caches, arg);
 }
+#endif  // mocks
+
 
 static void init(void)
 {
@@ -401,6 +404,7 @@ COR_TEST(anotherTransport)
 
 
 
+#if defined(__linux__)    // mocks
 static int streamN = 0;
 static bool stream(void* tenantP, const char* subId, bool csrSub, const char* body)
 {
@@ -493,7 +497,7 @@ COR_TEST(periodically)
   COR_CHECK_INT(testPeerCount(&peer), before + 41);
   done();
 }
-
+#endif  // mocks
 
 
 COR_TEST(manyRegistrationsAtFirst)
@@ -514,6 +518,7 @@ COR_TEST(manyRegistrationsAtFirst)
 
 
 
+#if defined(__linux__)    // mocks
 static void* noRealloc(void* p, size_t size) { (void) p; (void) size; return NULL; }
 
 COR_TEST(noMemory)
@@ -596,3 +601,4 @@ COR_TEST(manyAtOnce)
   ldSubCacheItemUnpin(itemP);
   done();
 }
+#endif  // mocks

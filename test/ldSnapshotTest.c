@@ -89,6 +89,7 @@ COR_TEST(aSnapshotIsInTheCacheOnce)
 
 
 
+#if defined(__linux__)    // mocks
 static void* noMemory(size_t n, size_t size) { return NULL; }
 
 COR_TEST(snapshotOutOfMemory)
@@ -111,7 +112,7 @@ COR_TEST(snapshotOutOfMemory)
   COR_CHECK_INT(cacheP->count, 0);
   free(cacheP);
 }
-
+#endif  // mocks
 
 
 COR_TEST(aPinnedSnapshotOutlivesItsDelete)

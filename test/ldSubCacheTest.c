@@ -723,6 +723,7 @@ COR_TEST(readersWithAWriter)
 
 
 
+#if defined(__linux__)    // mocks
 static void* noCalloc(size_t n, size_t size)
 {
   (void) n;
@@ -741,3 +742,4 @@ COR_TEST(noMemoryForACache)
   ldSubCacheWrLock(NULL);
   ldSubCacheUnlock(NULL);
 }
+#endif  // mocks

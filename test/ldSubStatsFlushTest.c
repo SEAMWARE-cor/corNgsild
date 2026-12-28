@@ -59,8 +59,9 @@ static CorNode* sub(int i)
   return J(json);
 }
 
+#if defined(__linux__)    // mocks
 static void* noMemory(void* p, size_t size) { return NULL; }
-
+#endif  // mocks
 
 
 COR_TEST(subscriptionDeltas)
@@ -174,6 +175,7 @@ COR_TEST(registrationDeltas)
 
 
 
+#if defined(__linux__)    // mocks
 //
 // Out of memory: what does not fit waits for the next flush
 //
@@ -197,7 +199,7 @@ COR_TEST(flushOutOfMemory)
   ldSubCacheRelease(subCacheP);
   ldPernotCacheRelease(pernotCacheP);
 }
-
+#endif  // mocks
 
 
 //

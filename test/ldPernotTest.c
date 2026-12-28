@@ -33,6 +33,7 @@ static TestPeer          peerV[2];             // a peer that is started again i
 static int               peerIx   = 0;
 #define peer             peerV[peerIx]
 
+#if defined(__linux__)    // mocks
 static void capture(LdPeriodicTickFn fn, void* ctx) { (void) ctx; tick = fn; }
 
 static void visitAll(LdPernotCacheVisitFn visit, void* arg)
@@ -68,6 +69,8 @@ static void init(void)
              "'https://example.org/name':{'@none':{'type':'LanguageProperty','value':{'en':'Tower','sv':'Torn'},'createdAt':1700000000000000000,'modifiedAt':1700000000000000000}},"
              "'location':{'@none':{'type':'GeoProperty','value':{'type':'Point','coordinates':[1,2]},'createdAt':1700000000000000000,'modifiedAt':1700000000000000000}}}]";
 }
+#endif  // mocks
+
 
 static void done(void)
 {
@@ -589,6 +592,7 @@ COR_TEST(theCache)
 
 
 
+#if defined(__linux__)    // mocks
 static void* noCalloc(size_t n, size_t size) { (void) n; (void) size; return NULL; }
 
 COR_TEST(noMemory)
@@ -609,7 +613,7 @@ COR_TEST(noMemory)
   ldPernotCacheRelease(cacheP);
   testRequestEnd();
 }
-
+#endif  // mocks
 
 
 static bool stop;

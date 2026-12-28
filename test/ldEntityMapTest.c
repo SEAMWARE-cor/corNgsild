@@ -510,6 +510,7 @@ COR_TEST(manyAtOnce)
 
 
 
+#if defined(__linux__)    // mocks
 static int   failAt;
 static int   calls;
 static void* failing(void) { return (++calls == failAt) ? (void*) 1 : NULL; }
@@ -552,3 +553,4 @@ COR_TEST(outOfMemory)
   COR_CHECK(calls >= 7);
   done();
 }
+#endif  // mocks

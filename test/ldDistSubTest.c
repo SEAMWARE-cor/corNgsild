@@ -483,6 +483,7 @@ COR_TEST(notDistributed)
 
 
 
+#if defined(__linux__)    // mocks
 static void* noCalloc(size_t n, size_t size) { return (size == sizeof(LdSubSubordinate)) ? NULL : __real_calloc(n, size); }
 
 COR_TEST(noMemory)
@@ -497,3 +498,4 @@ COR_TEST(noMemory)
   COR_CHECK(itemP->subordinateP == NULL);
   done();
 }
+#endif  // mocks

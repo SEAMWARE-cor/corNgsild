@@ -830,6 +830,7 @@ static void visitAll(LdTenantCachesVisitFn visit, void* arg)
   LdTenantCaches none = { 0 };
   LdTenantCaches one  = { .subCacheP = cacheP, .tenantP = cacheP };
 
+#if defined(__linux__)    // mocks
   visit(&none, arg);
   visit(&one, arg);
 }
@@ -847,6 +848,8 @@ COR_TEST(theThrottling)
   ldThrottleFlushStart(NULL, retrieve);
   tickAt(T0);
   ldThrottleFlushStart(visitAll, retrieve);
+#endif  // mocks
+
 
   LdSubCacheItem* itemP = sub("urn:S1", ",'throttling':5,'notificationTrigger':['entityUpdated','entityDeleted']", ",'attributes':['temperature']", "");
   change(LdNotifyEntityUpdate, ENTITY, MODIFIED);
@@ -903,12 +906,15 @@ COR_TEST(theAsyncSender)
   COR_CHECK_INT(itemP->timesSent, 20);
   COR_CHECK_INT(itemP->timesFailed, 0);
 
+#if defined(__linux__)    // mocks
   // Not taken: sent here
   corRestClientAsyncSendMock = notTaken;
   change(LdNotifyEntityCreate, ENTITY, NULL);
   corRestClientAsyncSendMock = NULL;
   COR_CHECK_INT(itemP->timesSent, 21);
   COR_CHECK_INT(itemP->refCount, 0);
+#endif  // mocks
+
 
   corRestClientAsyncStop();
   COR_CHECK_INT(testPeerCount(&peer), 21);
@@ -940,12 +946,15 @@ COR_TEST(theDeferredOnes)
   COR_CHECK_INT(itemP->timesSent, 0);
   COR_CHECK(ldNotificationText(itemP, J("[]"), &text) == false);
 
+#if defined(__linux__)    // mocks
   sub("urn:S1", ",'notificationTrigger':['entityDeleted','entityCreated']", ",'pick':['id']", "");
   reallocMock = noRealloc;
   ldNotifyDefer(cacheP, J(ENTITY), LdNotifyEntityCreate, NULL);
   ldNotifyDeferDelete(cacheP, J(ENTITY), 1);
   reallocMock = NULL;
   COR_CHECK_INT(corNgsild.pendingN, 0);
+#endif  // mocks
+
 
   for (int i = 0; i < 40; i++)
   {

@@ -277,6 +277,7 @@ COR_TEST(whoIsNotAsked)
 
 
 
+#if defined(__linux__)    // mocks
 static void* noRealloc(void* p, size_t size) { (void) p; (void) size; return NULL; }
 
 COR_TEST(outOfMemory)
@@ -289,7 +290,7 @@ COR_TEST(outOfMemory)
   COR_CHECK_INT(testPeerCount(&peerV[0]), 0);
   done();
 }
-
+#endif  // mocks
 
 
 // More registrations than the array starts with

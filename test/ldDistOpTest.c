@@ -430,6 +430,7 @@ COR_TEST(aTransportOfTrees)
 
 
 
+#if defined(__linux__)    // mocks
 COR_TEST(manyAtOnce)
 {
   init();
@@ -887,3 +888,4 @@ COR_TEST(theEntriesAreSent)
   testPeerStop(&peer);
   done();
 }
+#endif  // mocks
