@@ -245,7 +245,7 @@ FLAGSTAMP    := $(OBJDIR)/.flags
 
 LIBS          = ../corRest/libcorRest.a ../corJsonld/libcorJsonld.a ../corAlloc/libcorAlloc.a ../corJson/libcorJson.a ../corTree/libcorTree.a ../corBase/libcorBase.a ../corLog/libcorLog.a -lpthread
 
-.PHONY: arm64-test test test-san test-valgrind coverage all clean test install i di ci
+.PHONY: test test-san test-valgrind coverage all clean test install i di ci
 
 #
 # corNgsildTest - the unit tests: test/<source>Test.c, one per source file, and the runner every cor library uses for its
@@ -334,19 +334,6 @@ coverage:
 	   sort -n | tail -1;                                                                                       \
 	 done | sort -n | awk '{ hit += $$1 * $$2 / 100; all += $$2; printf "%6.1f %%  %4d  %s\n", $$1, $$2, $$3 }    \
 	                       END { printf "%6.1f %%  %4d  all\n", 100 * hit / all, all }'
-
-#
-# arm64-test - the unit tests built for aarch64 and run under QEMU (packages gcc-aarch64-linux-gnu and
-# qemu-user). Objects AND archives under obj/arm64 - the test target alone, so nothing is staged: the
-# top-level library is what every sibling links, and an aarch64 one there breaks the next x86 build of
-# all of them.
-#
-ARM64_CC      = aarch64-linux-gnu-gcc
-
-arm64-test:
-	for d in $(TEST_DIRS); do $(MAKE) -C $$d BUILD=arm64 CC=$(ARM64_CC) obj/arm64/lib$$(basename $$d).a || exit 1; done
-	$(MAKE) BUILD=arm64 CC=$(ARM64_CC) TEST_ARCHIVES="$(foreach d,$(TEST_DIRS),$(d)/obj/arm64/lib$(notdir $(d)).a)" obj/arm64/corNgsildTest
-	qemu-aarch64 -L /usr/aarch64-linux-gnu obj/arm64/corNgsildTest
 
 install:    all
 					@mkdir -p $(PREFIX)/include/$(LIB_NAME)

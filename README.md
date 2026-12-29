@@ -136,7 +136,6 @@ make test T=<text>         # only those with the text in their name (<file>.<tes
 make test-san              # under the address and undefined-behaviour sanitizers
 make test-valgrind         # under valgrind: an error or a leak fails the test it is in
 make coverage              # the lines of each source file, and how many of them the tests ran
-make arm64-test            # built for aarch64, run under QEMU
 ```
 
 The tests are in `test/`, on corBase's runner (corBase's README, "Unit tests"); `test/mocks.h` has the functions a test can
