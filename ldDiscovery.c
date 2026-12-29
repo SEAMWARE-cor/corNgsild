@@ -19,7 +19,10 @@
 // allows approximate counts — § 10.6.2).
 //
 
+#include <stdbool.h>                                    // bool
+#include <stdint.h>                                     // uint64_t
 #include <string.h>                                     // strcmp
+#include <time.h>                                       // clock_gettime
 
 #include "corTree/CorNode.h"                            // CorNode
 #include "corTree/corTreeBuilder.h"                     // corTreeArray, corTreeObject, corTreeString, corTreeInteger, corTreeChildAdd
@@ -122,6 +125,30 @@ static void addAttrType(CorNode* entry, const char* attrName, const char* at)
 
 // -----------------------------------------------------------------------------
 //
+// nowNanos -
+//
+static uint64_t nowNanos(void)
+{
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// registrationExpired - past its expiresAt a registration is invalid (TS 104-175 § 5.2.6.5.3): what it declares is not available
+//
+static bool registrationExpired(LdRegCacheItem* itemP, uint64_t nowNs)
+{
+  return (itemP->expiresAt > 0) && (itemP->expiresAt <= nowNs);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldDiscoveryRegAugmentTypes -
 //
 void ldDiscoveryRegAugmentTypes(CorNode* agg, LdRegCache* cacheP, bool details)
@@ -133,20 +160,18 @@ void ldDiscoveryRegAugmentTypes(CorNode* agg, LdRegCache* cacheP, bool details)
   // registration changed it - a DELETE frees items (drd caught it). Everything taken from an
   // item is COPIED into agg (corTreeString), so nothing outlives the lock.
   //
+  uint64_t nowNs = nowNanos();
+
   ldRegCacheRdLock(cacheP);
   for (LdRegCacheItem* it = cacheP->itemList; it != NULL; it = it->next)
   {
-    // Auxiliary CSRs advertise "possibly available" content like any other —
-    // include them. Mode information only matters for retrieve/update
-    // dispatch, not for what's declared available.
-    (void) it->mode;
+    if (registrationExpired(it, nowNs)) continue;
 
     for (LdRegInfo* ri = it->infoV; ri != NULL; ri = ri->next)
     {
       // Collect the types this RegInfo declares
       for (LdRegEntityInfo* ei = ri->entityInfoV; ei != NULL; ei = ei->next)
       {
-        if (ei->type == NULL) continue;
 
         CorNode* te = typeEntryEnsure(agg, ei->type, details);
 
@@ -180,45 +205,37 @@ void ldDiscoveryRegAugmentAttrs(CorNode* agg, LdRegCache* cacheP, bool details)
   if (agg == NULL || cacheP == NULL) return;
 
   // Under the rdlock - see ldDiscoveryRegAugmentTypes
+  uint64_t nowNs = nowNanos();
+
   ldRegCacheRdLock(cacheP);
   for (LdRegCacheItem* it = cacheP->itemList; it != NULL; it = it->next)
   {
+    if (registrationExpired(it, nowNs)) continue;
+
     for (LdRegInfo* ri = it->infoV; ri != NULL; ri = ri->next)
     {
-      // Gather declared attr IRIs once per RegInfo
-      const char* attrIris[256];
-      const char* attrKinds[256];
-      int         attrN = 0;
+      if (ri->attributeNamesV == NULL)
+        continue;
 
-      // attributeNames carry no Property/Relationship distinction (deprecated
-      // split) — discovery defaults the reported attribute type to "Property".
-      if (ri->attributeNamesV != NULL)
+      for (int a = 0; ri->attributeNamesV[a] != NULL; a++)
       {
-        for (int i = 0; ri->attributeNamesV[i] != NULL && attrN < 256; i++)
-        {
-          attrIris[attrN]  = ri->attributeNamesV[i];
-          attrKinds[attrN] = "Property";
-          attrN++;
-        }
-      }
-
-      // Entity types this RegInfo declares
-      for (int a = 0; a < attrN; a++)
-      {
-        CorNode* ae      = attrEntryEnsure(agg, attrIris[a], details);
+        CorNode* ae = attrEntryEnsure(agg, ri->attributeNamesV[a], details);
 
         if (!details) continue;
 
         CorNode* typeArr = corTreeLookup(ae, "typeNames");
         CorNode* atArr   = corTreeLookup(ae, "attrTypes");
 
+        // Entity types this RegInfo declares
         for (LdRegEntityInfo* ei = ri->entityInfoV; ei != NULL; ei = ei->next)
-          if (ei->type != NULL)
-            stringArrayAddUnique(typeArr, ei->type);
+          stringArrayAddUnique(typeArr, ei->type);
 
-        stringArrayAddUnique(atArr, attrKinds[a]);
+        // attributeNames carry no Property/Relationship distinction (deprecated
+        // split) — discovery defaults the reported attribute type to "Property".
+        stringArrayAddUnique(atArr, "Property");
       }
     }
   }
+
   ldRegCacheUnlock(cacheP);
 }

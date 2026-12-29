@@ -182,6 +182,27 @@ extern int ldSubscriptionNotifyAssembled(LdSubCache* cacheP, LdSubCacheItem* ite
 
 // -----------------------------------------------------------------------------
 //
+// LdNotificationText / ldNotificationText - a notification of itemP with the entities of entityArrayP, as text
+//
+// The entities are as stored, and all of them are the subscription's: no filter is applied but ldNotifyFilterHook. For a sender
+// of its own - the periodic subscriptions' (ldPernotLoop). Everything is allocated in corRest.kalloc. corNgsild.tenantP is the
+// subscription's tenant. Returns false when no entity is left to notify.
+//
+typedef struct LdNotificationText
+{
+  const char* body;
+  const char* contentType;
+  const char* link;          // the Link header of the @context (NULL: none)
+  bool        ctxInBody;     // the @context is in the body: no Link header over HTTP
+  const char* format;        // the Ngsild-Attribute-Format header (NULL: none, the default format)
+} LdNotificationText;
+
+extern bool ldNotificationText(LdSubCacheItem* itemP, CorNode* entityArrayP, LdNotificationText* textP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldSubscriptionUpdateMayMatch - could an update of the entity notify any subscription
 //
 // What a PATCH knows before it reads the entity back: its id, its type and the change report. The

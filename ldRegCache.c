@@ -10,11 +10,13 @@
 //
 #include <stdatomic.h>                                  // _Atomic, atomic_fetch_add_explicit
 #include <regex.h>                                     // regcomp, regfree
+#include <limits.h>                                    // INT_MAX
 #include <stdlib.h>                                    // calloc, free, strdup
 #include <string.h>                                    // strcmp
 #include <time.h>                                      // clock_gettime
 
 #include "corAlloc/corAllocBufferInit.h"               // corAllocBufferInit
+#include "corAlloc/corAllocBufferReset.h"              // corAllocBufferReset
 #include "corTree/CorNode.h"                           // CorNode
 #include "corTree/corTreeClone.h"                      // corTreeClone
 #include "corTree/corTreeFree.h"                       // corTreeFree
@@ -95,8 +97,14 @@ void ldRegCacheProbePending(void)
 
     if (itemP != NULL && itemP->endpoint != NULL && itemP->csourceAlias == NULL)
     {
-      itemP->probedAlias  = ldProbeSourceIdentity(itemP->endpoint, itemP->tenant, 0);
-      itemP->csourceAlias = itemP->probedAlias;   // may be NULL on failure
+      char* aliasP = ldProbeSourceIdentity(itemP->endpoint, itemP->tenant, 0);   // NULL on failure
+      char* noneP  = NULL;
+
+      // Two threads may have asked the same source (a create and a PATCH): the first answer is the item's
+      if ((aliasP != NULL) && (__atomic_compare_exchange_n(&itemP->csourceAlias, &noneP, aliasP, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) == true))
+        itemP->probedAlias = aliasP;
+      else if (aliasP != NULL)
+        free(aliasP);
     }
 
     if (itemP != NULL)
@@ -180,7 +188,7 @@ static LdRegEntityInfo* entityInfoExtract(CorNode* entP)
     return NULL;
 
   char* idVal       = (idP    != NULL && idP->type    == CorString) ? idP->value.s   : NULL;
-  char* idPatternS  = (idPatP != NULL && idPatP->type == CorString) ? idPatP->value.s : NULL;
+  char* idPatternS  = (idVal == NULL && idPatP != NULL && idPatP->type == CorString) ? idPatP->value.s : NULL;   // § 5.2.6.6.2: id before idPattern
 
   LdRegEntityInfo* head = NULL;
   LdRegEntityInfo* tail = NULL;
@@ -409,6 +417,9 @@ LdRegCache* ldRegCacheCreate(void)
 {
   LdRegCache* cacheP = (LdRegCache*) calloc(1, sizeof(LdRegCache));
 
+  if (cacheP == NULL)
+    return NULL;
+
   corAllocBufferInit(&cacheP->alloc, cacheP->allocBuf, sizeof(cacheP->allocBuf), 4096, NULL, "regCache");
   pthread_rwlock_init(&cacheP->lock, NULL);
 
@@ -573,6 +584,19 @@ static void regCountersLoad(LdRegCacheItem* itemP)
 
 // -----------------------------------------------------------------------------
 //
+// msFromNode - a number of milliseconds as an int: INT_MAX for one that is too big, 0 for no number
+//
+static int msFromNode(CorNode* nodeP)
+{
+  double ms = (nodeP->type == CorInt) ? (double) nodeP->value.i : ((nodeP->type == CorFloat) ? nodeP->value.f : 0);
+
+  return (ms >= INT_MAX) ? INT_MAX : ((ms > 0) ? (int) ms : 0);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldRegCacheItemAdd -
 //
 LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc* kaP)
@@ -675,8 +699,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
     CorNode* toP = corTreeLookup(mgmtP, "timeout");
     if (toP != NULL)
     {
-      if (toP->type == CorInt)   itemP->timeoutMs = (int) toP->value.i;
-      else if (toP->type == CorFloat) itemP->timeoutMs = (int) toP->value.f;
+      itemP->timeoutMs = msFromNode(toP);
     }
 
     // management.cooldown (§ 5.2.6.6.6) — after a forward failure, decline
@@ -684,8 +707,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
     CorNode* cdP = corTreeLookup(mgmtP, "cooldown");
     if (cdP != NULL)
     {
-      if (cdP->type == CorInt)       itemP->cooldownMs = (int) cdP->value.i;
-      else if (cdP->type == CorFloat) itemP->cooldownMs = (int) cdP->value.f;
+      itemP->cooldownMs = msFromNode(cdP);
     }
 
     // management.localOnly (§ 5.2.6.6.6, § 8.6) - the source is contacted with a local scope: its own data only
@@ -916,7 +938,7 @@ static const char* regModeName(LdRegMode mode)
 
 
 
-static bool entityInfoMatches(LdRegEntityInfo* eiP, const char* entityId, char** entityTypeV, const char* regId)
+static inline bool entityInfoMatches(LdRegEntityInfo* eiP, const char* entityId, char** entityTypeV, const char* regId)
 {
   if (entityTypeV != NULL && eiP->type != NULL)
   {
@@ -964,12 +986,18 @@ static bool entityInfoMatches(LdRegEntityInfo* eiP, const char* entityId, char**
 //
 // itemMatches - any RegistrationInfo / EntityInfo entry matches?
 //
-static bool itemMatches(LdRegCacheItem* itemP, const char* entityId, char** entityTypeV)
+static inline bool itemMatches(LdRegCacheItem* itemP, const char* entityId, char** entityTypeV)
 {
   const char* regId = (itemP->regId != NULL) ? itemP->regId : "<no id>";
 
   for (LdRegInfo* riP = itemP->infoV; riP != NULL; riP = riP->next)
   {
+    if (riP->entityInfoV == NULL)                         // attributes only: any entity (§ 9.3.3)
+    {
+      COR_T(LdTRegMatch, "%s: MATCH", regId);
+      return true;
+    }
+
     for (LdRegEntityInfo* eiP = riP->entityInfoV; eiP != NULL; eiP = eiP->next)
     {
       if (entityInfoMatches(eiP, entityId, entityTypeV, regId))
@@ -1756,6 +1784,7 @@ void ldRegCacheRelease(LdRegCache* cacheP)
     itemP = nextP;
   }
 
+  corAllocBufferReset(&cacheP->alloc, false);          // the expanded names and the parsed trees of every item
   pthread_rwlock_destroy(&cacheP->lock);
   free(cacheP);
 }

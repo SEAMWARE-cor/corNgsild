@@ -9,11 +9,13 @@
 // Subscription cache operations.
 //
 #include <regex.h>                                     // regcomp, regfree
+#include <limits.h>                                    // INT_MAX
 #include <stdlib.h>                                    // malloc, calloc, free
 #include <string.h>                                    // strcmp, strdup
 
 #include "corLog/corLog.h"                             // COR_RE
 #include "corAlloc/corAllocBufferInit.h"               // corAllocBufferInit
+#include "corAlloc/corAllocBufferReset.h"              // corAllocBufferReset
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
 #include "corTree/CorNode.h"                           // CorNode
@@ -35,6 +37,7 @@
 #include "corNgsild/LdGeoRel.h"                         // ldGeoRelParse
 #include "corNgsild/LdTypeExpr.h"                       // ldTypeExprParse
 #include "corNgsild/ldCheckDateTime.h"                  // ldCheckDateTime, ldIsoToNanoseconds
+#include "corJsonld/corLdDownload.h"                    // corLdContextFromUrl
 #include "corJsonld/corLdExpand.h"                       // corLdExpand, corLdAlreadyExpanded
 #include "corNgsild/ldSubscriptionNotify.h"              // ldTriggerFromString
 #include "corNgsild/ldConformanceDowngrade.h"            // ldConformanceParse
@@ -295,6 +298,9 @@ LdSubCache* ldSubCacheCreate(void)
 {
   LdSubCache* cacheP = (LdSubCache*) calloc(1, sizeof(LdSubCache));
 
+  if (cacheP == NULL)
+    return NULL;
+
   // Initialize persistent allocator for parsed q/scope trees.
   // Initial buffer is inline (1024 bytes); overflow allocates via calloc (4096 chunks).
   corAllocBufferInit(&cacheP->alloc, cacheP->allocBuf, sizeof(cacheP->allocBuf), 4096, NULL, "subCache");
@@ -324,7 +330,6 @@ void ldSubCacheUnlock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_u
 // the wrlock; readers ever only atomic-increment (pin, under rdlock) / decrement
 // (unpin, lock-free after the send).
 //
-static void cacheItemFree(LdSubCacheItem* itemP);   // fwd decl (defined below)
 static void indexAdd(LdSubCache* cacheP, LdSubCacheItem* itemP);       // fwd decl (defined below)
 static void indexRemove(LdSubCache* cacheP, LdSubCacheItem* itemP);    // fwd decl (defined below)
 
@@ -355,7 +360,7 @@ static void cacheReapRetired(LdSubCache* cacheP)
     {
       if (prevP == NULL) cacheP->retiredList = nextP;
       else               prevP->next         = nextP;
-      cacheItemFree(itemP);
+      ldSubCacheItemFree(itemP);
     }
     else
       prevP = itemP;
@@ -369,7 +374,7 @@ static void cacheReapRetired(LdSubCache* cacheP)
 static void cacheItemRetireOrFree(LdSubCache* cacheP, LdSubCacheItem* itemP)
 {
   if (__atomic_load_n(&itemP->refCount, __ATOMIC_SEQ_CST) == 0)
-    cacheItemFree(itemP);
+    ldSubCacheItemFree(itemP);
   else
   {
     itemP->retired = true;
@@ -408,16 +413,34 @@ static const char* riHeaderValue(CorNode* riP, const char* name)
 
 // -----------------------------------------------------------------------------
 //
-// ldSubCacheItemAdd -
+// ldSubContext -
 //
-LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode* qExpr, LdFormat format)
+CorLdContext* ldSubContext(CorNode* subTree, CorAlloc* kaP)
 {
-  if (cacheP == NULL || subTree == NULL)
+  CorNode* urlP = corTreeLookup(subTree, "jsonldContext");
+
+  if ((urlP == NULL) || (urlP->type != CorString))
+    urlP = corTreeLookup(subTree, "_jcResolved");
+
+  CorLdContext* contextP = ((urlP != NULL) && (urlP->type == CorString)) ? corLdContextFromUrl(urlP->value.s, kaP) : NULL;
+
+  return (contextP != NULL) ? contextP : corNgsild.contextP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubCacheItemBuild -
+//
+LdSubCacheItem* ldSubCacheItemBuild(CorNode* subTree, LdQNode* qExpr, LdFormat format, CorAlloc* kaP)
+{
+  if (subTree == NULL)
     return NULL;
 
-  cacheReapRetired(cacheP);   // caller holds the wrlock (or single-threaded at load)
-
   LdSubCacheItem* itemP = (LdSubCacheItem*) calloc(1, sizeof(LdSubCacheItem));
+  if (itemP == NULL)
+    return NULL;
 
   // § 5.2.6.5.2 throttling — guards the coalesce-to-latest dirty set (buffered into
   // by request threads under the cache RDLOCK, drained by the periodic flush).
@@ -442,7 +465,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 
   CorNode* watchedP = corTreeLookup(itemP->subTree, LD_VOCAB_WATCHED_ATTRS);
   itemP->watchedAttrsV = watchedAttrsExtract(watchedP);
-  itemP->watchedDsV    = watchedDatasetSplit(itemP->watchedAttrsV, &cacheP->alloc);  // before the expansion: it is the NAME that expands
+  itemP->watchedDsV    = watchedDatasetSplit(itemP->watchedAttrsV, kaP);  // before the expansion: it is the NAME that expands
 
   // Expand short names in watchedAttrsV — same motivation as notifAttrsV
   // below. JSON-LD value coercion on array entries is intentionally NOT
@@ -465,7 +488,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     {
       if (!corLdAlreadyExpanded(itemP->watchedAttrsV[i]))
         itemP->watchedAttrsV[i] = corLdExpand(corNgsild.contextP, itemP->watchedAttrsV[i],
-                                             &cacheP->alloc, NULL, NULL);
+                                             kaP, NULL, NULL);
     }
   }
 
@@ -480,14 +503,14 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   {
     CorNode* qNodeP = corTreeLookup(itemP->subTree, "q");
     if (qNodeP != NULL && qNodeP->type == CorString)
-      itemP->qExpr = ldQParseStored(qNodeP->value.s, &cacheP->alloc);   // stored resolved - nothing expanded again
+      itemP->qExpr = ldQParseStored(qNodeP->value.s, kaP);   // stored resolved - nothing expanded again
   }
 
   // csf — the Context Source Filter. Only a Context Source Registration
   // Subscription consults it (§ 5.2.6.5.2); parsing it is harmless either way.
   CorNode* csfNodeP = corTreeLookup(itemP->subTree, "csf");
   if (csfNodeP != NULL && csfNodeP->type == CorString)
-    itemP->csfExpr = ldQParse(csfNodeP->value.s, &cacheP->alloc);
+    itemP->csfExpr = ldQParse(csfNodeP->value.s, kaP);
 
   //
   // geoQ: { georel: "near;maxDistance==1000", geometry: "Point", coordinates: "[-3.7,40.4]", geoproperty: "location" }
@@ -501,7 +524,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     CorNode* geopropP = corTreeLookup(geoQP, "geoproperty");
 
     if (georelP != NULL && georelP->type == CorString)
-      itemP->geoRel = ldGeoRelParse(georelP->value.s, &cacheP->alloc);
+      itemP->geoRel = ldGeoRelParse(georelP->value.s, kaP);
 
     if (geomP != NULL && geomP->type == CorString)
       itemP->geoGeometry = geomP->value.s;  // borrowed pointer
@@ -514,7 +537,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
       // [[[lon,lat],...]]) — render it to the JSON-array string that
       // geoMatchFunc/geojsonToGeos expects. Stored in the cache alloc.
       int   len = corJsonFastRenderSize(coordsP) + 1;
-      char* buf = (char*) corAlloc(&cacheP->alloc, len);
+      char* buf = (char*) corAlloc(kaP, len);
       if (buf != NULL)
       {
         corJsonFastRender(coordsP, buf);
@@ -528,7 +551,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
       if ((ldGeopropertyAny(geopropP->value.s) == true) || (corLdAlreadyExpanded(geopropP->value.s)))
         itemP->geoProperty = geopropP->value.s;
       else
-        itemP->geoProperty = corLdExpand(NULL, geopropP->value.s, &cacheP->alloc, NULL, NULL);
+        itemP->geoProperty = corLdExpand(ldSubContext(itemP->subTree, kaP), geopropP->value.s, kaP, NULL, NULL);
     }
     else
     {
@@ -537,13 +560,13 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
       // core context, which rewrites its own terms to their short names. The literal IRI this used to be
       // matches no stored attribute, so a geoQ without geoproperty notified nothing.
       //
-      itemP->geoProperty = corLdExpand(NULL, "location", &cacheP->alloc, NULL, NULL);
+      itemP->geoProperty = corLdExpand(NULL, "location", kaP, NULL, NULL);
     }
   }
 
   CorNode* scopeQP = corTreeLookup(itemP->subTree, "scopeQ");
   if (scopeQP != NULL && scopeQP->type == CorString)
-    itemP->scopeExpr = ldScopeExprParseStored(scopeQP->value.s, &cacheP->alloc);
+    itemP->scopeExpr = ldScopeExprParseStored(scopeQP->value.s, kaP);
 
   CorNode* triggerP = corTreeLookup(itemP->subTree, "notificationTrigger");
   if (triggerP != NULL && triggerP->type == CorArray)
@@ -585,8 +608,11 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   // to cache it rather than silently fabricate defaults for the missing members.
   CorNode* notifP = corTreeLookup(itemP->subTree, LD_VOCAB_NOTIFICATION);
   if (notifP == NULL)
-    COR_RE(NULL, "Corrupted DB: subscription '%s' has no 'notification' (a mandatory member) — refusing to cache it",
-           itemP->subId ? itemP->subId : "?");
+  {
+    COR_E("Corrupted DB: subscription '%s' has no 'notification' (a mandatory member) — refusing to cache it", itemP->subId ? itemP->subId : "?");
+    ldSubCacheItemFree(itemP);
+    return NULL;
+  }
 
   CorNode* endpointP = corTreeLookup(notifP, LD_VOCAB_ENDPOINT);
   CorNode* uriP     = (endpointP != NULL) ? corTreeLookup(endpointP, LD_VOCAB_URI) : NULL;
@@ -630,7 +656,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   {
     double ms = (coolP->type == CorInt) ? (double) coolP->value.i : coolP->value.f;
     if (ms > 0)
-      itemP->cooldownNs = (uint64_t) (ms * 1000000.0);
+      itemP->cooldownNs = (ms < 1e12) ? (uint64_t) (ms * 1000000.0) : 1000000000000000000ULL;   // 1e12 ms: 31 years
   }
 
   // modifiedAt - bumped only by a PATCH: a failure before it runs no cooldown (ldSubInCooldown)
@@ -647,7 +673,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   {
     double ms = (tmoP->type == CorInt) ? (double) tmoP->value.i : tmoP->value.f;
     if (ms > 0)
-      itemP->timeoutMs = (int) ms;
+      itemP->timeoutMs = (ms < INT_MAX) ? (int) ms : INT_MAX;
   }
 
   // § 5.2.6.6.1 endpoint.receiverInfo — KeyValuePair[] forwarded as outbound headers.
@@ -697,7 +723,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     {
       if ((strcmp(itemP->notifAttrsV[i], "*") != 0) && !corLdAlreadyExpanded(itemP->notifAttrsV[i]))
         itemP->notifAttrsV[i] = corLdExpand(corNgsild.contextP, itemP->notifAttrsV[i],
-                                           &cacheP->alloc, NULL, NULL);
+                                           kaP, NULL, NULL);
     }
   }
 
@@ -716,7 +742,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     {
       if (strcmp(v[i], "id") == 0 || strcmp(v[i], "type") == 0 || strcmp(v[i], "scope") == 0) continue;
       if (!corLdAlreadyExpanded(v[i]))
-        v[i] = corLdExpand(corNgsild.contextP, v[i], &cacheP->alloc, NULL, NULL);
+        v[i] = corLdExpand(corNgsild.contextP, v[i], kaP, NULL, NULL);
     }
   }
 
@@ -777,8 +803,11 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   {
     CorNode* formatP = corTreeLookup(notifP, LD_VOCAB_FORMAT);
     if (formatP != NULL && formatP->type != CorString)
-      COR_RE(NULL, "Corrupted DB: subscription '%s' has a non-string 'notification.format' — refusing to cache it",
-             itemP->subId ? itemP->subId : "?");
+    {
+      COR_E("Corrupted DB: subscription '%s' has a non-string 'notification.format' — refusing to cache it", itemP->subId ? itemP->subId : "?");
+      ldSubCacheItemFree(itemP);
+      return NULL;
+    }
     // A subscription notification format is always an entity representation,
     // never a temporal one — temporal=false.
     itemP->format = ldNotificationFormatFromString((formatP != NULL) ? formatP->value.s : NULL);
@@ -823,10 +852,10 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 
     if (ldFormatIsV2(itemP->format) && (itemP->notifAttrsV != NULL))
     {
-      const char* alterationType = corLdExpand(corNgsild.contextP, "alterationType", &cacheP->alloc, NULL, NULL);
-      const char* dateCreated    = corLdExpand(corNgsild.contextP, "dateCreated",    &cacheP->alloc, NULL, NULL);
-      const char* dateModified   = corLdExpand(corNgsild.contextP, "dateModified",   &cacheP->alloc, NULL, NULL);
-      const char* dateDeleted    = corLdExpand(corNgsild.contextP, "dateDeleted",    &cacheP->alloc, NULL, NULL);
+      const char* alterationType = corLdExpand(corNgsild.contextP, "alterationType", kaP, NULL, NULL);
+      const char* dateCreated    = corLdExpand(corNgsild.contextP, "dateCreated",    kaP, NULL, NULL);
+      const char* dateModified   = corLdExpand(corNgsild.contextP, "dateModified",   kaP, NULL, NULL);
+      const char* dateDeleted    = corLdExpand(corNgsild.contextP, "dateDeleted",    kaP, NULL, NULL);
 
       for (int ix = 0; itemP->notifAttrsV[ix] != NULL; ix++)
       {
@@ -845,11 +874,11 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     CorNode* geoP = corTreeLookup(notifP, "geometryProperty");
 
     if (geoP == NULL)    // not a core term: the member's name expanded by the @context
-      geoP = corTreeLookup(notifP, corLdExpand(corNgsild.contextP, "geometryProperty", &cacheP->alloc, NULL, NULL));
+      geoP = corTreeLookup(notifP, corLdExpand(corNgsild.contextP, "geometryProperty", kaP, NULL, NULL));
 
     itemP->geometryProperty = NULL;
     if ((geoP != NULL) && (geoP->type == CorString) && (geoP->value.s[0] != 0))
-      itemP->geometryProperty = corLdAlreadyExpanded(geoP->value.s) ? geoP->value.s : corLdExpand(corNgsild.contextP, geoP->value.s, &cacheP->alloc, NULL, NULL);
+      itemP->geometryProperty = corLdAlreadyExpanded(geoP->value.s) ? geoP->value.s : corLdExpand(ldSubContext(itemP->subTree, kaP), geoP->value.s, kaP, NULL, NULL);
   }
 
   // User-provided `jsonldContext` (the spec-visible field) wins; otherwise a
@@ -875,7 +904,7 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
       if (lt != NULL && gt != NULL && gt > lt + 1)
       {
         int   len = (int) (gt - (lt + 1));
-        char* url = (char*) corAlloc(&cacheP->alloc, len + 1);
+        char* url = (char*) corAlloc(kaP, len + 1);
         if (url != NULL)
         {
           memcpy(url, lt + 1, len);
@@ -992,6 +1021,26 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
     corTreeFree(runNoP);
   }
 
+  return itemP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubCacheItemAdd -
+//
+LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode* qExpr, LdFormat format)
+{
+  if (cacheP == NULL || subTree == NULL)
+    return NULL;
+
+  cacheReapRetired(cacheP);   // caller holds the wrlock (or single-threaded at load)
+
+  LdSubCacheItem* itemP = ldSubCacheItemBuild(subTree, qExpr, format, &cacheP->alloc);
+  if (itemP == NULL)
+    return NULL;
+
   //
   // Append to cache linked list, and into the candidate index
   //
@@ -1046,10 +1095,27 @@ static char* indexKey(char kind, const char* name)
 
 // -----------------------------------------------------------------------------
 //
-// indexEntryAdd - the item under a key (NULL: always a candidate)
+// indexEntryAdd - the item under a key (NULL: always a candidate), once
+//
+// Two of an item's selectors may have the same key ({type A, idPattern 1}, {type A, idPattern 2}). ldSubCacheCandidates
+// counts on each item being at most once under a key. The entries of the item being added are the first of their list.
 //
 static void indexEntryAdd(LdSubCache* cacheP, char* key, LdSubCacheItem* itemP)
 {
+  unsigned int b = (key != NULL) ? indexHash(key) : 0;
+
+  if (key != NULL)
+  {
+    for (LdSubIndexEntry* oldP = cacheP->indexV[b]; (oldP != NULL) && (oldP->itemP == itemP); oldP = oldP->next)
+    {
+      if (strcmp(oldP->key, key) == 0)
+      {
+        free(key);
+        return;
+      }
+    }
+  }
+
   LdSubIndexEntry* entryP = (LdSubIndexEntry*) malloc(sizeof(LdSubIndexEntry));
 
   entryP->key   = key;
@@ -1062,9 +1128,7 @@ static void indexEntryAdd(LdSubCache* cacheP, char* key, LdSubCacheItem* itemP)
   }
   else
   {
-    unsigned int b = indexHash(key);
-
-    entryP->next     = cacheP->indexV[b];
+    entryP->next      = cacheP->indexV[b];
     cacheP->indexV[b] = entryP;
   }
 }
@@ -1315,9 +1379,9 @@ LdSubCacheItem* ldSubCacheItemLookup(LdSubCache* cacheP, const char* subId)
 
 // -----------------------------------------------------------------------------
 //
-// cacheItemFree - free a single cache item and all its resources
+// ldSubCacheItemFree - free a single cache item and all its resources
 //
-static void cacheItemFree(LdSubCacheItem* itemP)
+void ldSubCacheItemFree(LdSubCacheItem* itemP)
 {
   if (itemP->subId != NULL)
     free(itemP->subId);
@@ -1354,9 +1418,7 @@ static void cacheItemFree(LdSubCacheItem* itemP)
   ldThrottleDirtyFree(itemP);
   pthread_mutex_destroy(&itemP->dirtyLock);
 
-  // qExpr, scopeExpr, geoRel were malloc'd by parsers — need recursive free
-  // For now, accept the leak; these are small and the cache lives for the
-  // broker's lifetime. A proper free would need ldQFree, ldScopeExprFree, etc.
+  // The parsed qExpr, csfExpr, scopeExpr, geoRel and the expanded names are in the cache's allocator, freed with the cache
 
   free(itemP);
 }
@@ -1439,7 +1501,7 @@ void ldSubCacheRelease(LdSubCache* cacheP)
   while (itemP != NULL)
   {
     LdSubCacheItem* nextP = itemP->next;
-    cacheItemFree(itemP);
+    ldSubCacheItemFree(itemP);
     itemP = nextP;
   }
 
@@ -1447,7 +1509,7 @@ void ldSubCacheRelease(LdSubCache* cacheP)
   while (itemP != NULL)
   {
     LdSubCacheItem* nextP = itemP->next;
-    cacheItemFree(itemP);
+    ldSubCacheItemFree(itemP);
     itemP = nextP;
   }
 
@@ -1465,6 +1527,7 @@ void ldSubCacheRelease(LdSubCache* cacheP)
     }
   }
 
+  corAllocBufferReset(&cacheP->alloc, false);          // the parsed trees (q, scopeQ, geoQ, ...) of every item
   pthread_rwlock_destroy(&cacheP->lock);
   free(cacheP);
 }
@@ -1517,10 +1580,12 @@ void ldSubRunStateApply(LdSubCacheItem* itemP, LdSubRunState* stateP)
 //
 bool ldSubInCooldown(LdSubCacheItem* itemP, uint64_t now)
 {
-  if ((itemP->lastFailure == 0) || (itemP->lastFailure < itemP->modifiedAt))
+  uint64_t lastFailure = __atomic_load_n(&itemP->lastFailure, __ATOMIC_RELAXED);   // another thread may be notifying it
+
+  if ((lastFailure == 0) || (lastFailure < itemP->modifiedAt))
     return false;
 
   uint64_t cool = (itemP->cooldownNs != 0) ? itemP->cooldownNs : ldDefaultCooldownNs;
 
-  return itemP->lastFailure + cool > now;
+  return (now < lastFailure) || (now - lastFailure < cool);
 }

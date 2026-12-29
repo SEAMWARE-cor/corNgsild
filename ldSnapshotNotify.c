@@ -21,6 +21,7 @@
 #include "corTree/corTreeLookup.h"                       // corTreeLookup
 #include "corTree/corTreeClone.h"                        // corTreeClone
 #include "corJson/corJsonRender.h"                       // corJsonFastRender
+#include "corJson/corJsonRenderSize.h"                   // corJsonFastRenderSize
 
 #include "corRest/CorRestState.h"                          // corRest
 #include "corRest/corRestClient.h"                         // CorRestClientRequest, corRestClientSend, corRestClientRequestInit/Header/Body/Timeout
@@ -29,6 +30,7 @@
 #include "corNgsild/LdSnapshotCache.h"                    // LdSnapshotCacheItem
 #include "corNgsild/ldIdGenerate.h"                       // ldIdGenerate
 #include "corNgsild/CorNgsild.h"                          // corNgsild
+#include "corNgsild/ldTermId.h"                           // ldNodeRename
 #include "corNgsild/ldTenantHeader.h"                     // ldTenantHeaderAdd
 #include "corNgsild/ldReceiverInfoHeaders.h"           // ldReceiverInfoHeadersAdd
 #include "corNgsild/ldSnapshotNotify.h"                   // Own interface
@@ -87,8 +89,17 @@ void ldSnapshotNotify(LdSnapshotCacheItem* itemP, bool deleted)
   if (detailsP != NULL)
     corTreeChildAdd(notifP, corTreeClone(corRest.kallocP, detailsP));
 
-  // Render to JSON.
-  char* body = (char*) corAlloc(&corRest.kalloc, 8192);
+  // ... and those of the temporal queries: snapshotTemporalQueriesDetails in the Snapshot, temporalSnapshotQueriesDetails here
+  CorNode* temporalP = corTreeLookup(itemP->tree, "snapshotTemporalQueriesDetails");
+  if (temporalP != NULL)
+  {
+    temporalP = corTreeClone(corRest.kallocP, temporalP);
+    ldNodeRename(temporalP, "temporalSnapshotQueriesDetails");
+    corTreeChildAdd(notifP, temporalP);
+  }
+
+  // Render to JSON - one result per query: as long as the queries are many
+  char* body = (char*) corAlloc(&corRest.kalloc, corJsonFastRenderSize(notifP) + 1);
   corJsonFastRender(notifP, body);
 
   // POST.

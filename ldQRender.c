@@ -154,6 +154,8 @@ static const char* storageEncode(const char* iri, CorAlloc* allocP)
 //
 // ldCompactOrEncode - compact an IRI against the @context, URL-encode if uncompactable
 //
+// For a URL (qGrammarOnly false) a short name is encoded too when it needs to be: @vocab makes a name of anything.
+//
 const char* ldCompactOrEncode(const char* iri, CorLdContext* contextP, CorAlloc* allocP, bool qGrammarOnly)
 {
   // The STORED form of a q (ldQRenderStored, see storageEncode)
@@ -178,6 +180,10 @@ const char* ldCompactOrEncode(const char* iri, CorLdContext* contextP, CorAlloc*
       if (isQGrammarChar((unsigned char) *p))
         return urlEncode(compacted, allocP, qGrammarOnly);
     }
+
+    // ... or, in a URL, with what a URL cannot carry
+    if ((qGrammarOnly == false) && (compacted[strspn(compacted, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_~:")] != 0))
+      return urlEncode(compacted, allocP, false);
 
     return compacted;
   }
