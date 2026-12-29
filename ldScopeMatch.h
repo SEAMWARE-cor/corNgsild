@@ -41,7 +41,8 @@ extern bool ldScopePatternMatch(const char* pattern, const char* value);
 //   /Madrid/+/#          -> ^/Madrid/[^/]+(/.*)?$      (wildcard + multi-level)
 //   /#                   -> .+                          (any non-empty scope)
 //
-// Returns the number of bytes written (excluding NUL).
+// Returns the number of bytes written (excluding NUL) - or -1 if the buffer is too small for the
+// regex: buf then holds one that matches no Scope ("$."), never the first half of it.
 //
 extern int ldScopeToRegex(const char* pattern, char* buf, int bufSize);
 

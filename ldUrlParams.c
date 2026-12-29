@@ -123,6 +123,27 @@ __thread CorNgsild corNgsildFallback;
 //
 // -----------------------------------------------------------------------------
 //
+// linkParamsEnd - where the parameters of a link of a Link header end: at the ',' before the next link or at the end
+//
+static char* linkParamsEnd(char* p)
+{
+  bool quoted = false;
+
+  for ( ; *p != 0; p++)
+  {
+    if (*p == '"')
+      quoted = !quoted;
+    else if ((*p == ',') && (quoted == false))
+      break;
+  }
+
+  return p;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldContextResolve - resolve @context from Link header or fall back to core context
 //
 // Called lazily for GET requests (no payload -> parseHook didn't set contextP).
@@ -162,9 +183,24 @@ bool ldContextResolve(void)
     if (strcasecmp(corRest.in.httpHeaderV[i].key, "Link") == 0 &&
         strstr(corRest.in.httpHeaderV[i].value, "json-ld#context") != NULL)
     {
-      char* hdr   = corRest.in.httpHeaderV[i].value;
-      char* start = strchr(hdr, '<');
-      char* end   = (start != NULL) ? strchr(start, '>') : NULL;
+      char* start = NULL;
+      char* end   = NULL;
+
+      //
+      // RFC 8288 § 3: several links, separated by commas - the one whose parameters say json-ld#context
+      //
+      for (char* p = corRest.in.httpHeaderV[i].value; (start = strchr(p, '<')) != NULL; )
+      {
+        end = strchr(start, '>');
+        if (end == NULL)
+          break;
+
+        const char* marker = strstr(end, "json-ld#context");
+
+        p = linkParamsEnd(&end[1]);
+        if ((*p == 0) || ((marker != NULL) && (marker < p)))
+          break;
+      }
 
       //
       // Syntax first, and UNCONDITIONALLY - a malformed header is a malformed
@@ -995,7 +1031,7 @@ void ldParamHook(const char* name, const char* value)
   {
     corNgsild.orderBy = (char*) value;
 
-    // Parse orderBy: "attr1;desc,attr2" → array of LdOrderTerm
+    // Parse orderBy: "attr1;desc,attr2" → array of LdOrderTerm. What § 7.6.2.3's grammar has no rule for is a 400
     // Count terms first
     int count = 1;
     for (const char* p = value; *p; p++)
@@ -1007,8 +1043,7 @@ void ldParamHook(const char* name, const char* value)
     char* copy = (char*) corAlloc(faP, strlen(value) + 1);
     strcpy(copy, value);
 
-    char* saveptr = NULL;
-    for (char* tok = strtok_r(copy, ",", &saveptr); tok != NULL; tok = strtok_r(NULL, ",", &saveptr))
+    for (char* tok = strsep(&copy, ","); tok != NULL; tok = strsep(&copy, ","))
     {
       // Each token: "attrName" or "attrName;<dir>" where <dir> is one of
       // asc / desc / dist-asc / dist-desc. The two "dist-*" forms (§ 7.6.2.2)
@@ -1025,6 +1060,12 @@ void ldParamHook(const char* name, const char* value)
         else if (strcmp(dirStr, "asc")       == 0)   dir = LdOrderAsc;
         else if (strcmp(dirStr, "dist-asc")  == 0) { dir = LdOrderAsc;  byDistance = true; }
         else if (strcmp(dirStr, "dist-desc") == 0) { dir = LdOrderDesc; byDistance = true; }
+        else
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid orderBy",
+                  "direction '%s' in orderBy - it is asc, desc, dist-asc or dist-desc (§ 7.6.2.3)", dirStr);
+          return;
+        }
       }
 
       // § 7.6.2.3 trailing path: "attr[member]" / "attr[a.b]" addresses a
@@ -1039,7 +1080,7 @@ void ldParamHook(const char* name, const char* value)
       if (lbr != NULL)
       {
         size_t last = strlen(tok) - 1;
-        if (tok[last] != ']' || lbr == tok || lbr[1] == ']')
+        if (tok[last] != ']' || lbr == tok || lbr[1] == ']' || lbr[1] == '.' || tok[last - 1] == '.' || strstr(lbr, "..") != NULL)
         {
           ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid orderBy",
                   "malformed trailing path in orderBy term '%s' (§ 7.6.2.3)", tok);
@@ -1057,6 +1098,12 @@ void ldParamHook(const char* name, const char* value)
         for (char* m = strtok_r(inner, ".", &vsave); m != NULL; m = strtok_r(NULL, ".", &vsave))
           valuePathV[valuePathN++] = m;
         valuePathV[valuePathN] = NULL;
+      }
+
+      if ((tok[0] == 0) || (tok[0] == '.') || (tok[strlen(tok) - 1] == '.') || (strstr(tok, "..") != NULL))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid orderBy", "empty attribute name in orderBy (§ 7.6.2.3)");
+        return;
       }
 
       terms[ix].attrName   = tok;  // expanded later in ldExpandParams

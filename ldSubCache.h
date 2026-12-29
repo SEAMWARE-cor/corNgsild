@@ -13,6 +13,7 @@
 //
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corTree/CorNode.h"                            // CorNode
+#include "corJsonld/CorLdContext.h"                     // CorLdContext
 #include "corNgsild/LdSubCache.h"                      // LdSubCache, LdSubCacheItem
 
 
@@ -55,6 +56,29 @@ extern void ldSubCacheItemUnpin(LdSubCacheItem* itemP);
 //         Pass LdFormatUnset to have it derived from the subTree (cache-reload path).
 //
 extern LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode* qExpr, LdFormat format);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubCacheItemBuild / ldSubCacheItemFree - an item that is in no cache
+//
+// As ldSubCacheItemAdd, without the cache: what is parsed out of the subscription is allocated in kaP, which must live as
+// long as the item. A periodic subscription's item (LdPernotItem.subP) says how its notifications are rendered.
+//
+extern LdSubCacheItem* ldSubCacheItemBuild(CorNode* subTree, LdQNode* qExpr, LdFormat format, CorAlloc* kaP);
+extern void            ldSubCacheItemFree(LdSubCacheItem* itemP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldSubContext - the @context a subscription's names are expanded with
+//
+// Its own (jsonldContext, or the one it was created with: _jcResolved) - after a restart, and in a PATCH that has another
+// @context, it is the only one that knows them. Without one: the request's.
+//
+extern CorLdContext* ldSubContext(CorNode* subTree, CorAlloc* kaP);
 
 
 

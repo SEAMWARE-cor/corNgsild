@@ -14,9 +14,8 @@
 // routines, not here.
 //
 #include <stdbool.h>                                     // bool
-#include <stdint.h>                                      // uint64_t
+#include <stdint.h>                                      // int64_t
 #include <string.h>                                      // strcmp
-#include <regex.h>                                       // regcomp, regfree
 
 #include "corBase/corLibLog.h"                         // COR_LIB_*
 #include "corBase/corUriHasUserinfo.h"                  // corUriHasUserinfo
@@ -39,6 +38,8 @@
 #include "corNgsild/ldCheckRegistration.h"                // Own interface
 #include "corNgsild/ldTraceLevels.h"                      // LdTCheckReg
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
+#include "corNgsild/ldConformanceDowngrade.h"             // ldConformanceParse
+#include "corNgsild/ldHeaderIsTransport.h"                // ldHeaderValid
 #include "corNgsild/ldNotifyTransport.h"                  // ldNotifyIsHttp
 
 
@@ -88,6 +89,11 @@ static bool checkEntityInfo(CorNode* entP)
     for (CorNode* tP = typeP->value.head; tP != NULL; tP = tP->next)
     {
       STRING_CHECK(tP, "Invalid Registration", "'entities[].type' array items must be strings");
+      if (tP->value.s[0] == 0)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration", "'entities[].type' must not be empty");
+        return false;
+      }
     }
   }
   else
@@ -140,7 +146,11 @@ static bool checkStringArrayNonEmpty(CorNode* arrP, const char* fieldName)
     return false;
   }
 
-  EMPTY_ARRAY_CHECK(arrP, "'information[].attributeNames' must not be empty");
+  if (arrP->value.head == NULL)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Empty Array", "'information[].%s' must not be empty", fieldName);
+    return false;
+  }
 
   for (CorNode* sP = arrP->value.head; sP != NULL; sP = sP->next)
   {
@@ -376,6 +386,13 @@ static bool checkContextSourceInfo(CorNode* arrP)
     STRING_CHECK(keyP,   "Invalid Registration", "'contextSourceInfo.key' must be a string");
     STRING_CHECK(valueP, "Invalid Registration", "'contextSourceInfo.value' must be a string");
 
+    if (ldHeaderValid(keyP->value.s, valueP->value.s) == false)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
+              "'contextSourceInfo': a key is the name of an HTTP header, and its value has no control characters");
+      return false;
+    }
+
     // Well-known keys — § 9.5.2
     if (strcmp(keyP->value.s, "accept") == 0 || strcmp(keyP->value.s, "contentType") == 0)
     {
@@ -388,6 +405,22 @@ static bool checkContextSourceInfo(CorNode* arrP)
         return false;
       }
     }
+    else if (strcmp(keyP->value.s, "ngsildConformance") == 0)
+    {
+      if (ldConformanceParse(valueP->value.s, NULL, NULL) == false)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration", "contextSourceInfo 'ngsildConformance' must be a 'major.minor' version");
+        return false;
+      }
+    }
+    else if (strcmp(keyP->value.s, "jsonldContext") == 0)
+    {
+      if ((strncmp(valueP->value.s, "http://", 7) != 0) && (strncmp(valueP->value.s, "https://", 8) != 0))
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration", "contextSourceInfo 'jsonldContext' must be an http(s) URL");
+        return false;
+      }
+    }
   }
 
   return true;
@@ -397,64 +430,62 @@ static bool checkContextSourceInfo(CorNode* arrP)
 
 // -----------------------------------------------------------------------------
 //
-// isIsoDuration - shape-check an ISO 8601 duration string
+// isIsoDuration - is it an ISO 8601 duration?
 //
-// Accepted shape:  P[nY][nM][nW][nD][T[nH][nM][nS]]
-// At least one designator after P (or after T if no date part) is required.
-// We don't enforce ordering of date components beyond P-prefix and T-split,
-// nor numeric ranges — that's the renderer's job.
+//   P[nY][nM][nW][nD][T[nH][nM][nS]]
+//
+// At least one component, and at least one after a T. The components come in that order, each at most once, and only
+// the last one may have a fraction. The ranges of the numbers are not checked (PT36H is 36 hours).
 //
 static bool isIsoDuration(const char* s)
 {
-  if (s == NULL || s[0] != 'P')
+  if (s[0] != 'P')
     return false;
 
-  const char* p             = s + 1;
-  bool        sawComponent  = false;
-  bool        inTime        = false;
+  const char* p        = s + 1;
+  const char* unitV    = "YMWD";                      // the designators that can still come
+  bool        inTime   = false;
+  bool        any      = false;                       // a component since the P or the T
+  bool        fraction = false;
 
   while (*p != 0)
   {
     if (*p == 'T')
     {
-      // 'T' must appear at most once and split date / time parts
-      if (inTime) return false;
+      if (inTime)
+        return false;
       inTime = true;
+      unitV  = "HMS";
+      any    = false;
       p++;
-      // 'T' alone (no time components after) is invalid
-      if (*p == 0) return false;
       continue;
     }
 
-    // Numeric run
-    if (*p < '0' || *p > '9')
+    if (fraction || (*p < '0') || (*p > '9'))
       return false;
-    while (*p >= '0' && *p <= '9')
+    while ((*p >= '0') && (*p <= '9'))
       p++;
 
-    // Optional fraction (S only — but we don't enforce that, just shape)
-    if (*p == '.' || *p == ',')
+    if ((*p == '.') || (*p == ','))
     {
       p++;
-      if (*p < '0' || *p > '9') return false;
-      while (*p >= '0' && *p <= '9')
+      if ((*p < '0') || (*p > '9'))
+        return false;
+      while ((*p >= '0') && (*p <= '9'))
         p++;
+      fraction = true;
     }
 
-    // Designator letter
-    if (inTime)
-    {
-      if (*p != 'H' && *p != 'M' && *p != 'S') return false;
-    }
-    else
-    {
-      if (*p != 'Y' && *p != 'M' && *p != 'W' && *p != 'D') return false;
-    }
+    const char* unitP = (*p != 0) ? strchr(unitV, *p) : NULL;
+    if (unitP == NULL)
+      return false;
+
+    unitV = unitP + 1;
+    any   = true;
     p++;
-    sawComponent = true;
   }
 
-  return sawComponent;
+  return any;
 }
 
 
@@ -542,7 +573,7 @@ static bool checkTimeInterval(CorNode* tiP, const char* fieldName, bool complete
 
 // -----------------------------------------------------------------------------
 //
-// checkScope - validate scope: string or array of strings
+// checkScope - validate scope: string or array of strings - scopeQ wildcards (/a/#) are accepted
 //
 static bool checkScope(CorNode* scopeP)
 {
@@ -957,8 +988,8 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
     // expiresAt that has since elapsed rides along in the merged document and
     // must NOT be re-rejected — a registration has no 'expired' status and is
     // not auto-removed, so an unrelated PATCH of a TTL-elapsed reg must still go.
-    uint64_t expiresNs = ldIsoToNanoseconds(expiresAtP->value.s);
-    if (!merged && expiresNs > 0 && expiresNs < corRest.requestStartTime)
+    // (Signed: a time before 1970 is negative.)
+    if (!merged && ldIsoToNanoseconds(expiresAtP->value.s) < (int64_t) corRest.requestStartTime)
     {
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration",
               "'expiresAt' must be a DateTime in the future");
@@ -994,6 +1025,12 @@ bool ldCheckRegistration(CorNode* regP, LdOp op, bool merged, CorAlloc* faP)
   NONEMPTY_STRING(registrationNameP, "registrationName");
   NONEMPTY_STRING(csourceAliasP,     "contextSourceAlias");
   NONEMPTY_STRING(tenantP,           "tenant");
+
+  if ((tenantP != NULL) && (ldHeaderValid("NGSILD-Tenant", tenantP->value.s) == false))   // sent in that header
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Registration", "'tenant' must not have control characters");
+    return false;
+  }
 
   #undef NONEMPTY_STRING
 

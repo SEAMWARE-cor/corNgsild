@@ -25,7 +25,7 @@
 // the list of aggregation methods (e.g. ["avg","sum","min","max","count"]),
 // the bucket duration in nanoseconds, and the window start/end (epoch ns;
 // endNs = 0 means "use the latest sample observed in any attribute"), and
-// rewrites each Property attribute to:
+// rewrites each Property and Relationship attribute to:
 //
 //   "<attr>": {
 //     "type": "Property",
@@ -33,9 +33,8 @@
 //     ...
 //   }
 //
-// Non-numeric attrs (Relationship, LanguageProperty, …) are left untouched
-// — only Property values can be aggregated in this slice. Empty buckets are
-// omitted from the output.
+// - one such object per datasetId, in an array, if the attribute has several. The other attribute types are left
+// untouched. Empty buckets are omitted from the output.
 //
 // timeProp picks which timestamp axis is used for bucketing: "observedAt"
 // (default), "modifiedAt", or "createdAt".

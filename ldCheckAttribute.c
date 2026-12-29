@@ -99,6 +99,36 @@ static const char* valueKeyForType(LdAttrType attrType)
 
 // -----------------------------------------------------------------------------
 //
+// checkDateTimeMember - observedAt and expiresAt: a DateTime (§ 5.2.2.4), or the NGSI-LD Null that removes the member
+//
+// The NGSI-LD Null is for the fragments of a merge or an update only (§ 5.4.1); its removal is applied downstream.
+//
+static bool checkDateTimeMember(CorNode* attrP, CorNode* memberP, bool nullAllowed)
+{
+  const char* title = (ldTermId(memberP) == CorTermExpiresAt) ? "Invalid expiresAt" : "Invalid observedAt";
+
+  if (memberP->type != CorString)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, title, "Attribute '%s': '%s' must be a string", attrP->name, memberP->name);
+    return false;
+  }
+
+  if ((nullAllowed == true) && (strcmp(memberP->value.s, LD_VOCAB_NGSILD_NULL) == 0))
+    return true;
+
+  if (ldCheckDateTime(memberP->value.s, NULL) == false)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, title, "Attribute '%s': '%s' is not a valid ISO 8601 DateTime: '%s'", attrP->name, memberP->name, memberP->value.s);
+    return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // checkPartialSubAttrs - validate structural sub-attributes on a type-less fragment
 //
 // A partial update (Merge Entity / Partial Attribute Update) may carry a fragment
@@ -109,34 +139,21 @@ static const char* valueKeyForType(LdAttrType attrType)
 // of the attribute type must still be validated here. Otherwise an invalid value
 // (e.g. a non-DateTime observedAt) grafts unchecked onto the stored instance and
 // is silently coerced (a bad observedAt became 1970-01-01T00:00:00Z).
-//   § 5.2.4 observedAt is a DateTime · § 5.2.6.4.3 unitCode is a string ·
+//   § 5.2.4 observedAt and expiresAt are DateTimes · § 5.2.6.4.3 unitCode is a string ·
 //   datasetId is a URI string.
 //
 static bool checkPartialSubAttrs(CorNode* attrP, bool nullAllowed)
 {
   CorNode* observedAtP = corTreeLookup(attrP, LD_VOCAB_OBSERVED_AT);
-  CorNode* unitCodeP  = corTreeLookup(attrP, LD_VOCAB_UNIT_CODE);
-  CorNode* datasetIdP = corTreeLookup(attrP, LD_VOCAB_DATASET_ID);
+  CorNode* expiresAtP  = corTreeLookup(attrP, LD_VOCAB_EXPIRES_AT);
+  CorNode* unitCodeP   = corTreeLookup(attrP, LD_VOCAB_UNIT_CODE);
+  CorNode* datasetIdP  = corTreeLookup(attrP, LD_VOCAB_DATASET_ID);
 
-  if (observedAtP != NULL)
-  {
-    if (observedAtP->type != CorString)
-    {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid observedAt", "Attribute '%s': 'observedAt' must be a string", attrP->name);
-      return false;
-    }
-    // § 5.4.1 — in a merge/update fragment the NGSI-LD Null marker on observedAt
-    // removes the sub-attribute; accept it without the DateTime shape check (the
-    // removal is applied downstream, as for any other sub-attribute).
-    if (!(nullAllowed && strcmp(observedAtP->value.s, LD_VOCAB_NGSILD_NULL) == 0))
-    {
-      if (!ldCheckDateTime(observedAtP->value.s, NULL))
-      {
-        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid observedAt", "Attribute '%s': 'observedAt' is not a valid ISO 8601 DateTime: '%s'", attrP->name, observedAtP->value.s);
-        return false;
-      }
-    }
-  }
+  if ((observedAtP != NULL) && (checkDateTimeMember(attrP, observedAtP, nullAllowed) == false))
+    return false;
+
+  if ((expiresAtP != NULL) && (checkDateTimeMember(attrP, expiresAtP, nullAllowed) == false))
+    return false;
 
   if ((unitCodeP != NULL) && (unitCodeP->type != CorString))
   {
@@ -172,6 +189,58 @@ static bool checkPartialSubAttrs(CorNode* attrP, bool nullAllowed)
 static bool isValueKey(CorNode* nodeP)
 {
   return (ldTermClass[ldTermId(nodeP)] & LD_TC_VALUE_KEY) != 0;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// stringOrStrings - String or String[]
+//
+static bool stringOrStrings(CorNode* nodeP)
+{
+  if (nodeP->type == CorString)
+    return true;
+
+  if (nodeP->type != CorArray)
+    return false;
+
+  for (CorNode* itemP = nodeP->value.head; itemP != NULL; itemP = itemP->next)
+  {
+    if (itemP->type != CorString)
+      return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// nullInside - the first member, at any depth of a value, that is the NGSI-LD Null (NULL: there is none)
+//
+// What a JSON-LD value object holds is opaque: a JSON literal's null is data.
+//
+static CorNode* nullInside(CorNode* containerP)
+{
+  if ((containerP->type == CorObject) && (corLdValueObjectIs(containerP) == true))
+    return NULL;
+
+  for (CorNode* childP = containerP->value.head; childP != NULL; childP = childP->next)
+  {
+    if ((childP->type == CorObject) || (childP->type == CorArray))
+    {
+      CorNode* foundP = nullInside(childP);
+
+      if (foundP != NULL)
+        return foundP;
+    }
+    else if ((containerP->type == CorObject) && (childP->type == CorString) && (strcmp(childP->value.s, LD_VOCAB_NGSILD_NULL) == 0))
+      return childP;
+  }
+
+  return NULL;
 }
 
 
@@ -280,6 +349,118 @@ static bool checkObjectList(CorNode* listP)
 
 // -----------------------------------------------------------------------------
 //
+// ldCheckAttributeInstances -
+//
+bool ldCheckAttributeInstances(CorNode* arrayP, LdOp op, LdAttrType attrTypeFromDb, CorAlloc* faP)
+{
+  if (arrayP->value.head == NULL)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Multi-attribute '%s' must not be an empty array", arrayP->name);
+    return false;
+  }
+
+  for (CorNode* instP = arrayP->value.head; instP != NULL; instP = instP->next)
+  {
+    if (instP->type != CorObject)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Multi-attribute '%s': each instance must be a JSON object", arrayP->name);
+      return false;
+    }
+  }
+
+  // § 5.2.6.4.3 / § 8.5 — a single submitted multi-instance attribute must
+  // have at most ONE default instance (no datasetId) and UNIQUE datasetIds.
+  // (The § 8.5.3 tiebreaker is for conflicting instances assembled from
+  // multiple Context Sources, not a single local write — so a conflicting
+  // single payload is rejected, not resolved.)
+  bool defaultFound = false;
+  for (CorNode* instP = arrayP->value.head; instP != NULL; instP = instP->next)
+  {
+    CorNode* dsP = corTreeLookup(instP, "datasetId");
+
+    if (dsP == NULL)
+    {
+      if (defaultFound == true)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Attribute '%s': more than one instance without a datasetId", arrayP->name);
+        return false;
+      }
+      defaultFound = true;
+    }
+    else if (dsP->type == CorString)
+    {
+      // Duplicate datasetId among earlier instances of the same attribute?
+      // (full datasetId URI validation is done by ldCheckAttribute below)
+      for (CorNode* otherP = arrayP->value.head; otherP != instP; otherP = otherP->next)
+      {
+        CorNode* otherDsP = corTreeLookup(otherP, "datasetId");
+        if ((otherDsP != NULL) && (otherDsP->type == CorString) && (strcmp(otherDsP->value.s, dsP->value.s) == 0))
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Attribute '%s': duplicate datasetId '%s'", arrayP->name, dsP->value.s);
+          return false;
+        }
+      }
+    }
+  }
+
+  for (CorNode* instP = arrayP->value.head; instP != NULL; instP = instP->next)
+  {
+    ldNodeRename(instP, arrayP->name);
+    if (ldCheckAttribute(instP, op, attrTypeFromDb, faP) == false)
+      return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// checkSubAttribute - a member of an Attribute that is none of its own (ldAttrMember.h)
+//
+static bool checkSubAttribute(CorNode* attrP, CorNode* subP, LdOp op, bool nullAllowed, CorAlloc* faP)
+{
+  //
+  // id cannot name a sub-attribute: the core @context maps it to the JSON-LD keyword @id - expanded, the
+  // "sub-attribute" would be the node's identifier, not a Property of it. A term of the request's @context
+  // aliasing @id arrives here as "@id".
+  //
+  if ((ldTermId(subP) == CorTermId) || (strcmp(subP->name, "@id") == 0))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Member",
+            "Attribute '%s' has a member '%s' - id is the Entity's identifier (JSON-LD @id), it cannot name a sub-attribute", attrP->name, subP->name);
+    return false;
+  }
+
+  // § 5.2.2.3: no name starts with '@' - so no JSON-LD keyword (@value, @graph, ...) names one
+  if (subP->name[0] == '@')
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Member",
+            "Attribute '%s': the JSON-LD keyword '%s' cannot be the name of a sub-attribute", attrP->name, subP->name);
+    return false;
+  }
+
+  if (subP->type == CorObject)
+    return ldCheckAttribute(subP, op, LdAttrNone, faP);
+
+  if (subP->type == CorArray)
+    return ldCheckAttributeInstances(subP, op, LdAttrNone, faP);
+
+  // The NGSI-LD Null as the whole sub-attribute deletes it (§ 5.4.1, concise) - where there is something to delete
+  if ((nullAllowed == false) && (subP->type == CorString) && (strcmp(subP->value.s, LD_VOCAB_NGSILD_NULL) == 0))
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Value", "'urn:ngsi-ld:null' is not allowed as the value of attribute '%s'", subP->name);
+    return false;
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldCheckAttribute -
 //
 bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAlloc* faP)
@@ -352,7 +533,18 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
   // must be validated, or an invalid value grafts unchecked onto the stored
   // instance.
   if (attrType == LdAttrNone)
-    return checkPartialSubAttrs(attrP, nullAllowed);
+  {
+    if (checkPartialSubAttrs(attrP, nullAllowed) == false)
+      return false;
+
+    for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
+    {
+      if ((ldAttrMemberOf(childP) == 0) && (checkSubAttribute(attrP, childP, op, nullAllowed, faP) == false))
+        return false;
+    }
+
+    return true;
+  }
 
   // Step 3: Check required value field and validate it
   const char*  expectedKey    = valueKeyForType(attrType);
@@ -511,7 +703,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
     break;
 
   case LdAttrVocabProperty:
-    if (valueNodeP->type != CorString && valueNodeP->type != CorArray)
+    if (stringOrStrings(valueNodeP) == false)
     {
       ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid VocabProperty", "VocabProperty '%s': 'vocab' must be a string or array of strings", attrP->name);
       return false;
@@ -550,6 +742,21 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
     break;
 
   case LdAttrProperty:
+    //
+    // § 8.2.3: the NGSI-LD Null as the value of a member inside the JSON object that is the value - a merge only,
+    // where it removes that member (§ 8.4.3)
+    //
+    if ((mergeOp == false) && ((valueNodeP->type == CorObject) || (valueNodeP->type == CorArray)))
+    {
+      CorNode* nullP = nullInside(valueNodeP);
+
+      if (nullP != NULL)
+      {
+        ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Value", "'urn:ngsi-ld:null' is not allowed inside the value of attribute '%s' (member '%s')", attrP->name, nullP->name);
+        return false;
+      }
+    }
+
     // A Property value may be a JSON-LD typed value { "@type":…, "@value":… }.
     // corJsonld owns its structural rules; NGSI-LD owns the datatype semantics
     // (e.g. @type:DateTime ⇒ @value must be a valid ISO 8601 DateTime).
@@ -623,26 +830,14 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
         return false;
       }
 
-      if (ldTermId(childP) == CorTermObservedAt)
+      CorTerm term = ldTermId(childP);
+
+      if ((term == CorTermObservedAt) || (term == CorTermExpiresAt))
       {
-        if (childP->type != CorString)
-        {
-          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid observedAt", "Attribute '%s': 'observedAt' must be a string", attrP->name);
+        if (checkDateTimeMember(attrP, childP, nullAllowed) == false)
           return false;
-        }
-        // § 5.4.1: in a merge/update fragment the NGSI-LD Null marker on
-        // observedAt removes the sub-attribute — accept it without running the
-        // DateTime shape check (the removal is applied downstream).
-        if (!(nullAllowed && strcmp(childP->value.s, LD_VOCAB_NGSILD_NULL) == 0))
-        {
-          if (!ldCheckDateTime(childP->value.s, NULL))
-          {
-            ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid observedAt", "Attribute '%s': 'observedAt' is not a valid ISO 8601 DateTime: '%s'", attrP->name, childP->value.s);
-            return false;
-          }
-        }
       }
-      else if (ldTermId(childP) == CorTermUnitCode)
+      else if (term == CorTermUnitCode)
       {
         if (childP->type != CorString)
         {
@@ -650,7 +845,7 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
           return false;
         }
       }
-      else if (ldTermId(childP) == CorTermDatasetId)
+      else if (term == CorTermDatasetId)
       {
         if (childP->type != CorString)
         {
@@ -665,7 +860,15 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
         }
         URI_CHECK(childP->value.s);
       }
-      else if (ldTermId(childP) == CorTermValueType)
+      else if (term == CorTermObjectType)
+      {
+        if (stringOrStrings(childP) == false)
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid objectType", "Attribute '%s': 'objectType' must be a string or an array of strings", attrP->name);
+          return false;
+        }
+      }
+      else if (term == CorTermValueType)
       {
         if (childP->type != CorString)
         {
@@ -692,24 +895,8 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
       continue;  // Core term handled -- skip sub-attribute recursion
     }
 
-    //
-    // id cannot name a sub-attribute: the core @context maps it to the JSON-LD keyword @id - expanded, the
-    // "sub-attribute" would be the node's identifier, not a Property of it. A term of the request's @context
-    // aliasing @id arrives here as "@id".
-    //
-    if ((ldTermId(childP) == CorTermId) || (strcmp(childP->name, "@id") == 0))
-    {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Member",
-              "Attribute '%s' has a member '%s' - id is the Entity's identifier (JSON-LD @id), it cannot name a sub-attribute", attrP->name, childP->name);
+    if (checkSubAttribute(attrP, childP, op, nullAllowed, faP) == false)
       return false;
-    }
-
-    // Not a core context term -- it's a user-defined sub-attribute
-    if (childP->type == CorObject)
-    {
-      if (ldCheckAttribute(childP, op, LdAttrNone, faP) == false)
-        return false;
-    }
   }
 
   COR_LIB_T(LdTCheckAttr, "Attribute '%s' valid (type: %s)", attrP->name, ldAttrTypeToString(attrType));

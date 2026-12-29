@@ -26,6 +26,7 @@
 #include "corRest/CorRestState.h"                        // corRest
 #include "corRest/CorRestVerb.h"                         // CorVerbPost, CorVerbDelete, CorVerbPatch
 #include "corRest/CorRestKeyValue.h"                     // CorRestKeyValue
+#include "corRest/corRestUrlValueEncode.h"               // corRestUrlValueEncode
 #include "corJsonld/corLdInit.h"                         // CORLD_CORE_CONTEXT_URL
 
 #include "corNgsild/CorNgsild.h"                         // ldBrokerHttpEndpoint
@@ -36,7 +37,8 @@
 #include "corNgsild/ldRegCache.h"                       // ldRegOpSupported, ldRegCacheItemLookup, ldRegCacheRdLock
 #include "corNgsild/LdOp.h"                             // LdOpCreateSubscription
 #include "corNgsild/LdVocab.h"                          // LD_VOCAB_*
-#include "corNgsild/ldDistOp.h"                         // ldDistOpSendReceive, ldDistOpCsrWouldLoop
+#include "corNgsild/ldDistOp.h"                         // ldDistOpSendReceive, ldDistOpCsrWouldLoop, ldDistOpForwardContext
+#include "corNgsild/ldQRender.h"                        // ldQRender
 #include "corNgsild/ldDistSub.h"                        // Own interface
 
 
@@ -72,30 +74,156 @@ CorNode* ldDistSubSubordinatesFragment(LdSubCacheItem* itemP, CorAlloc* allocP)
 
 // -----------------------------------------------------------------------------
 //
-// regHasMatchingType - any reg.information[].entities[].type equals one of itemP's types?
+// regSubordinateTarget - the registration is one a subordinate subscription can go to
 //
-// Both sides are expanded IRIs; string-equality is sufficient. itemP without
-// any typed entitySelector returns false (a deliberate punt — translating a
-// "match any type" sub to a remote requires per-CSR type narrowing, which is
-// step 7 of the dist-sub plan).
+// Not an auxiliary one: § 10.5.2.4 forwards a Subscription to exclusive, redirect and inclusive registrations.
 //
-static bool regHasMatchingType(LdSubCacheItem* itemP, LdRegCacheItem* regP)
+static bool regSubordinateTarget(LdRegCacheItem* regP, const char* ownAlias)
 {
-  for (LdSubEntitySelector* esP = itemP->entitySelectors; esP != NULL; esP = esP->next)
+  if (regP->endpoint == NULL)                           return false;
+  if (regP->mode == LdRegModeAuxiliary)                 return false;
+  if (!ldRegOpSupported(regP, LdOpCreateSubscription))  return false;
+  if (ldDistOpCsrWouldLoop(regP, ownAlias))             return false;
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// inList - one of the NULL-terminated names is 'name', or "*" (an NGSIv2 format's every attribute)
+//
+static bool inList(char** nameV, const char* name)
+{
+  for (int i = 0; nameV[i] != NULL; i++)
   {
-    if (esP->type == NULL)
+    if ((strcmp(nameV[i], name) == 0) || (strcmp(nameV[i], "*") == 0))
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// infoAttrsMatch - the source has attributes the subscription is about (§ 9.4.2, attribute matching)
+//
+// What a source has none of, it cannot tell anything about: the watched attributes decide - only they trigger a
+// notification - and, when every attribute is watched, those of the notification.
+//
+static bool infoAttrsMatch(LdSubCacheItem* itemP, LdRegInfo* infoP)
+{
+  char** wantedV = ((itemP->watchedAttrsV != NULL) && (itemP->watchedAttrsV[0] != NULL)) ? itemP->watchedAttrsV : itemP->notifAttrsV;
+
+  if ((infoP->attributeNamesV == NULL) || (wantedV == NULL) || (wantedV[0] == NULL))
+    return true;
+
+  for (int i = 0; infoP->attributeNamesV[i] != NULL; i++)
+  {
+    if (inList(wantedV, infoP->attributeNamesV[i]) == true)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// narrowType - the part of a selector's type expression (§ 7.2.2) a source of Entities of 'type' can match
+//
+// "A|B" is A at a source of A. "A;B" stays whole: the source may have an Entity of both, one of A alone is not asked
+// for. NULL: nothing for the source - also for "*", which is about local Entities only (§ 5.2.6.6.3).
+//
+static const char* narrowType(LdSubEntitySelector* esP, const char* type, CorAlloc* allocP)
+{
+  if ((esP->typeExpr == NULL) || (type == NULL))
+    return NULL;
+
+  int size = 1;
+
+  for (int g = 0; g < esP->typeExpr->groupCount; g++)
+  {
+    LdTypeGroup* groupP = &esP->typeExpr->groupV[g];
+
+    if (inList(groupP->typeV, type) == false)
       continue;
 
-    for (LdRegInfo* infoP = regP->infoV; infoP != NULL; infoP = infoP->next)
-    {
-      for (LdRegEntityInfo* eiP = infoP->entityInfoV; eiP != NULL; eiP = eiP->next)
-      {
-        if (eiP->type != NULL && strcmp(eiP->type, esP->type) == 0)
-          return true;
-      }
-    }
+    if (groupP->count == 1)
+      return type;
+
+    size += 3;                                          // '|', '(' and ')'
+    for (int i = 0; i < groupP->count; i++)
+      size += strlen(groupP->typeV[i]) + 1;
   }
-  return false;
+
+  if (size == 1)
+    return NULL;
+
+  char* out = (char*) corAlloc(allocP, size);
+  char* cP  = out;
+
+  if (out == NULL)
+    return NULL;
+
+  for (int g = 0; g < esP->typeExpr->groupCount; g++)
+  {
+    LdTypeGroup* groupP = &esP->typeExpr->groupV[g];
+
+    if (inList(groupP->typeV, type) == false)
+      continue;
+
+    if (cP != out)
+      *cP++ = '|';
+
+    for (int i = 0; i < groupP->count; i++)
+    {
+      int len = strlen(groupP->typeV[i]);
+
+      *cP++ = (i == 0) ? '(' : ';';
+      memcpy(cP, groupP->typeV[i], len);
+      cP += len;
+    }
+    *cP++ = ')';
+  }
+  *cP = 0;
+
+  return out;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entitySelectorAdd - an EntitySelector into an entities[] array, once
+//
+static void entitySelectorAdd(CorNode* arr, const char* type, const char* id, const char* idPattern, CorAlloc* allocP)
+{
+  for (CorNode* p = arr->value.head; p != NULL; p = p->next)
+  {
+    CorNode*    idP  = corTreeLookup(p, "id");
+    CorNode*    patP = corTreeLookup(p, "idPattern");
+    const char* hasId  = (idP  != NULL) ? idP->value.s  : "";
+    const char* hasPat = (patP != NULL) ? patP->value.s : "";
+
+    if ((strcmp(corTreeLookup(p, "type")->value.s, type) == 0) &&
+        (strcmp(hasId, (id != NULL) ? id : "") == 0) && (strcmp(hasPat, (idPattern != NULL) ? idPattern : "") == 0))
+      return;
+  }
+
+  CorNode* entry = corTreeObject(allocP, NULL);
+
+  corTreeChildAdd(entry, corTreeString(allocP, "type", type));
+  if (id != NULL)
+    corTreeChildAdd(entry, corTreeString(allocP, "id", id));
+  if (idPattern != NULL)
+    corTreeChildAdd(entry, corTreeString(allocP, "idPattern", idPattern));
+
+  corTreeChildAdd(arr, entry);
 }
 
 
@@ -128,22 +256,32 @@ static bool regHasMatchingType(LdSubCacheItem* itemP, LdRegCacheItem* regP)
 //                                more strictly on its side)
 //   * neither id nor idPat     → emit type only
 //
+// A RegistrationInfo with attributes but no entities (§ 5.2.6.6.5) is about any Entity: the parent's selector as it is.
+//
 static CorNode* narrowEntities(LdSubCacheItem* itemP, LdRegCacheItem* regP, CorAlloc* allocP)
 {
   CorNode* arr = corTreeArray(allocP, "entities");
 
   for (LdSubEntitySelector* esP = itemP->entitySelectors; esP != NULL; esP = esP->next)
   {
-    if (esP->type == NULL)
-      continue;
-
     LdSubIdPattern* esPat = esP->idPatternList;
 
     for (LdRegInfo* infoP = regP->infoV; infoP != NULL; infoP = infoP->next)
     {
+      if (infoAttrsMatch(itemP, infoP) == false)
+        continue;
+
+      if ((infoP->entityInfoV == NULL) && (infoP->attributeNamesV != NULL) && (esP->typeExpr != NULL))     // any Entity with the attributes
+      {
+        entitySelectorAdd(arr, esP->type, esP->id, ((esP->id == NULL) && (esPat != NULL)) ? esPat->source : NULL, allocP);
+        continue;
+      }
+
       for (LdRegEntityInfo* eiP = infoP->entityInfoV; eiP != NULL; eiP = eiP->next)
       {
-        if (eiP->type == NULL || strcmp(eiP->type, esP->type) != 0)
+        const char* type = narrowType(esP, eiP->type, allocP);
+
+        if (type == NULL)
           continue;
 
         LdRegIdPattern* eiPat     = eiP->idPatternList;
@@ -171,14 +309,7 @@ static CorNode* narrowEntities(LdSubCacheItem* itemP, LdRegCacheItem* regP, CorA
         else if (eiPat != NULL)               derivedIdPattern  = eiPat->source;
         // (both-pattern case falls through esPat branch above)
 
-        CorNode* entry = corTreeObject(allocP, NULL);
-        corTreeChildAdd(entry, corTreeString(allocP, "type", esP->type));
-        if (derivedId != NULL)
-          corTreeChildAdd(entry, corTreeString(allocP, "id", derivedId));
-        else if (derivedIdPattern != NULL)
-          corTreeChildAdd(entry, corTreeString(allocP, "idPattern", (char*) derivedIdPattern));
-
-        corTreeChildAdd(arr, entry);
+        entitySelectorAdd(arr, type, derivedId, derivedIdPattern, allocP);
       }
     }
   }
@@ -285,12 +416,110 @@ static void splitReduce(CorNode* subP, bool whole)
 
 // -----------------------------------------------------------------------------
 //
+// memberRemove -
+//
+static void memberRemove(CorNode* objectP, const char* name)
+{
+  CorNode* nodeP = corTreeLookup(objectP, name);
+
+  if (nodeP != NULL)
+    corTreeChildRemove(objectP, nodeP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// remoteReduce - what is this broker's own out of a subscription, or a PATCH of one, that goes to a Context Source
+//
+// The status, the timestamps (§ 6.4.5), the members the broker adds for itself (_xxx), the notification's counters - a
+// Context Source keeps its own - and the @context: the forward goes out as application/json, with a Link header.
+//
+// q is stored in the broker's own form (ldQRenderStored) - for the Context Source it is written in the @context of that
+// Link header.
+//
+static void remoteReduce(CorNode* subP, LdSubCacheItem* itemP, LdRegCacheItem* regP)
+{
+  static const char* counterV[] = { "timesSent", "timesFailed", "lastNotification", "lastSuccess", "lastFailure", "status" };
+
+  memberRemove(subP, LD_VOCAB_STATUS);
+  memberRemove(subP, "jsonldContext");
+  memberRemove(subP, "@context");
+  ldStripSysAttrs(subP);
+
+  for (CorNode* p = subP->value.head; p != NULL; )
+  {
+    CorNode* nextP = p->next;
+
+    if (p->name[0] == '_')
+      corTreeChildRemove(subP, p);
+    p = nextP;
+  }
+
+  CorNode* notifP = corTreeLookup(subP, LD_VOCAB_NOTIFICATION);
+
+  if ((notifP != NULL) && (notifP->type == CorObject))
+  {
+    for (int i = 0; i < (int) (sizeof(counterV) / sizeof(counterV[0])); i++)
+      memberRemove(notifP, counterV[i]);
+  }
+
+  CorNode* qP = corTreeLookup(subP, "q");
+
+  if ((qP != NULL) && (qP->type == CorString) && (itemP->qExpr != NULL))
+  {
+    char* q = ldQRender(itemP->qExpr, ldDistOpForwardContext(regP), &corRest.kalloc, true);
+
+    if (q != NULL)
+      qP->value.s = q;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// localOnlyForRemote - the CSR's management.localOnly (§ 5.2.6.6.6, § 8.6): the source is contacted with a local scope
+//
+// For a subscription that is its localOnly member (the HTTP binding's local parameter is not for /subscriptions).
+//
+static void localOnlyForRemote(CorNode* subP, LdRegCacheItem* regP)
+{
+  if (regP->localOnly == false)
+    return;
+
+  memberRemove(subP, "localOnly");
+  corTreeChildAdd(subP, corTreeBoolean(corRest.kallocP, "localOnly", true));
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// bodyRender - a tree as the body of a forwarded request
+//
+static char* bodyRender(CorNode* treeP, int* bodyLenP)
+{
+  char* buf = (char*) corAlloc(&corRest.kalloc, corJsonFastRenderSize(treeP) + 1);
+
+  if (buf == NULL)
+    return NULL;
+
+  corJsonFastRender(treeP, buf);
+  *bodyLenP = (int) strlen(buf);
+
+  return buf;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // derivedSubBody - build the JSON-LD body for the derived subscription
 //
-// corTreeClones the local sub tree, strips broker-internal fields ("status",
-// "jsonldContext"), rewrites "id" and "notification.endpoint.uri",
-// replaces entities[] with the precomputed narrowed array, and prepends
-// "@context" so the remote re-expands cleanly.
+// corTreeClones the local sub tree, strips what is the broker's own (remoteReduce),
+// rewrites "id" and "notification.endpoint.uri", and replaces entities[] with the
+// precomputed narrowed array.
 //
 static char* derivedSubBody(LdSubCacheItem* itemP,
                             LdRegCacheItem* regP,
@@ -303,27 +532,7 @@ static char* derivedSubBody(LdSubCacheItem* itemP,
   if (clone == NULL)
     return NULL;
 
-  // Strip internal fields that should not flow to the remote.
-  CorNode* statusP = corTreeLookup(clone, LD_VOCAB_STATUS);
-  if (statusP != NULL)
-    corTreeChildRemove(clone, statusP);
-
-  // § 6.4.5 — the parent's server-owned createdAt/modifiedAt must not flow to
-  // the subordinate (which stamps its own); a remote create would reject them.
-  ldStripSysAttrs(clone);
-
-  // Strip both the user-facing jsonldContext (the remote will resolve its
-  // own from @context) and the broker-filled `_jcResolved` (internal-only).
-  CorNode* jcP = corTreeLookup(clone, "jsonldContext");
-  if (jcP != NULL)
-    corTreeChildRemove(clone, jcP);
-  CorNode* jcrP = corTreeLookup(clone, "_jcResolved");
-  if (jcrP != NULL)
-    corTreeChildRemove(clone, jcrP);
-
-  CorNode* sysIdP = corTreeLookup(clone, "_id");
-  if (sysIdP != NULL)
-    corTreeChildRemove(clone, sysIdP);
+  remoteReduce(clone, itemP, regP);
 
   // Rewrite id
   CorNode* idP = corTreeLookup(clone, "id");
@@ -347,44 +556,13 @@ static char* derivedSubBody(LdSubCacheItem* itemP,
   if (itemP->splitEntities == true)
     splitReduce(clone, true);
 
-  // The CSR's management.localOnly (§ 5.2.6.6.6, § 8.6): the source is contacted with a local scope - for a
-  // subscription that is its localOnly member (the HTTP binding's local parameter is not for /subscriptions)
-  if (regP->localOnly == true)
-  {
-    CorNode* localOnlyP = corTreeLookup(clone, "localOnly");
+  localOnlyForRemote(clone, regP);
 
-    if (localOnlyP != NULL)
-      corTreeChildRemove(clone, localOnlyP);
+  // Filter narrowing: the parent×reg intersection for the parent's entities[] - not empty, says the caller
+  memberRemove(clone, LD_VOCAB_ENTITIES);
+  corTreeChildAdd(clone, narrowedEntities);
 
-    corTreeChildAdd(clone, corTreeBoolean(corRest.kallocP, "localOnly", true));
-  }
-
-  // Filter narrowing: replace parent's entities[] with the parent×reg
-  // intersection. Pre-validated non-empty by the caller.
-  if (narrowedEntities != NULL)
-  {
-    CorNode* oldEntities = corTreeLookup(clone, LD_VOCAB_ENTITIES);
-    if (oldEntities != NULL)
-      corTreeChildRemove(clone, oldEntities);
-    corTreeChildAdd(clone, narrowedEntities);
-  }
-
-  // Strip any inherited @context — the forward goes out as
-  // application/json + Link header (ldDistOp/buildHeaders), and mixing
-  // body @context with application/json is a 400 per
-  // feedback_context_header_rules. The Link header carries the URL.
-  CorNode* atCtxP = corTreeLookup(clone, "@context");
-  if (atCtxP != NULL)
-    corTreeChildRemove(clone, atCtxP);
-
-  int   sz  = corJsonFastRenderSize(clone) + 1;
-  char* buf = (char*) corAlloc(&corRest.kalloc, sz);
-  corJsonFastRender(clone, buf);
-
-  if (bodyLenP != NULL)
-    *bodyLenP = (int) strlen(buf);
-
-  return buf;
+  return bodyRender(clone, bodyLenP);
 }
 
 
@@ -399,6 +577,10 @@ static void subordinateAppend(LdSubCacheItem* itemP,
                               int             runNo)
 {
   LdSubSubordinate* nodeP = (LdSubSubordinate*) calloc(1, sizeof(LdSubSubordinate));
+
+  if (nodeP == NULL)
+    return;
+
   nodeP->remoteSubId = (remoteSubId != NULL) ? strdup(remoteSubId) : NULL;
   nodeP->regId       = (regId       != NULL) ? strdup(regId)       : NULL;
   nodeP->runNo       = runNo;
@@ -412,6 +594,107 @@ static void subordinateAppend(LdSubCacheItem* itemP,
   LdSubSubordinate* tail = itemP->subordinateP;
   while (tail->next != NULL) tail = tail->next;
   tail->next = nodeP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// segmentEncode - a subscription id as one segment of a URL's path
+//
+static const char* segmentEncode(const char* id)
+{
+  const char* encoded = corRestUrlValueEncode(id, &corRest.kalloc);
+  int         slashes = 0;
+
+  for (const char* p = encoded; *p != 0; p++)
+  {
+    if (*p == '/')
+      ++slashes;
+  }
+
+  if (slashes == 0)
+    return encoded;
+
+  char* out = (char*) corAlloc(&corRest.kalloc, strlen(encoded) + 2 * slashes + 1);
+
+  if (out == NULL)
+    return encoded;
+
+  char* o = out;
+
+  for (const char* p = encoded; *p != 0; p++)
+  {
+    if (*p == '/')
+    {
+      memcpy(o, "%2F", 3);
+      o += 3;
+    }
+    else
+      *o++ = *p;
+  }
+  *o = 0;
+
+  return out;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// urlBuild - <base><path><id>, the id percent-encoded where it needs to be
+//
+static char* urlBuild(const char* base, const char* path, const char* id)
+{
+  const char* segment = segmentEncode(id);
+  int         size    = strlen(base) + strlen(path) + strlen(segment) + 1;
+  char*       url     = (char*) corAlloc(&corRest.kalloc, size);
+
+  if (url != NULL)
+    snprintf(url, size, "%s%s%s", base, path, segment);
+
+  return url;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// subordinateDelete - DELETE a subordinate at its Context Source, if that supports it (§ 10.5.2.4) - best effort
+//
+static bool subordinateDelete(LdSubCacheItem* itemP, LdSubSubordinate* sub, LdRegCacheItem* regP, const char* ownAlias)
+{
+  if ((regP->endpoint == NULL) || (sub->remoteSubId == NULL) || !ldRegOpSupported(regP, LdOpDeleteSubscription))
+    return false;
+
+  const char* errorDetail = NULL;
+  int         status      = ldDistOpSendReceive(regP, CorVerbDelete, urlBuild(regP->endpoint, "/ngsi-ld/v1/subscriptions/", sub->remoteSubId),
+                                                NULL, 0, ownAlias, &errorDetail, NULL, NULL);
+
+  if ((status >= 200) && (status < 300))
+    return true;
+
+  COR_W("dist-sub DELETE: CSR %s remote sub %s for parent %s status=%d (%s)", sub->regId, sub->remoteSubId,
+        (itemP->subId != NULL) ? itemP->subId : "?", status, (errorDetail != NULL) ? errorDetail : "");
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// subordinateUnlink - the mapping of a subordinate out of its subscription; returns the next one
+//
+static LdSubSubordinate* subordinateUnlink(LdSubSubordinate** prevP)
+{
+  LdSubSubordinate* gone = *prevP;
+
+  *prevP = gone->next;
+  free(gone->remoteSubId);
+  free(gone->regId);
+  free(gone);
+
+  return *prevP;
 }
 
 
@@ -439,7 +722,6 @@ static bool fanoutToReg(LdSubCacheItem* itemP, LdRegCacheItem* regP, const char*
     return false;
 
   size_t parentLen = strlen(itemP->subId);
-  size_t epLen     = strlen(ldBrokerHttpEndpoint);
 
   int runNo = ++itemP->subordinateRunNo;
 
@@ -448,26 +730,12 @@ static bool fanoutToReg(LdSubCacheItem* itemP, LdRegCacheItem* regP, const char*
   snprintf(derivedId, parentLen + 16, "%s:%d", itemP->subId, runNo);
 
   // Callback URI: "<our-endpoint>/ngsi-ld/ex/v1/notifications/<parent-sub-id>"
-  static const char* notifPath = "/ngsi-ld/ex/v1/notifications/";
-  int notifPathLen = (int) strlen(notifPath);
-  char* callback = (char*) corAlloc(&corRest.kalloc, epLen + notifPathLen + parentLen + 1);
-  char* cp = callback;
-  memcpy(cp, ldBrokerHttpEndpoint, epLen); cp += epLen;
-  memcpy(cp, notifPath, notifPathLen);     cp += notifPathLen;
-  memcpy(cp, itemP->subId, parentLen + 1);
-
+  char* callback = urlBuild(ldBrokerHttpEndpoint, "/ngsi-ld/ex/v1/notifications/", itemP->subId);
+  char* url      = urlBuild(regP->endpoint, "/ngsi-ld/v1/subscriptions", "");
   int   bodyLen = 0;
   char* body    = derivedSubBody(itemP, regP, narrowed, derivedId, callback, &bodyLen);
-  if (body == NULL)
+  if ((body == NULL) || (callback == NULL) || (url == NULL))
     return false;
-
-  // Remote URL: "<csr-endpoint>/ngsi-ld/v1/subscriptions"
-  static const char* subPath = "/ngsi-ld/v1/subscriptions";
-  int subPathLen = (int) strlen(subPath);
-  int regEpLen   = (int) strlen(regP->endpoint);
-  char* url = (char*) corAlloc(&corRest.kalloc, regEpLen + subPathLen + 1);
-  memcpy(url, regP->endpoint, regEpLen);
-  memcpy(url + regEpLen, subPath, subPathLen + 1);
 
   const char* errorDetail = NULL;
 
@@ -520,12 +788,7 @@ int ldDistSubFanout(LdSubCacheItem*      itemP,
   ldRegCacheRdLock(regCacheP);
   for (LdRegCacheItem* regP = regCacheP->itemList; regP != NULL; regP = regP->next)
   {
-    if (regP->endpoint == NULL)                                continue;
-    if (!ldRegOpSupported(regP, LdOpCreateSubscription))       continue;
-    if (ldDistOpCsrWouldLoop(regP, ownAlias))                  continue;
-    if (!regHasMatchingType(itemP, regP))                      continue;
-
-    if (fanoutToReg(itemP, regP, ownAlias))
+    if (regSubordinateTarget(regP, ownAlias) && fanoutToReg(itemP, regP, ownAlias))
       forwarded++;
   }
   ldRegCacheUnlock(regCacheP);
@@ -554,9 +817,7 @@ int ldDistSubCascadeDelete(LdSubCacheItem* itemP, LdRegCache* regCacheP, const c
   if (itemP->subordinateP == NULL)
     return 0;
 
-  static const char* subPath = "/ngsi-ld/v1/subscriptions/";
-  int                subPathLen = (int) strlen(subPath);
-  int                deleted    = 0;
+  int deleted = 0;
 
   // Whole subordinate loop under the reg rdlock — each iteration does a
   // ldRegCacheItemLookup and then a remote DELETE using the looked-up
@@ -575,25 +836,8 @@ int ldDistSubCascadeDelete(LdSubCacheItem* itemP, LdRegCache* regCacheP, const c
       continue;
     }
 
-    int   regEpLen = (int) strlen(regP->endpoint);
-    int   idLen    = (int) strlen(sub->remoteSubId);
-    char* url      = (char*) corAlloc(&corRest.kalloc, regEpLen + subPathLen + idLen + 1);
-    char* cp       = url;
-    memcpy(cp, regP->endpoint, regEpLen); cp += regEpLen;
-    memcpy(cp, subPath,        subPathLen); cp += subPathLen;
-    memcpy(cp, sub->remoteSubId, idLen + 1);
-
-    const char* errorDetail = NULL;
-    int status = ldDistOpSendReceive(regP, CorVerbDelete, url, NULL, 0, ownAlias,
-                                     &errorDetail, NULL, NULL);
-
-    if (status >= 200 && status < 300)
+    if (subordinateDelete(itemP, sub, regP, ownAlias))
       deleted++;
-    else
-      COR_W("dist-sub cascade DELETE: CSR %s remote sub %s for parent %s status=%d (%s)",
-            sub->regId, sub->remoteSubId,
-            (itemP->subId != NULL) ? itemP->subId : "?",
-            status, (errorDetail != NULL) ? errorDetail : "");
   }
   ldRegCacheUnlock(regCacheP);
 
@@ -604,29 +848,21 @@ int ldDistSubCascadeDelete(LdSubCacheItem* itemP, LdRegCache* regCacheP, const c
 
 // -----------------------------------------------------------------------------
 //
-// patchBody - serialize a PATCH fragment with @context attached
+// patchBody - the body of the PATCH of the subordinate at regP: the PATCH of the subscription, as derivedSubBody has it
 //
-// The cached/expanded fragment may carry broker-internal additions
-// (status, jsonldContext) that don't belong on the wire — strip them
-// before render, then prepend @context for the receiver.
+// entitiesP: what the subscription's entities[] are for regP - they replace those of a PATCH that has any.
 //
 // NULL: nothing for the subordinates - a PATCH of what they do not carry (split entities: q, geoQ, scopeQ).
 //
-static char* patchBody(LdSubCacheItem* itemP, CorNode* fragmentP, int* bodyLenP)
+static char* patchBody(LdSubCacheItem* itemP, LdRegCacheItem* regP, CorNode* fragmentP, CorNode* entitiesP, int* bodyLenP)
 {
   CorNode* clone = corTreeClone(corRest.kallocP, fragmentP);
   if (clone == NULL)
     return NULL;
 
-  CorNode* statusP = corTreeLookup(clone, LD_VOCAB_STATUS);
-  if (statusP != NULL) corTreeChildRemove(clone, statusP);
-
-  ldStripSysAttrs(clone);  // § 6.4.5 — never forward server-owned timestamps
-
-  CorNode* jcP = corTreeLookup(clone, "jsonldContext");
-  if (jcP != NULL) corTreeChildRemove(clone, jcP);
-  CorNode* jcrP = corTreeLookup(clone, "_jcResolved");
-  if (jcrP != NULL) corTreeChildRemove(clone, jcrP);
+  remoteReduce(clone, itemP, regP);
+  if (regP->localOnly == true)
+    memberRemove(clone, "localOnly");                  // it is true there, whatever the subscription's becomes
 
   if (itemP->splitEntities == true)
     splitReduce(clone, false);
@@ -639,48 +875,22 @@ static char* patchBody(LdSubCacheItem* itemP, CorNode* fragmentP, int* bodyLenP)
       corTreeChildRemove(clone, notifP);
   }
 
-  // Strip body @context — forward goes out as application/json + Link.
-  CorNode* atCtxP2 = corTreeLookup(clone, "@context");
-  if (atCtxP2 != NULL)
-    corTreeChildRemove(clone, atCtxP2);
+  if (corTreeLookup(clone, LD_VOCAB_ENTITIES) != NULL)
+  {
+    memberRemove(clone, LD_VOCAB_ENTITIES);
+    corTreeChildAdd(clone, entitiesP);
+  }
 
   if (clone->value.head == NULL)    // nothing for the subordinates (split entities: a PATCH of q only)
     return NULL;
 
-  int   sz  = corJsonFastRenderSize(clone) + 1;
-  char* buf = (char*) corAlloc(&corRest.kalloc, sz);
-  corJsonFastRender(clone, buf);
-
-  if (bodyLenP != NULL)
-    *bodyLenP = (int) strlen(buf);
-
-  return buf;
+  return bodyRender(clone, bodyLenP);
 }
 
 
 
 // Forward decl — definition is below, alongside the OnReg* helpers.
 static bool hasSubordinateForReg(LdSubCacheItem* itemP, const char* regId);
-
-
-
-// -----------------------------------------------------------------------------
-//
-// buildSubUrl - "<csr-endpoint>/ngsi-ld/v1/subscriptions/<remoteSubId>"
-//
-static char* buildSubUrl(LdRegCacheItem* regP, const char* remoteSubId)
-{
-  static const char* subPath = "/ngsi-ld/v1/subscriptions/";
-  int   subPathLen = (int) strlen(subPath);
-  int   regEpLen   = (int) strlen(regP->endpoint);
-  int   idLen      = (int) strlen(remoteSubId);
-  char* url        = (char*) corAlloc(&corRest.kalloc, regEpLen + subPathLen + idLen + 1);
-  char* cp         = url;
-  memcpy(cp, regP->endpoint, regEpLen); cp += regEpLen;
-  memcpy(cp, subPath,        subPathLen); cp += subPathLen;
-  memcpy(cp, remoteSubId, idLen + 1);
-  return url;
-}
 
 
 
@@ -705,8 +915,6 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
 
   bool  touched = false;
   int   changes = 0;
-  int   bodyLen = 0;
-  char* body    = patchBody(itemP, fragmentP, &bodyLen);  // for kept subordinates
 
   //
   // splitEntities changed: what the subordinates carry changes with it (splitReduce) - a PATCH cannot remove a
@@ -733,23 +941,23 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
   {
     LdRegCacheItem* regP = (sub->regId != NULL) ? ldRegCacheItemLookup(regCacheP, sub->regId) : NULL;
 
-    bool stillMatches = false;
+    CorNode* narrowed = NULL;
     if ((regP != NULL) && (regP->endpoint != NULL) && (itemP->localOnly == false) && (recreate == false))   // localOnly: every subordinate goes
-    {
-      CorNode* narrowed = narrowEntities(itemP, regP, corRest.kallocP);
-      stillMatches = (narrowed != NULL);
-    }
+      narrowed = narrowEntities(itemP, regP, corRest.kallocP);
 
-    if (stillMatches && (body == NULL || sub->remoteSubId == NULL))    // nothing to send it
+    if (narrowed != NULL)
     {
-      prevP = &sub->next;
-      sub   = sub->next;
-      continue;
-    }
+      int   bodyLen = 0;
+      char* body    = patchBody(itemP, regP, fragmentP, narrowed, &bodyLen);
 
-    if (stillMatches)
-    {
-      char*       url         = buildSubUrl(regP, sub->remoteSubId);
+      if ((body == NULL) || (sub->remoteSubId == NULL) || !ldRegOpSupported(regP, LdOpUpdateSubscription))    // nothing to send it
+      {
+        prevP = &sub->next;
+        sub   = sub->next;
+        continue;
+      }
+
+      char*       url         = urlBuild(regP->endpoint, "/ngsi-ld/v1/subscriptions/", sub->remoteSubId);
       const char* errorDetail = NULL;
       int status = ldDistOpSendReceive(regP, CorVerbPatch, url, body, bodyLen, ownAlias,
                                        &errorDetail, NULL, NULL);
@@ -767,25 +975,10 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
     }
 
     // No longer matching — DELETE remote (best-effort) + unlink.
-    if (regP != NULL && regP->endpoint != NULL && sub->remoteSubId != NULL)
-    {
-      char*       url         = buildSubUrl(regP, sub->remoteSubId);
-      const char* errorDetail = NULL;
-      int status = ldDistOpSendReceive(regP, CorVerbDelete, url, NULL, 0, ownAlias,
-                                       &errorDetail, NULL, NULL);
-      if (status < 200 || status >= 300)
-        COR_W("dist-sub reconcile DELETE: CSR %s remote sub %s for parent %s status=%d (%s)",
-              sub->regId, sub->remoteSubId,
-              (itemP->subId != NULL) ? itemP->subId : "?",
-              status, (errorDetail != NULL) ? errorDetail : "");
-    }
+    if (regP != NULL)
+      subordinateDelete(itemP, sub, regP, ownAlias);
 
-    LdSubSubordinate* gone = sub;
-    *prevP = sub->next;
-    sub    = sub->next;
-    free(gone->remoteSubId);
-    free(gone->regId);
-    free(gone);
+    sub     = subordinateUnlink(prevP);
     touched = true;
     changes++;
   }
@@ -799,11 +992,8 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
   {
     for (LdRegCacheItem* regP = regCacheP->itemList; regP != NULL; regP = regP->next)
     {
-      if (regP->endpoint == NULL)                                continue;
-      if (!ldRegOpSupported(regP, LdOpCreateSubscription))       continue;
-      if (ldDistOpCsrWouldLoop(regP, ownAlias))                  continue;
-      if (hasSubordinateForReg(itemP, regP->regId))              continue;
-      if (!regHasMatchingType(itemP, regP))                      continue;
+      if (!regSubordinateTarget(regP, ownAlias))     continue;
+      if (hasSubordinateForReg(itemP, regP->regId))  continue;
 
       if (fanoutToReg(itemP, regP, ownAlias))
       {
@@ -858,9 +1048,7 @@ int ldDistSubOnRegCreate(LdSubCache*          subCacheP,
   // operation — off unless --distributed says so.
   if (ldDistributed == false)
     return 0;
-  if (!ldRegOpSupported(regItemP, LdOpCreateSubscription))
-    return 0;
-  if (ldDistOpCsrWouldLoop(regItemP, ownAlias))
+  if (!regSubordinateTarget(regItemP, ownAlias))
     return 0;
 
   int forwarded = 0;
@@ -873,8 +1061,6 @@ int ldDistSubOnRegCreate(LdSubCache*          subCacheP,
     if (itemP->subId == NULL || itemP->entitySelectors == NULL)
       continue;
     if (itemP->localOnly == true)                                      // § 5.2.6.5.2: local entities only
-      continue;
-    if (!regHasMatchingType(itemP, regItemP))
       continue;
     if (hasSubordinateForReg(itemP, regItemP->regId))
       continue;
@@ -911,10 +1097,8 @@ int ldDistSubOnRegDelete(LdSubCache*          subCacheP,
   if (subCacheP == NULL || regItemP == NULL || regItemP->regId == NULL)
     return 0;
 
-  static const char* subPath    = "/ngsi-ld/v1/subscriptions/";
-  int                subPathLen = (int) strlen(subPath);
-  const char*        regId      = regItemP->regId;
-  int                cleaned    = 0;
+  const char* regId   = regItemP->regId;
+  int         cleaned = 0;
 
   // Entity-sub cache walk under its rdlock (reg->sub — the reg writer holds
   // the reg-wrlock). Inline remote DELETEs + persist stay inside the rdlock.
@@ -935,33 +1119,9 @@ int ldDistSubOnRegDelete(LdSubCache*          subCacheP,
       }
 
       // Best-effort remote DELETE while we still have the reg item.
-      if (regItemP->endpoint != NULL && sub->remoteSubId != NULL)
-      {
-        int   regEpLen = (int) strlen(regItemP->endpoint);
-        int   idLen    = (int) strlen(sub->remoteSubId);
-        char* url      = (char*) corAlloc(&corRest.kalloc, regEpLen + subPathLen + idLen + 1);
-        char* cp       = url;
-        memcpy(cp, regItemP->endpoint, regEpLen); cp += regEpLen;
-        memcpy(cp, subPath,            subPathLen); cp += subPathLen;
-        memcpy(cp, sub->remoteSubId, idLen + 1);
+      subordinateDelete(itemP, sub, regItemP, ownAlias);
 
-        const char* errorDetail = NULL;
-        int status = ldDistOpSendReceive(regItemP, CorVerbDelete, url, NULL, 0, ownAlias,
-                                         &errorDetail, NULL, NULL);
-        if (status < 200 || status >= 300)
-          COR_W("dist-sub on-reg-delete: CSR %s remote sub %s for parent %s status=%d (%s)",
-                regId, sub->remoteSubId,
-                (itemP->subId != NULL) ? itemP->subId : "?",
-                status, (errorDetail != NULL) ? errorDetail : "");
-      }
-
-      // Unlink + free
-      LdSubSubordinate* gone = sub;
-      *prevP = sub->next;
-      sub    = sub->next;
-      free(gone->remoteSubId);
-      free(gone->regId);
-      free(gone);
+      sub = subordinateUnlink(prevP);
       cleaned++;
       touched = true;
     }
@@ -972,21 +1132,6 @@ int ldDistSubOnRegDelete(LdSubCache*          subCacheP,
   ldSubCacheUnlock(subCacheP);
 
   return cleaned;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// regSubordinateTarget - the registration is one a subordinate subscription can go to
-//
-static bool regSubordinateTarget(LdRegCacheItem* regP, const char* ownAlias)
-{
-  if (regP->endpoint == NULL)                           return false;
-  if (!ldRegOpSupported(regP, LdOpCreateSubscription))  return false;
-  if (ldDistOpCsrWouldLoop(regP, ownAlias))             return false;
-
-  return true;
 }
 
 
@@ -1040,7 +1185,7 @@ static bool subordinateEntitiesPatch(LdSubCacheItem*   itemP,
   bodyLen = (int) strlen(body);
 
   const char* errorDetail = NULL;
-  int         status      = ldDistOpSendReceive(regP, CorVerbPatch, buildSubUrl(regP, sub->remoteSubId), body, bodyLen,
+  int         status      = ldDistOpSendReceive(regP, CorVerbPatch, urlBuild(regP->endpoint, "/ngsi-ld/v1/subscriptions/", sub->remoteSubId), body, bodyLen,
                                                 ownAlias, &errorDetail, NULL, NULL);
 
   if (status >= 200 && status < 300)
@@ -1089,7 +1234,7 @@ int ldDistSubOnRegUpdate(LdSubCache*          subCacheP,
     if (itemP->subId == NULL || itemP->entitySelectors == NULL)
       continue;
 
-    CorNode* narrowedP = newTarget ? narrowEntities(itemP, newRegP, corRest.kallocP) : NULL;
+    CorNode* narrowedP = (newTarget && (itemP->localOnly == false)) ? narrowEntities(itemP, newRegP, corRest.kallocP) : NULL;
     bool     touched   = false;
 
     LdSubSubordinate** prevP = &itemP->subordinateP;
@@ -1111,7 +1256,8 @@ int ldDistSubOnRegUpdate(LdSubCache*          subCacheP,
         char*    was  = entitiesRender(wasP);
         char*    now  = entitiesRender(narrowedP);
 
-        if ((sub->remoteSubId != NULL) && !sameString(was, now) && subordinateEntitiesPatch(itemP, sub, newRegP, narrowedP, ownAlias))
+        if ((sub->remoteSubId != NULL) && !sameString(was, now) && ldRegOpSupported(newRegP, LdOpUpdateSubscription) &&
+            subordinateEntitiesPatch(itemP, sub, newRegP, narrowedP, ownAlias))
           changes++;
 
         prevP = &sub->next;
@@ -1120,22 +1266,9 @@ int ldDistSubOnRegUpdate(LdSubCache*          subCacheP,
       }
 
       // No longer matching, or the Context Source moved: DELETE it where it is (best-effort), unlink it
-      if ((oldRegP->endpoint != NULL) && (sub->remoteSubId != NULL))
-      {
-        const char* errorDetail = NULL;
-        int         status      = ldDistOpSendReceive(oldRegP, CorVerbDelete, buildSubUrl(oldRegP, sub->remoteSubId), NULL, 0,
-                                                      ownAlias, &errorDetail, NULL, NULL);
-        if (status < 200 || status >= 300)
-          COR_W("dist-sub on-reg-update DELETE: CSR %s remote sub %s for parent %s status=%d (%s)",
-                sub->regId, sub->remoteSubId, itemP->subId, status, (errorDetail != NULL) ? errorDetail : "");
-      }
+      subordinateDelete(itemP, sub, oldRegP, ownAlias);
 
-      LdSubSubordinate* gone = sub;
-      *prevP = sub->next;
-      sub    = sub->next;
-      free(gone->remoteSubId);
-      free(gone->regId);
-      free(gone);
+      sub     = subordinateUnlink(prevP);
       touched = true;
       changes++;
     }

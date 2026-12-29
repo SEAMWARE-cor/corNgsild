@@ -143,9 +143,6 @@ static bool preExpandCheckSelectorTypes(CorNode* entitiesP, const char* title)
 //
 static bool preExpandCheckEntityType(CorNode* entP)
 {
-  if (entP == NULL || entP->type != CorObject)
-    return false;
-
   CorNode* typeP = corTreeLookup(entP, "type");
   if (typeP == NULL)
     return false;
@@ -185,9 +182,6 @@ static bool preExpandCheckEntityType(CorNode* entP)
 //
 static bool preExpandCheckEntityTypes(CorNode* bodyP)
 {
-  if (bodyP == NULL)
-    return false;
-
   if (bodyP->type == CorObject)
     return preExpandCheckEntityType(bodyP);
 
@@ -218,9 +212,6 @@ static bool preExpandCheckEntityTypes(CorNode* bodyP)
 //
 static CorNode* ldFindEmbeddedAtContext(CorNode* nodeP)
 {
-  if (nodeP == NULL)
-    return NULL;
-
   if (nodeP->type == CorObject)
   {
     for (CorNode* c = nodeP->value.head; c != NULL; c = c->next)
@@ -288,6 +279,62 @@ static bool jsonTypedCoreTerm(const char* name)
 
 
 
+// -----------------------------------------------------------------------------
+//
+// nameCompare - qsort's, of member names
+//
+static int nameCompare(const void* aP, const void* bP)
+{
+  return strcmp(*(const char* const*) aP, *(const char* const*) bP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// duplicateInMany - a name that two of the members from memberP on have; NULL: none, or no memory to say so
+//
+// For an object of many members: sorted, as comparing each with each takes seconds for a hundred thousand
+//
+static const char* duplicateInMany(CorNode* memberP, bool* noMemoryP)
+{
+  int members = 0;
+
+  for (CorNode* p = memberP; p != NULL; p = p->next)
+    ++members;
+
+  const char** nameV = (const char**) malloc(members * sizeof(char*));
+
+  if (nameV == NULL)
+  {
+    *noMemoryP = true;
+    return NULL;
+  }
+
+  int names = 0;
+
+  for (CorNode* p = memberP; p != NULL; p = p->next)
+  {
+    if (p->name != NULL)
+      nameV[names++] = p->name;
+  }
+
+  qsort(nameV, names, sizeof(char*), nameCompare);
+
+  const char* dupName = NULL;
+
+  for (int i = 1; (i < names) && (dupName == NULL); i++)
+  {
+    if (strcmp(nameV[i - 1], nameV[i]) == 0)
+      dupName = nameV[i];
+  }
+
+  free(nameV);
+  return dupName;
+}
+
+
+
 //
 // rawInputProblem - ldRawInputCheck's walk, quiet: RAW_OK, or what is wrong (*dupNameP: the duplicate member)
 //
@@ -305,8 +352,21 @@ static int rawInputProblem(CorNode* nodeP, bool checkEmpty, const char** dupName
 
   if (nodeP->type == CorObject)
   {
+    int members = 0;
+
     for (CorNode* aP = nodeP->value.head; aP != NULL; aP = aP->next)
     {
+      if (++members == 64)                              // the rest is compared in one go
+      {
+        bool noMemory = false;
+
+        *dupNameP = duplicateInMany(aP, &noMemory);
+        if (*dupNameP != NULL)
+          return RAW_DUPLICATE;
+        if (noMemory == false)
+          break;
+      }
+
       for (CorNode* bP = aP->next; bP != NULL; bP = bP->next)
       {
         if ((aP->name != NULL) && (bP->name != NULL) && (strcmp(aP->name, bP->name) == 0))
@@ -424,8 +484,50 @@ static bool simplifiedBodyDeclared(void)
 
 // -----------------------------------------------------------------------------
 //
-// ldParseHook - validate @context and expand incoming JSON-LD payload
+// contextLinkUrl - the URL of the request's @context: the Link header with the relation json-ld#context; NULL if none
 //
+// The header may hold several links ("<url>; rel=..., <url>; rel=..."): the URL is the last one before the relation.
+//
+static const char* contextLinkUrl(void)
+{
+  for (int i = 0; i < corRest.in.httpHeaderCount; i++)
+  {
+    if (strcasecmp(corRest.in.httpHeaderV[i].key, "Link") != 0)
+      continue;
+
+    char* v    = corRest.in.httpHeaderV[i].value;
+    char* relP = strstr(v, "json-ld#context");
+
+    if (relP == NULL)
+      continue;
+
+    char* startP = strchr(v, '<');
+
+    for (char* p = startP; (p != NULL) && (p < relP); p = strchr(&p[1], '<'))
+      startP = p;
+
+    char* endP = ((startP != NULL) && (startP < relP)) ? strchr(startP, '>') : NULL;
+
+    if (endP == NULL)
+      return NULL;
+
+    int   len = endP - &startP[1];
+    char* url = (char*) corAlloc(&corRest.kalloc, len + 1);
+
+    if (url == NULL)
+      return NULL;
+
+    memcpy(url, &startP[1], len);
+    url[len] = 0;
+
+    return url;
+  }
+
+  return NULL;
+}
+
+
+
 // -----------------------------------------------------------------------------
 //
 // batchPreErrorAdd - an entity of a batch's body refused before the batch runs: { entityId, error } into
@@ -489,6 +591,19 @@ static void batchContextRule(bool ldJson)
 
 
 
+// -----------------------------------------------------------------------------
+//
+// typeHide / typeShow - keep a type's value out of the hands of the JSON-LD expansion, which expands strings only
+//
+static void typeHide(CorNode* typeP) { typeP->type = CorBoolean; }
+static void typeShow(CorNode* typeP) { typeP->type = CorString;  }
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldParseHook - validate @context and expand incoming JSON-LD payload
+//
 static void ldParseHook(void)
 {
   //
@@ -587,6 +702,17 @@ static void ldParseHook(void)
       return;
   }
 
+  //
+  // One spelling for id and type from here on: "@id"/"@type" become "id"/"type", and a
+  // container with both is a 400 - from the list the key hook collected (ldParse.h). Before the
+  // expansion: a type is expanded as the value of "type".
+  //
+  if (ldParseAliasesApply() == false)
+  {
+    corNgsild.contextError = true;
+    return;
+  }
+
   // § 6.2.4 — @context vs Content-Type rules (TS 104-176):
   //
   //   application/ld+json : @context is carried in the body. A json-ld#context
@@ -649,6 +775,13 @@ static void ldParseHook(void)
   }
 
   //
+  // A JSON scalar (a string, a number, true, null) is no NGSI-LD payload, and has no member to carry the @context: the
+  // service routine answers it with a 400.
+  //
+  if ((corRest.in.requestTree->type != CorObject) && (isArrayBody == false))
+    return;
+
+  //
   // For application/json: resolve @context from Link header or default user
   // context. For a single-object body the URL is injected as an @context
   // child of the tree root — corLdExpandTree picks it up. For an array body
@@ -658,34 +791,7 @@ static void ldParseHook(void)
   //
   if (!isLdJson && corRest.in.requestTree != NULL)
   {
-    const char* contextUrl = NULL;
-
-    // Check Link header for context URL
-    for (int i = 0; i < corRest.in.httpHeaderCount; i++)
-    {
-      if (strcasecmp(corRest.in.httpHeaderV[i].key, "Link") == 0 &&
-          strstr(corRest.in.httpHeaderV[i].value, "json-ld#context") != NULL)
-      {
-        // Extract URL from: <URL>; rel="..."; type="..."
-        char* v = corRest.in.httpHeaderV[i].value;
-
-        if (v[0] == '<')
-        {
-          char* end = strchr(v + 1, '>');
-
-          if (end != NULL)
-          {
-            int   len = end - (v + 1);
-            char* url = corAlloc(&corRest.kalloc, len + 1);
-
-            memcpy(url, v + 1, len);
-            url[len] = '\0';
-            contextUrl = url;
-          }
-        }
-        break;
-      }
-    }
+    const char* contextUrl = contextLinkUrl();
 
     // Fall back to default user context
     if (contextUrl == NULL && ldDefaultContextUrl != NULL)
@@ -701,27 +807,21 @@ static void ldParseHook(void)
         CorNode* ctxNode = corTreeString(corRest.kallocP, "@context", contextUrl);
         corTreeChildAdd(corRest.in.requestTree, ctxNode);
       }
-      else if (isArrayBody)
+      else
       {
-        // Array body (batch op): can't inject at the root. Pre-resolve so
-        // corLdExpandTree uses it as the per-element fallback.
+        //
+        // An array body (batch op): no root to put it at - its elements fall back on it.
+        //
         corNgsild.contextP = corLdContextFromUrl(contextUrl, &corRest.kalloc);
       }
-      //
-      // A JSON scalar (a string, a number, true, null) has no member to carry the @context, and is no
-      // NGSI-LD payload: the service routine answers it with a 400. The member used to be added to it
-      // anyway - corTreeChildAdd on a string's value, a SIGSEGV for any request with a Link header and
-      // a body like "x" (the ETSI suite's 055_03_05, MR !304).
-      //
     }
   }
 
   //
   // Fixed-type records — Subscription / ContextSourceRegistration /
   // ContextSourceSubscription — carry a `type` whose value is a JSON-LD
-  // -mandated constant. Decouple it (tracking the previous sibling) so
-  // expansion can't rebind its value through the user @context, then
-  // relink it at its original position after expansion. Service-routine
+  // -mandated constant. Hidden from the expansion (typeHide), so that it can't
+  // rebind its value through the user @context. Service-routine
   // validators don't check `type` for these URLs because this hook has
   // already done it. DB plugins strip `type` separately at their insert
   // call sites so it's not stored.
@@ -729,7 +829,6 @@ static void ldParseHook(void)
   const char* recordTypeValue = NULL;
   const char* recordLabel     = NULL;
   CorNode*    typeP           = NULL;
-  CorNode*    typePrevP       = NULL;
   if (corRest.in.urlPath != NULL && corRest.in.requestTree != NULL && corRest.in.requestTree->type == CorObject)
   {
     const char* p = corRest.in.urlPath;
@@ -739,23 +838,18 @@ static void ldParseHook(void)
 
     if (recordTypeValue != NULL)
     {
-      CorNode* prev = NULL;
       for (CorNode* c = corRest.in.requestTree->value.head; c != NULL; c = c->next)
       {
-        if (c->name != NULL && ldTermId(c) == CorTermType) { typeP = c; typePrevP = prev; break; }
-        prev = c;
+        if (c->name != NULL && ldTermId(c) == CorTermType) { typeP = c; break; }
       }
       bool isCreate = (corRest.in.verb == CorVerbPost);
-      bool isUpdate = (corRest.in.verb == CorVerbPatch);
 
       // Update / PATCH: the spec doesn't forbid the body from carrying
       // type — only forbids changing it. ETSI 029_05_*/06_*/07_*/08_*/
       // 09_*/10_* PATCH /subscriptions/{id} bodies include
       // `"type": "Subscription"` for completeness; rejecting that as
       // read-only-violation would block all subscription updates. The
-      // mismatch check below (line ~336) catches the actual "tried to
-      // change type" case.
-      (void) isUpdate;
+      // mismatch check below catches the actual "tried to change type" case.
       if (isCreate && typeP == NULL)
       {
         ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Missing Type", "%s 'type' is mandatory for create", recordLabel);
@@ -770,7 +864,6 @@ static void ldParseHook(void)
           corNgsild.contextError = true;
           return;
         }
-        corTreeNodeDecouple(corRest.in.requestTree, typeP, typePrevP);
       }
     }
   }
@@ -819,7 +912,10 @@ static void ldParseHook(void)
                                 && !isAttrFragmentRoute);
     bool isEntityBatchPath   = (corRest.in.urlPath != NULL
                                 && strncmp(corRest.in.urlPath, "/ngsi-ld/v1/entityOperations/", 29) == 0);
-    if (isEntityPayloadPath || isEntityBatchPath)
+    bool isTemporalPath      = (corRest.in.urlPath != NULL
+                                && strncmp(corRest.in.urlPath, "/ngsi-ld/v1/temporal/entities", 29) == 0
+                                && !isAttrFragmentRoute);
+    if (isEntityPayloadPath || isEntityBatchPath || isTemporalPath)
     {
       // Empty-string entity type — must be caught pre-expansion (@vocab would
       // otherwise launder "" into the bare-prefix IRI and slip past ldCheckEntity).
@@ -944,49 +1040,48 @@ static void ldParseHook(void)
   // type-selection expression like "(Building|Tower)". JSON-LD's
   // @vocab fallback would otherwise rewrite it to
   // "<vocab>(Building|Tower)" — a polluted IRI that no §7.2.2 parser
-  // can recover (046_16_01). Decouple every entities[].type whose
-  // value contains a §7.2.2 operator BEFORE expansion so JSON-LD
-  // never sees it, then reattach after. Same pattern the top-level
-  // `type` field uses above.
-  struct {
-    CorNode* parentP;
-    CorNode* prevP;
-    CorNode* typeP;
-  } typeExprNodesV[16];
-  int typeExprNodeN = 0;
+  // can recover (046_16_01). Every entities[].type whose value contains a
+  // § 7.2.2 operator is hidden from the expansion (typeHide), as the top-level
+  // `type` is.
+  CorNode** hiddenV = NULL;
+  int       hiddenN = 0;
+
   if ((recordTypeValue != NULL && strcmp(recordTypeValue, "Subscription") == 0) || isQuery)
   {
     CorNode* entitiesP = corTreeLookup(corRest.in.requestTree, "entities");
+    int      selectors = 0;
+
     if (entitiesP != NULL && entitiesP->type == CorArray)
     {
-      for (CorNode* selP = entitiesP->value.head;
-           selP != NULL && typeExprNodeN < (int)(sizeof(typeExprNodesV)/sizeof(typeExprNodesV[0]));
-           selP = selP->next)
+      for (CorNode* selP = entitiesP->value.head; selP != NULL; selP = selP->next)
+        ++selectors;
+
+      hiddenV = (CorNode**) corAlloc(&corRest.kalloc, selectors * sizeof(CorNode*));
+
+      if (hiddenV == NULL)
       {
-        if (selP->type != CorObject) continue;
-        CorNode* prev = NULL;
-        CorNode* tP  = NULL;
-        for (CorNode* c = selP->value.head; c != NULL; c = c->next)
-        {
-          if (c->name != NULL && ldTermId(c) == CorTermType) { tP = c; break; }
-          prev = c;
-        }
-        if (tP == NULL || tP->type != CorString || tP->value.s == NULL) continue;
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "out of memory");
+        return;
+      }
+
+      for (CorNode* selP = entitiesP->value.head; selP != NULL; selP = selP->next)
+      {
+        CorNode* selTypeP = (selP->type == CorObject) ? corTreeLookup(selP, "type") : NULL;
+
         // A bare "*" (§ 7.2.2 match-any wildcard) and any value carrying a
-        // type-selection operator must be shielded from JSON-LD @vocab
-        // expansion, which would otherwise rewrite them to a polluted IRI.
-        bool hasOp = (strcmp(tP->value.s, "*") == 0);
-        for (const char* p = tP->value.s; *p != 0 && !hasOp; p++)
-          if (*p == '(' || *p == ')' || *p == '|' || *p == '&' || *p == ',' || *p == ';') hasOp = true;
-        if (!hasOp) continue;
-        typeExprNodesV[typeExprNodeN].parentP = selP;
-        typeExprNodesV[typeExprNodeN].prevP   = prev;
-        typeExprNodesV[typeExprNodeN].typeP   = tP;
-        typeExprNodeN++;
-        corTreeNodeDecouple(selP, tP, prev);
+        // type-selection operator
+        if ((selTypeP != NULL) && (selTypeP->type == CorString) &&
+            ((strcmp(selTypeP->value.s, "*") == 0) || (strpbrk(selTypeP->value.s, "()|&,;") != NULL)))
+        {
+          hiddenV[hiddenN++] = selTypeP;
+          typeHide(selTypeP);
+        }
       }
     }
   }
+
+  if (typeP != NULL)
+    typeHide(typeP);
 
   // ldUrlParams.c has already set corNgsild.contextP from the Link header
   // (or to the core context if no Link). corLdExpandTree uses that as the
@@ -1019,48 +1114,11 @@ static void ldParseHook(void)
   else
     corNgsild.contextP = corLdExpandTree(corRest.in.requestTree, corNgsild.contextP, &corRest.kalloc);
 
-  // Reattach the decoupled type-selection expressions at their
-  // original positions inside each selector object.
-  for (int i = 0; i < typeExprNodeN; i++)
-  {
-    CorNode* parentP = typeExprNodesV[i].parentP;
-    CorNode* prevP  = typeExprNodesV[i].prevP;
-    CorNode* tP     = typeExprNodesV[i].typeP;
-    if (prevP == NULL)
-    {
-      tP->next = parentP->value.head;
-      parentP->value.head = tP;
-      if (parentP->value.tail == NULL) parentP->value.tail = tP;
-    }
-    else
-    {
-      tP->next = prevP->next;
-      prevP->next = tP;
-      if (prevP == parentP->value.tail) parentP->value.tail = tP;
-    }
-  }
+  for (int i = 0; i < hiddenN; i++)
+    typeShow(hiddenV[i]);
 
-  //
-  // Relink `type` at its original position (right after typePrevP, or at
-  // the head if there was no previous sibling). Tree returns to caller
-  // with `type` back in place — service routines, cache, and render see
-  // a normal tree.
-  //
   if (typeP != NULL)
-  {
-    if (typePrevP == NULL)
-    {
-      typeP->next = corRest.in.requestTree->value.head;
-      corRest.in.requestTree->value.head = typeP;
-      if (corRest.in.requestTree->value.tail == NULL) corRest.in.requestTree->value.tail = typeP;
-    }
-    else
-    {
-      typeP->next = typePrevP->next;
-      typePrevP->next = typeP;
-      if (typePrevP == corRest.in.requestTree->value.tail) corRest.in.requestTree->value.tail = typeP;
-    }
-  }
+    typeShow(typeP);
 
   //
   // § 5.3.2.2: "Attributes shall not contain any embedded @context."
@@ -1084,16 +1142,6 @@ static void ldParseHook(void)
       corNgsild.contextError = true;
       return;
     }
-  }
-
-  //
-  // One spelling for id and type from here on: "@id"/"@type" become "id"/"type", and a
-  // container with both is a 400 - from the list the key hook collected (ldParse.h).
-  //
-  if ((corRest.in.requestTree != NULL) && (ldParseAliasesApply() == false))
-  {
-    corNgsild.contextError = true;
-    return;
   }
 
   // If a user context URL was provided but expansion fell back to core context, the download failed.
@@ -1374,8 +1422,8 @@ static void ldRenderHook(void)
         int     st      = ((stP != NULL) && (stP->type == CorInt)) ? (int) stP->value.i : -1;
 
         count++;
-        if      (status == -1) status = st;
-        else if (st != status) { uniform = false; }
+        if      (count == 1)   status  = st;
+        else if (st != status) uniform = false;
       }
 
       //
@@ -1391,12 +1439,15 @@ static void ldRenderHook(void)
         CorNode* titleP = corTreeLookup(errObjP, "title");
         CorNode* detailP = corTreeLookup(errObjP, "detail");
 
-        corRest.out.problemType    = ((typeP  != NULL) && (typeP->type  == CorString)) ? typeP->value.s : NULL;
-        corRest.out.problemTitle   = ((titleP != NULL) && (titleP->type == CorString)) ? titleP->value.s : NULL;
-        if ((detailP != NULL) && (detailP->type == CorString))
-          snprintf(corRest.out.problemDetail, sizeof(corRest.out.problemDetail), "%s", detailP->value.s);
-        corRest.out.httpStatusCode = status;
-        corRest.out.responseTree   = NULL;
+        if ((typeP != NULL) && (typeP->type == CorString))      // the one member a ProblemDetails is made of
+        {
+          corRest.out.problemType    = typeP->value.s;
+          corRest.out.problemTitle   = ((titleP != NULL) && (titleP->type == CorString)) ? titleP->value.s : NULL;
+          if ((detailP != NULL) && (detailP->type == CorString))
+            snprintf(corRest.out.problemDetail, sizeof(corRest.out.problemDetail), "%s", detailP->value.s);
+          corRest.out.httpStatusCode = status;
+          corRest.out.responseTree   = NULL;
+        }
       }
     }
   }
@@ -1595,29 +1646,7 @@ static void ldRenderHook(void)
   {
     const char* linkUrl = corNgsild.userContextUrl;
     if (linkUrl == NULL)
-    {
-      for (int i = 0; i < corRest.in.httpHeaderCount; i++)
-      {
-        if (strcasecmp(corRest.in.httpHeaderV[i].key, "Link") == 0 &&
-            strstr(corRest.in.httpHeaderV[i].value, "json-ld#context") != NULL)
-        {
-          char* v = corRest.in.httpHeaderV[i].value;
-          if (v[0] == '<')
-          {
-            char* end = strchr(v + 1, '>');
-            if (end != NULL)
-            {
-              int   len = end - (v + 1);
-              char* url = corAlloc(&corRest.kalloc, len + 1);
-              memcpy(url, v + 1, len);
-              url[len] = '\0';
-              linkUrl = url;
-            }
-          }
-          break;
-        }
-      }
-    }
+      linkUrl = contextLinkUrl();
     if (linkUrl != NULL)
       respCtxP = corLdContextFromUrl(linkUrl, &corRest.kalloc);
   }

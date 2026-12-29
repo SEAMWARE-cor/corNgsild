@@ -32,6 +32,7 @@
 #include <string.h>                                    // strcmp, strlen
 #include <time.h>                                      // clock_gettime
 
+#include "corBase/corUriPasswordMask.h"                 // corUriPasswordMask
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
 #include "corLog/corLog.h"                             // COR_T, COR_W, COR_RVE
@@ -86,45 +87,70 @@ static bool strvContains(char** v, const char* needle)
 
 // -----------------------------------------------------------------------------
 //
+// selectorTypeMatches - the selector of Entity Types (an expression, § 7.2.2) names the type of the EntityInfo
+//
+// As in discovery (ldRegCacheMatchForQuery), any type of the expression will do: a source registered for one of the
+// types of "A&B" may well hold an Entity of both.
+//
+static bool selectorTypeMatches(LdSubEntitySelector* sel, const char* type)
+{
+  if (sel->typeExpr == NULL)              // no type, or "*"
+    return true;
+
+  for (int g = 0; g < sel->typeExpr->groupCount; g++)
+  {
+    if (strvContains(sel->typeExpr->groupV[g].typeV, type) == true)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // entitySelectorMatchesEntityInfo - one sub-side selector vs one reg-side entity-info
 //
-// Per § 9.4:
-//   - type: if selector has type, EntityInfo type must equal it.
-//   - id:   if selector has id, EntityInfo id must be absent (reg covers all) OR equal.
-//   - idPattern: if selector has idPattern, EntityInfo id must match the regex
-//                OR the EntityInfo carries no id (reg covers all).
+// Per § 9.4.2:
+//   - type:      the selector's, if any, names the EntityInfo's
+//   - an EntityInfo without id and idPattern covers every id, and a selector without them asks for every id
+//   - id:        equal to the EntityInfo's id, or matched by its idPattern
+//   - idPattern: matches the EntityInfo's id; against an idPattern of the EntityInfo: a match (whether two patterns
+//                overlap is not decided)
 //
 static bool entitySelectorMatchesEntityInfo(LdSubEntitySelector* sel, LdRegEntityInfo* ei)
 {
-  if (sel->type != NULL)
-  {
-    if (ei->type == NULL || strcmp(sel->type, ei->type) != 0)
-      return false;
-  }
+  if (selectorTypeMatches(sel, ei->type) == false)
+    return false;
+
+  if ((ei->id == NULL) && (ei->idPatternList == NULL))
+    return true;
 
   if (sel->id != NULL)
   {
-    if (ei->id != NULL && strcmp(sel->id, ei->id) != 0)
-      return false;
-  }
+    if (ei->id != NULL)
+      return strcmp(sel->id, ei->id) == 0;
 
-  if (sel->idPatternList != NULL && ei->id != NULL)
-  {
-    LdSubIdPattern* pat = sel->idPatternList;
-    bool any = false;
-    for (; pat != NULL; pat = pat->next)
+    for (LdRegIdPattern* pat = ei->idPatternList; pat != NULL; pat = pat->next)
     {
-      if (regexec(&pat->regex, ei->id, 0, NULL, 0) == 0)
-      {
-        any = true;
-        break;
-      }
+      if (regexec(&pat->regex, sel->id, 0, NULL, 0) == 0)
+        return true;
     }
-    if (!any)
-      return false;
+
+    return false;
   }
 
-  return true;
+  if ((sel->idPatternList == NULL) || (ei->id == NULL))
+    return true;
+
+  for (LdSubIdPattern* pat = sel->idPatternList; pat != NULL; pat = pat->next)
+  {
+    if (regexec(&pat->regex, ei->id, 0, NULL, 0) == 0)
+      return true;
+  }
+
+  return false;
 }
 
 
@@ -198,6 +224,28 @@ static bool subAttrSideMatchesInfo(LdSubCacheItem* subItemP, LdRegInfo* info)
 
 // -----------------------------------------------------------------------------
 //
+// hasInterval - the registration is of a source of historical information
+//
+static bool hasInterval(CorNode* regTree)
+{
+  static const char* intervalV[] = { "observationInterval", "managementInterval" };
+
+  if (regTree == NULL)
+    return false;
+
+  for (int i = 0; i < 2; i++)
+  {
+    if (corTreeLookup(regTree, intervalV[i]) != NULL)
+      return true;
+  }
+
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // subMatchesReg - § 9.4: at least one LdRegInfo must satisfy both sides
 //
 static bool subMatchesReg(LdSubCacheItem* subItemP, LdRegCacheItem* regItemP)
@@ -224,6 +272,8 @@ static bool subMatchesReg(LdSubCacheItem* subItemP, LdRegCacheItem* regItemP)
     if (ldCsrTemporalMatch(regItemP->regTree, subItemP->tqTimerel, subItemP->tqTimeproperty, subItemP->tqTimeAtNs, subItemP->tqEndTimeAtNs) == false)
       return false;
   }
+  else if (hasInterval(regItemP->regTree) == true)
+    return false;               // § 12.4.2.4: without a temporalQ, only the sources of the latest information
 
   for (LdRegInfo* info = regItemP->infoV; info != NULL; info = info->next)
   {
@@ -296,9 +346,8 @@ static CorNode* csourceNotificationBuild(LdSubCacheItem* subItemP,
     // particular only matching RegistrationInfo elements." Walk the
     // cloned tree's "information" array in lockstep with the pre-
     // parsed LdRegInfo list and drop the entries whose entityInfo
-    // doesn't match the subscription's entity selectors. The
+    // or attributes don't match the subscription's. The
     // surviving array is what the subscriber actually cares about.
-    if (subItemP->entitySelectors != NULL)
     {
       CorNode* infoArrP = corTreeLookup(regClone, "information");
       if (infoArrP != NULL && infoArrP->type == CorArray)
@@ -309,7 +358,7 @@ static CorNode* csourceNotificationBuild(LdSubCacheItem* subItemP,
         {
           CorNode*   jsonNext = jsonInfo->next;
           LdRegInfo* regNext  = regInfo->next;
-          if (!subEntitySideMatchesInfo(subItemP, regInfo))
+          if (!subEntitySideMatchesInfo(subItemP, regInfo) || !subAttrSideMatchesInfo(subItemP, regInfo))
             corTreeChildRemove(infoArrP, jsonInfo);
           jsonInfo = jsonNext;
           regInfo  = regNext;
@@ -328,12 +377,45 @@ static CorNode* csourceNotificationBuild(LdSubCacheItem* subItemP,
 
 // -----------------------------------------------------------------------------
 //
+// notificationCounted - the outcome of a notification into the subscription and the statistics (§ 12.4.7)
+//
+// Several threads may be notifying the same subscription.
+//
+// TS 104 175 § 12.4.7 says "Update the subscription status to 'failed'", but the Subscription's status
+// (§ 5.2.6.5.2) is active, paused or expired only: the failure is notification.status (§ 5.2.6.7.3, as in
+// § 10.5.7), which lastFailure being later than lastSuccess makes "failed" (ldSubscriptionCountersInject)
+//
+static void notificationCounted(LdSubCacheItem* subItemP, bool ok)
+{
+  uint64_t now = corRest.requestStartTime;
+
+  __atomic_add_fetch(&subItemP->timesSent, 1, __ATOMIC_RELAXED);
+  __atomic_store_n(&subItemP->lastNotification, now, __ATOMIC_RELAXED);
+
+  if (ok == true)
+    __atomic_store_n(&subItemP->lastSuccess, now, __ATOMIC_RELAXED);
+  else
+  {
+    __atomic_add_fetch(&subItemP->timesFailed, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&subItemP->lastFailure, now, __ATOMIC_RELAXED);
+  }
+
+  ldNotifyStatsHookInvoke(true /*csrSub*/, ok);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // csourceNotificationPost - compact and POST a built notification
 //
 static void csourceNotificationPost(LdSubCacheItem* subItemP, CorNode* notification)
 {
   if (subItemP->endpointUri == NULL || notification == NULL)
     return;
+
+  char        uriBuf[256];
+  const char* shown = corUriPasswordMask(subItemP->endpointUri, uriBuf, sizeof(uriBuf));   // for the log
 
   // Compact with the subscription's @context (parallel to the entity-
   // sub path in ldSubscriptionNotify / ldPernotLoop): if the sub
@@ -382,7 +464,7 @@ static void csourceNotificationPost(LdSubCacheItem* subItemP, CorNode* notificat
   corJsonFastRender(notification, body);
 
   const char* contentType = acceptLdJson ? "application/ld+json" : "application/json";
-  char        linkBuf[512] = "";
+  const char* linkP       = NULL;
 
   if (!acceptLdJson)
   {
@@ -393,9 +475,19 @@ static void csourceNotificationPost(LdSubCacheItem* subItemP, CorNode* notificat
       if (coreP != NULL) ctxUrl = coreP->url;
     }
     if (ctxUrl != NULL)
-      snprintf(linkBuf, sizeof(linkBuf),
-               "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
-               ctxUrl);
+    {
+      static const char suffix[] = ">; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"";
+      int               urlLen   = strlen(ctxUrl);
+      char*             link     = (char*) corAlloc(&corRest.kalloc, 1 + urlLen + sizeof(suffix));
+
+      if (link != NULL)
+      {
+        link[0] = '<';
+        memcpy(&link[1], ctxUrl, urlLen);
+        memcpy(&link[1 + urlLen], suffix, sizeof(suffix));
+        linkP = link;
+      }
+    }
   }
 
 #if COR_WITH_EVENT_STREAM
@@ -413,25 +505,13 @@ static void csourceNotificationPost(LdSubCacheItem* subItemP, CorNode* notificat
   if (ldNotifyIsHttp(subItemP->endpointUri) == false)
   {
     bool ok = ldNotifyTransportSend(subItemP->endpointUri, body, contentType,
-                                    (linkBuf[0] != 0) ? linkBuf : NULL,
+                                    linkP,
                                     subItemP->receiverInfo,
                                     subItemP->notifierInfo);
 
-    subItemP->timesSent++;
-    subItemP->lastNotification = corRest.requestStartTime;
-    if (ok)
-    {
-      subItemP->lastSuccess = corRest.requestStartTime;
-    }
-    else
-    {
-      COR_W("CSR-sub '%s': notification to %s FAILED - timesFailed now %d",
-            subItemP->subId, subItemP->endpointUri, subItemP->timesFailed + 1);
-      subItemP->timesFailed++;
-      subItemP->lastFailure = corRest.requestStartTime;
-    }
-
-    ldNotifyStatsHookInvoke(true /*csrSub*/, ok);
+    notificationCounted(subItemP, ok);
+    if (ok == false)
+      COR_W("CSR-sub '%s': notification to %s FAILED - timesFailed now %d", subItemP->subId, shown, __atomic_load_n(&subItemP->timesFailed, __ATOMIC_RELAXED));
     return;
   }
 
@@ -442,8 +522,8 @@ static void csourceNotificationPost(LdSubCacheItem* subItemP, CorNode* notificat
   corRestClientRequestHeader(&req, "Content-Type", contentType);
   ldTenantHeaderAdd(&req, corNgsild.tenantName);   // the CSR-subscription's tenant (request's, or the tick's)
 
-  if (linkBuf[0] != 0)
-    corRestClientRequestHeader(&req, "Link", linkBuf);
+  if (linkP != NULL)
+    corRestClientRequestHeader(&req, "Link", linkP);
 
   // § 5.2.6.6.1 endpoint.receiverInfo - Authorization and the like (ldReceiverInfoHeaders.h)
   ldReceiverInfoHeadersAdd(&req, subItemP->receiverInfo, true);
@@ -454,39 +534,25 @@ static void csourceNotificationPost(LdSubCacheItem* subItemP, CorNode* notificat
   corRestClientRequestTimeout(&req, 5000, reqTmoMs);
   corRestClientSend(&req, &resp);
 
-  subItemP->timesSent++;
-  subItemP->lastNotification = corRest.requestStartTime;
-
   bool ok = (resp.statusCode >= 200 && resp.statusCode < 300);
+
+  notificationCounted(subItemP, ok);
+
   if (ok)
-  {
-    COR_T(LdTCsrNotify, "CSR-sub '%s': notification delivered to %s (%d)",
-          subItemP->subId, subItemP->endpointUri, resp.statusCode);
-    subItemP->lastSuccess = corRest.requestStartTime;
-  }
+    COR_T(LdTCsrNotify, "CSR-sub '%s': notification delivered to %s (%d)", subItemP->subId, shown, resp.statusCode);
   else
   {
     //
     // A WARNING and not a trace: the subscriber did not get what the spec
-    // promised it, and until now the only record of that was a counter on the
-    // subscription that somebody had to think to go and read. A notification
-    // that was never delivered and a notification that was never sent look
-    // identical from the outside - this is the line that tells them apart.
+    // promised it. A notification that was never delivered and a notification
+    // that was never sent look identical from the outside - this is the line
+    // that tells them apart.
     //
-    COR_W("CSR-sub '%s': notification to %s FAILED (%d) - timesFailed now %d",
-          subItemP->subId, subItemP->endpointUri, resp.statusCode, subItemP->timesFailed + 1);
-    subItemP->timesFailed++;
-    //
-    // TS 104 175 § 12.4.7 says "Update the subscription status to 'failed'", but the Subscription's status
-    // (§ 5.2.6.5.2) is active, paused or expired only: the failure is notification.status (§ 5.2.6.7.3, as in
-    // § 10.5.7), which lastFailure being later than lastSuccess makes "failed" (ldSubscriptionCountersInject)
-    //
-    subItemP->lastFailure = corRest.requestStartTime;
+    COR_W("CSR-sub '%s': notification to %s FAILED (%d) - timesFailed now %d", subItemP->subId, shown, resp.statusCode, __atomic_load_n(&subItemP->timesFailed, __ATOMIC_RELAXED));
   }
 
   corRestClientResponseCleanup(&resp);
   corRestClientRequestCleanup(&req);     // the header vector, malloc'd when receiverInfo made it outgrow the inline one
-  ldNotifyStatsHookInvoke(true /*csrSub*/, ok);
 }
 
 
@@ -661,6 +727,26 @@ void ldCsrSubInitialNotify(LdRegCache* regCacheP, LdSubCacheItem* subItemP)
 
 // -----------------------------------------------------------------------------
 //
+// subEligibleForNotify - told of a change: not a paused or expired subscription, nor a periodic one (§ 12.4.7)
+//
+static bool subEligibleForNotify(LdSubCacheItem* subItemP)
+{
+  if (subItemP->timeInterval > 0)
+    return false;
+
+  if (subItemP->status == LdSubStatusPaused || subItemP->status == LdSubStatusExpired)
+    return false;
+
+  if (subItemP->expiresAt > 0 && corRest.requestStartTime > subItemP->expiresAt)
+    return false;
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // fanOutForOneReg - shared helper for on-create / on-delete
 //
 static void fanOutForOneReg(LdSubCache* regSubCacheP, LdRegCacheItem* regItemP, const char* triggerReason)
@@ -675,11 +761,7 @@ static void fanOutForOneReg(LdSubCache* regSubCacheP, LdRegCacheItem* regItemP, 
   ldSubCacheRdLock(regSubCacheP);
   for (LdSubCacheItem* subItemP = regSubCacheP->itemList; subItemP != NULL; subItemP = subItemP->next)
   {
-    // Skip inactive / expired subs
-    if (subItemP->status == LdSubStatusPaused || subItemP->status == LdSubStatusExpired)
-      continue;
-
-    if (subItemP->expiresAt > 0 && corRest.requestStartTime > subItemP->expiresAt)
+    if (!subEligibleForNotify(subItemP))
       continue;
 
     if (!subMatchesReg(subItemP, regItemP))
@@ -711,23 +793,6 @@ void ldCsrSubOnRegCreate(LdSubCache* regSubCacheP, LdRegCacheItem* regItemP)
 void ldCsrSubOnRegDelete(LdSubCache* regSubCacheP, LdRegCacheItem* regItemP)
 {
   fanOutForOneReg(regSubCacheP, regItemP, "noLongerMatching");
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// subEligibleForNotify - paused / expired filter
-//
-static bool subEligibleForNotify(LdSubCacheItem* subItemP)
-{
-  if (subItemP->status == LdSubStatusPaused || subItemP->status == LdSubStatusExpired)
-    return false;
-
-  if (subItemP->expiresAt > 0 && corRest.requestStartTime > subItemP->expiresAt)
-    return false;
-
-  return true;
 }
 
 
@@ -895,7 +960,7 @@ static void csrSubTickTenant(CsrSubTickCtx* tcP, uint64_t now)
       continue;
 
     uint64_t intervalNs = (uint64_t) subItemP->timeInterval * 1000000000ULL;
-    if (subItemP->lastNotification + intervalNs > now)
+    if (__atomic_load_n(&subItemP->lastNotification, __ATOMIC_RELAXED) + intervalNs > now)
       continue;
 
     // § 5.2.6.6.1 endpoint.cooldown — none inside the cooldown after the last failure
@@ -956,7 +1021,7 @@ static void csrSubTickTenant(CsrSubTickCtx* tcP, uint64_t now)
     // On a stream the counters move when the event is written (ldNotifyStreamSent), up to a second
     // later: the interval runs from the hand-over, or the next tick would send it again
     if (ldNotifyIsEventStream(subItemP->endpointUri) == true)
-      subItemP->lastNotification = now;
+      __atomic_store_n(&subItemP->lastNotification, now, __ATOMIC_RELAXED);
 #endif
 
     csourceNotificationPost(subItemP, notification);

@@ -80,6 +80,21 @@ static void expandArray(char** v, CorAlloc* kaP)
 
 // -----------------------------------------------------------------------------
 //
+// expandProjection - expand every name of a projection tree (pick, omit), at every level
+//
+static void expandProjection(LdProjItem* itemP, CorAlloc* kaP)
+{
+  for ( ; itemP != NULL; itemP = itemP->next)
+  {
+    itemP->name = expandString(itemP->name, kaP);
+    expandProjection(itemP->child, kaP);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldExpandParamsQ - what goes WITH q: expandValues, jsonKeys and langProperties, applied to the parsed q
 //
 // q was parsed when its param arrived - before expandValues / jsonKeys / langProperties were known, as
@@ -131,32 +146,8 @@ void ldExpandParams(CorAlloc* kaP)
 
   // Expand the projection trees recursively so the linked-entity walker can
   // match against expanded IRIs inside nested entities.
-  for (LdProjItem* itemP = corNgsild.pickTree; itemP != NULL; itemP = itemP->next)
-    itemP->name = expandString(itemP->name, kaP);
-  for (LdProjItem* itemP = corNgsild.omitTree; itemP != NULL; itemP = itemP->next)
-    itemP->name = expandString(itemP->name, kaP);
-  // Recurse into children.
-  // Stack-walk both trees with a tiny helper.
-  {
-    LdProjItem* stack[64];
-    int sp = 0;
-    if (corNgsild.pickTree != NULL) stack[sp++] = corNgsild.pickTree;
-    if (corNgsild.omitTree != NULL) stack[sp++] = corNgsild.omitTree;
-    while (sp > 0)
-    {
-      LdProjItem* level = stack[--sp];
-      for (LdProjItem* itemP = level; itemP != NULL; itemP = itemP->next)
-      {
-        if (itemP->child != NULL)
-        {
-          for (LdProjItem* c = itemP->child; c != NULL; c = c->next)
-            c->name = expandString(c->name, kaP);
-          if (sp < (int) (sizeof(stack) / sizeof(stack[0])))
-            stack[sp++] = itemP->child;
-        }
-      }
-    }
-  }
+  expandProjection(corNgsild.pickTree, kaP);
+  expandProjection(corNgsild.omitTree, kaP);
 
   if (ldGeopropertyAny(corNgsild.geoproperty) == false)   // "*" (any GeoProperty) is no name: never expanded
     corNgsild.geoproperty    = expandString(corNgsild.geoproperty, kaP);
@@ -180,13 +171,7 @@ void ldExpandParams(CorAlloc* kaP)
       if (corNgsild.orderByV[i].pathSegV != NULL)
         continue;
 
-      char* in = corNgsild.orderByV[i].attrName;
-      if (in == NULL)
-      {
-        corNgsild.orderByV[i].pathSegV = NULL;
-        corNgsild.orderByV[i].pathSegN = 0;
-        continue;
-      }
+      char* in = corNgsild.orderByV[i].attrName;    // never NULL: ldParamHook
 
       // Count segments first
       int   segCount = 1;
@@ -199,8 +184,7 @@ void ldExpandParams(CorAlloc* kaP)
       int    ix   = 0;
       for (char* tok = strtok_r(tmp, ".", &save); tok != NULL; tok = strtok_r(NULL, ".", &save))
       {
-        char* exp = expandString(tok, kaP);
-        segV[ix++] = (exp != NULL) ? exp : tok;
+        segV[ix++] = expandString(tok, kaP);
       }
       segV[ix] = NULL;
       corNgsild.orderByV[i].pathSegV = segV;
@@ -208,19 +192,22 @@ void ldExpandParams(CorAlloc* kaP)
 
       // Keep attrName as the joined-expanded form for logging; sort uses pathSegV.
       // Recompute joined form for backward compat.
-      size_t bound = 16384;
-      char*  out   = (char*) corAlloc(kaP, bound);
-      out[0] = 0;
+      size_t bound = 1;
+      for (int s = 0; s < ix; s++)
+        bound += strlen(segV[s]) + 1;
+
+      char*  out    = (char*) corAlloc(kaP, bound);
       size_t outLen = 0;
       for (int s = 0; s < ix; s++)
       {
         size_t segLen = strlen(segV[s]);
-        if (outLen + segLen + 2 > bound) break;
-        if (outLen) out[outLen++] = '.';
+
+        if (s > 0)
+          out[outLen++] = '.';
         memcpy(out + outLen, segV[s], segLen);
         outLen += segLen;
-        out[outLen] = 0;
       }
+      out[outLen] = 0;
       corNgsild.orderByV[i].attrName = out;
 
       //

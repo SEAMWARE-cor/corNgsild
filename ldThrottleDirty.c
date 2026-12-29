@@ -8,9 +8,10 @@
 //
 #include <pthread.h>                                   // pthread_mutex_*
 #include <stdlib.h>                                    // malloc, realloc, free
-#include <string.h>                                    // strdup, strcmp
+#include <string.h>                                    // strlen, strcmp, memcpy
 #include <stddef.h>                                    // NULL
 
+#include "corLog/corLog.h"                             // COR_RVE
 #include "corTree/CorNode.h"                           // CorNode
 #include "corTree/corTreeClone.h"                      // corTreeClone
 #include "corTree/corTreeFree.h"                       // corTreeFree
@@ -66,12 +67,30 @@ void ldThrottleDirtyUpsert(LdSubCacheItem* itemP,
     if (itemP->dirtyN == itemP->dirtyAlloc)
     {
       int newAlloc = (itemP->dirtyAlloc == 0) ? 8 : itemP->dirtyAlloc * 2;
-      itemP->dirtyV = (LdThrottleEntry*) realloc(itemP->dirtyV, newAlloc * sizeof(LdThrottleEntry));
+      LdThrottleEntry* newV = (LdThrottleEntry*) realloc(itemP->dirtyV, newAlloc * sizeof(LdThrottleEntry));
+
+      if (newV == NULL)
+      {
+        pthread_mutex_unlock(&itemP->dirtyLock);
+        COR_RVE("out of memory: the change of '%s' is not notified", entityId);
+      }
+
+      itemP->dirtyV     = newV;
       itemP->dirtyAlloc = newAlloc;
     }
 
+    int   idSize = strlen(entityId) + 1;
+    char* idP    = (char*) malloc(idSize);
+
+    if (idP == NULL)
+    {
+      pthread_mutex_unlock(&itemP->dirtyLock);
+      COR_RVE("out of memory: the change of '%s' is not notified", entityId);
+    }
+
+    memcpy(idP, entityId, idSize);
     e = &itemP->dirtyV[itemP->dirtyN++];
-    e->entityId    = strdup(entityId);
+    e->entityId    = idP;
     e->reasonsMask = 0;
     e->op          = LdNotifyEntityUpdate;
     e->deletedAtNs = 0;

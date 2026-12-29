@@ -246,12 +246,12 @@ static CorRestKeyValue* buildHeaders(CorRestVerb     verb,
   // Pick chosenCT first; the Link decision keys off it.
   //   csiJsonldContext set + body  → application/json (spec § 9.5.2 SHALL,
   //                                   overrides any csi.contentType)
-  //   csiContentType set           → take it verbatim
+  //   csiContentType set + body    → take it verbatim
   //   default                      → application/json (avoid ld+json)
   const char* chosenCT;
   if (csiJsonldContext != NULL && wantBody)
     chosenCT = "application/json";
-  else if (csiContentType != NULL)
+  else if (csiContentType != NULL && wantBody)
     chosenCT = csiContentType;
   else
     chosenCT = "application/json";
@@ -554,6 +554,18 @@ static const char* forwardPath(const char* url)
 
 // -----------------------------------------------------------------------------
 //
+// csrFailed - a forward to the source failed. Atomic: the requests of several threads go to the same source
+//
+static void csrFailed(LdRegCacheItem* csr, uint64_t nowNs)
+{
+  __atomic_add_fetch(&csr->timesFailed, 1, __ATOMIC_RELAXED);
+  __atomic_store_n(&csr->lastFailure, nowNs, __ATOMIC_RELAXED);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldDistOpCsrInCooldown - § 5.2.6.6.6 management.cooldown
 //
 // After a forward failure, the endpoint is not contacted again until the
@@ -825,12 +837,11 @@ int ldDistOpSendReceiveEx(LdRegCacheItem*  csr,
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   uint64_t nowNs = (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
-  csr->timesSent++;
+  __atomic_add_fetch(&csr->timesSent, 1, __ATOMIC_RELAXED);
 
   if (rc != 0)
   {
-    csr->timesFailed++;
-    csr->lastFailure = nowNs;
+    csrFailed(csr, nowNs);
 
     if (errorDetailPP != NULL && resp.errorDetail[0] != 0)
     {
@@ -847,9 +858,10 @@ int ldDistOpSendReceiveEx(LdRegCacheItem*  csr,
     // Warn once per failed forward, with what it takes to tell a slow context
     // source from a broken one: which CSR, where, and why.
     //
+    char shown[512];
     COR_W("dist-op %s %s: CSR %s forward failed (%s)",
           corRestVerbToString(verb),
-          url,
+          corUriPasswordMask(url, shown, sizeof(shown)),
           (csr->regId != NULL) ? csr->regId : "?",
           (resp.errorDetail[0] != 0) ? resp.errorDetail : "transport failure");
 
@@ -857,11 +869,10 @@ int ldDistOpSendReceiveEx(LdRegCacheItem*  csr,
   }
 
   if (resp.statusCode >= 200 && resp.statusCode < 300)
-    csr->lastSuccess = nowNs;
+    __atomic_store_n(&csr->lastSuccess, nowNs, __ATOMIC_RELAXED);
   else
   {
-    csr->timesFailed++;
-    csr->lastFailure = nowNs;
+    csrFailed(csr, nowNs);
   }
 
   if (responseBodyPP   != NULL) *responseBodyPP   = resp.body;
@@ -904,9 +915,14 @@ static const char* responseContextLink(CorRestKeyValue* headerV, int headerCount
   {
     if (headerV[h].key == NULL || headerV[h].value == NULL)              continue;
     if (strcasecmp(headerV[h].key, "Link") != 0)                         continue;
-    if (strstr(headerV[h].value, "json-ld#context") == NULL)             continue;
 
-    char* v = headerV[h].value;
+    // The header may hold several links ("<url>; rel=..., <url>; rel=..."): the URL is the last one before the relation
+    char* v    = headerV[h].value;
+    char* relP = strstr(v, "json-ld#context");
+    if (relP == NULL)                                                    continue;
+
+    while ((relP > v) && (*relP != '<'))  --relP;
+    v = relP;
     if (v[0] != '<')                                                     continue;
     char* end = strchr(v + 1, '>');
     if (end == NULL)                                                     continue;
@@ -1085,12 +1101,20 @@ char* ldDistOpWarnings(LdDistOpBatchItem* itemV, LdDistOpBatchResult* resultV, i
       if (afterScheme != NULL)
         ep = afterScheme + 3;
 
-      int a = 0;
-      while ((ep[a] != 0) && (ep[a] != '/') && (a < (int) sizeof(authority) - 1))
+      // The user information (user:password@) is for the source, not for the client
+      int epLen = (int) strcspn(ep, "/?#");
+      for (int c = epLen - 1; c >= 0; c--)
       {
-        authority[a] = ep[a];
-        a++;
+        if (ep[c] == '@')
+        {
+          ep    += c + 1;
+          epLen -= c + 1;
+          break;
+        }
       }
+
+      int a = (epLen < (int) sizeof(authority)) ? epLen : (int) sizeof(authority) - 1;
+      memcpy(authority, ep, a);
       authority[a] = 0;
       if (a == 0)
         strcpy(authority, "-");
@@ -1152,8 +1176,7 @@ static void distOpPluginResult(LdDistOpBatchItem* itemP, CorRestVerb verb, int s
 
   if ((sendRet != 0) || (respP->error != 0))
   {
-    csr->timesFailed++;
-    csr->lastFailure = nowNs;
+    csrFailed(csr, nowNs);
     rP->statusCode   = 0;
     rP->errorDetail  = (respP->errorDetail[0] != 0) ? corAllocStrdup(&corRest.kalloc, respP->errorDetail) : "transport failure";
 
@@ -1179,11 +1202,10 @@ static void distOpPluginResult(LdDistOpBatchItem* itemP, CorRestVerb verb, int s
   responseEntityMap(rP, respP->headerV, respP->headerCount);
 
   if ((respP->statusCode >= 200) && (respP->statusCode < 300))
-    csr->lastSuccess = nowNs;
+    __atomic_store_n(&csr->lastSuccess, nowNs, __ATOMIC_RELAXED);
   else
   {
-    csr->timesFailed++;
-    csr->lastFailure = nowNs;
+    csrFailed(csr, nowNs);
   }
 }
 
@@ -1198,12 +1220,11 @@ static void distOpPluginItem(LdDistOpBatchItem* itemP, CorRestVerb verb, CorRest
   LdRegCacheItem*           csr    = itemP->csr;
   const LdForwardingPlugin* plugin = ldForwardingForEndpoint(csr->endpoint);
 
-  csr->timesSent++;
+  __atomic_add_fetch(&csr->timesSent, 1, __ATOMIC_RELAXED);
 
   if (plugin == NULL)
   {
-    csr->timesFailed++;
-    csr->lastFailure = nowNs;
+    csrFailed(csr, nowNs);
     rP->statusCode   = 0;
     rP->errorDetail  = "no forwarding plugin available for endpoint";
     char shown[1024];
@@ -1295,6 +1316,8 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
   if (itemCount <= 0)
     return 0;
 
+  memset(resultV, 0, itemCount * sizeof(LdDistOpBatchResult));
+
   CorRestClientMulti* multi = corRestClientMultiCreate(itemCount);
   if (multi == NULL)
   {
@@ -1327,7 +1350,6 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
   int addedCount = 0;
   int* addIndex = (int*) corAlloc(&corRest.kalloc, itemCount * sizeof(int));
   for (int i = 0; i < itemCount; i++) addIndex[i] = -1;
-  memset(resultV, 0, itemCount * sizeof(LdDistOpBatchResult));
   CorRestKeyValue** selfHv = (CorRestKeyValue**) corAlloc(&corRest.kalloc, itemCount * sizeof(CorRestKeyValue*));
   void**           handleV = (void**) corAlloc(&corRest.kalloc, itemCount * sizeof(void*));   // started plugin requests (-4)
   int*             selfHc = (int*) corAlloc(&corRest.kalloc, itemCount * sizeof(int));
@@ -1448,11 +1470,10 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
                            itemV[i].body, itemV[i].bodyLen, &corRest.kalloc,
                            &respBody, &respBodyLen, &respHdrV, &respHdrCount);
 
-      csr->timesSent++;
+      __atomic_add_fetch(&csr->timesSent, 1, __ATOMIC_RELAXED);
       if (sc < 0)
       {
-        csr->timesFailed++;
-        csr->lastFailure = nowNs;
+        csrFailed(csr, nowNs);
         resultV[i].statusCode  = 0;
         resultV[i].errorDetail = "in-process self-forward setup failed";
         continue;
@@ -1471,11 +1492,10 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
         continue;
 
       if (sc >= 200 && sc < 300)
-        csr->lastSuccess = nowNs;
+        __atomic_store_n(&csr->lastSuccess, nowNs, __ATOMIC_RELAXED);
       else
       {
-        csr->timesFailed++;
-        csr->lastFailure = nowNs;
+        csrFailed(csr, nowNs);
       }
       continue;
     }
@@ -1497,7 +1517,7 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
 
       memset(&resp, 0, sizeof(resp));
       resp.allocP = &corRest.kalloc;
-      csr->timesSent++;
+      __atomic_add_fetch(&csr->timesSent, 1, __ATOMIC_RELAXED);
 
       int ret = plugin->wait(handleV[i], &resp);
 
@@ -1509,14 +1529,13 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
     if (idx < 0)
     {
       // add failed — counter still ticks (we tried), errorDetail already set
-      csr->timesSent++;
-      csr->timesFailed++;
-      csr->lastFailure = nowNs;
+      __atomic_add_fetch(&csr->timesSent, 1, __ATOMIC_RELAXED);
+      csrFailed(csr, nowNs);
       continue;
     }
 
     CorRestClientResponse* resp = corRestClientMultiResponse(multi, idx);
-    csr->timesSent++;
+    __atomic_add_fetch(&csr->timesSent, 1, __ATOMIC_RELAXED);
 
     //
     // A body past the cap: not read further (corRestClientMultiMaxResponse), and not the source's
@@ -1527,16 +1546,17 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
       resultV[i].statusCode  = 0;
       resultV[i].tooLarge    = true;
       resultV[i].errorDetail = "response body larger than the response size budget";
+
+      char shown[512];
       COR_W("dist-op %s %s: CSR %s answered with more than the %lld bytes the request can take - not read further",
-            corRestVerbToString(itemV[i].hasVerb ? itemV[i].verb : verb), itemV[i].url,
+            corRestVerbToString(itemV[i].hasVerb ? itemV[i].verb : verb), corUriPasswordMask(itemV[i].url, shown, sizeof(shown)),
             (csr->regId != NULL) ? csr->regId : "?", (long long) maxResponseBytes);
       continue;
     }
 
     if (resp == NULL || resp->error != 0)
     {
-      csr->timesFailed++;
-      csr->lastFailure = nowNs;
+      csrFailed(csr, nowNs);
       resultV[i].statusCode = 0;
       resultV[i].timedOut   = (resp != NULL) && (resp->error == CORR_ERR_TIMEOUT);
       if (resp != NULL && resp->errorDetail[0] != 0)
@@ -1549,9 +1569,10 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
         resultV[i].errorDetail = "transport failure";
 
       // The same silence as the single-forward path, once per failed peer.
+      char shown[512];
       COR_W("dist-op %s %s: CSR %s forward failed (%s)",
             corRestVerbToString(itemV[i].hasVerb ? itemV[i].verb : verb),
-            itemV[i].url,
+            corUriPasswordMask(itemV[i].url, shown, sizeof(shown)),
             (csr->regId != NULL) ? csr->regId : "?",
             resultV[i].errorDetail);
       continue;
@@ -1582,11 +1603,10 @@ int ldDistOpSendMultiMax(LdDistOpBatchItem*     itemV,
     responseEntityMap(&resultV[i], resp->headerV, resp->headerCount);
 
     if (resp->statusCode >= 200 && resp->statusCode < 300)
-      csr->lastSuccess = nowNs;
+      __atomic_store_n(&csr->lastSuccess, nowNs, __ATOMIC_RELAXED);
     else
     {
-      csr->timesFailed++;
-      csr->lastFailure = nowNs;
+      csrFailed(csr, nowNs);
     }
   }
 

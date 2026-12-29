@@ -14,7 +14,6 @@
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
 #include "corTree/CorNode.h"                            // CorNode
 #include "corTree/corTreeBuilder.h"                     // corTreeObject
-#include "corTree/corTreeChildReplace.h"                // corTreeChildReplace
 #include "corTree/corTreeLookup.h"                      // corTreeLookup
 #include "corRest/corRest.h"                             // corRest
 
@@ -150,9 +149,6 @@ static void temporalPropertiesToNanoseconds(CorNode* attrP)
 //
 static void normalizeValueKey(CorNode* attrP)
 {
-  if (attrP->type != CorObject)
-    return;
-
   for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
     for (const char** vk = expandedValueKeys; *vk != NULL; vk++)
       if (strcmp(childP->name, *vk) == 0) { ldNodeRename(childP, "value"); return; }
@@ -373,7 +369,7 @@ static CorNode* wrapSingleAttr(CorNode* attrP, uint64_t ts, CorAlloc* faP)
   wrapperP->termId = attrP->termId;          // the same name, so the same term
 
   // Move attrP into the wrapper as a child keyed by datasetId
-  // Keep attrP->next intact — corTreeChildReplace needs it to link wrapperP to the next sibling
+  // Keep attrP->next intact: the caller links wrapperP to the next sibling
   ldNodeRename(attrP, dsKey);                // now named by its datasetId - its term id goes too
   wrapperP->value.head = attrP;
   wrapperP->value.tail        = attrP;
@@ -449,11 +445,10 @@ void ldApiEntityToDbModel(CorNode* entityP, CorAlloc* faP, int64_t createdAt)
 
   uint64_t ts = corRest.requestStartTime;
 
-  CorNode* childP = entityP->value.head;
-
-  while (childP != NULL)
+  // linkP: what points at the member - to replace one needs no walk to find it
+  for (CorNode** linkP = &entityP->value.head; *linkP != NULL; linkP = &(*linkP)->next)
   {
-    CorNode* nextP = childP->next;
+    CorNode* childP = *linkP;
 
     if (childP->name != NULL && !ldIsEntityMember(childP))
     {
@@ -466,12 +461,15 @@ void ldApiEntityToDbModel(CorNode* entityP, CorAlloc* faP, int64_t createdAt)
 
       if (replacementP != NULL)
       {
-        corTreeChildReplace(entityP, childP, replacementP);
+        replacementP->next = childP->next;
+        *linkP             = replacementP;
+
+        if (entityP->value.tail == childP)
+          entityP->value.tail = replacementP;
+
         childP->next = NULL;  // childP is now inside the wrapper
       }
     }
-
-    childP = nextP;
   }
 
   // Convert entity-level expiresAt from ISO string to nanoseconds

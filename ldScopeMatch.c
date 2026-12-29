@@ -8,7 +8,6 @@
 // 
 //
 #include <stdbool.h>                                    // bool
-#include <stdio.h>                                      // snprintf
 #include <string.h>                                     // strcmp, strlen, memcpy
 
 #include "corAlloc/corAlloc.h"                          // corAlloc
@@ -78,76 +77,79 @@ bool ldScopePatternMatch(const char* pattern, const char* value)
 
 // -----------------------------------------------------------------------------
 //
+// regexAdd - add a piece to the regex, if all of it and the terminating zero fit
+//
+static bool regexAdd(char* buf, int bufSize, int* lenP, const char* piece, int pieceLen)
+{
+  if (*lenP + pieceLen >= bufSize)
+    return false;
+
+  memcpy(&buf[*lenP], piece, pieceLen);
+  *lenP += pieceLen;
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// regexBuild - the regex of a scope pattern, or false if the buffer is too small for it
+//
+static bool regexBuild(const char* pattern, char* buf, int bufSize, int* lenP)
+{
+  // Special case: "/#" matches any entity with a non-empty scope
+  if (strcmp(pattern, "/#") == 0)
+    return regexAdd(buf, bufSize, lenP, ".+", 2);
+
+  if (regexAdd(buf, bufSize, lenP, "^", 1) == false)
+    return false;
+
+  for (const char* p = pattern; *p != 0; p++)
+  {
+    bool ok;
+
+    if (p[0] == '/' && p[1] == '#' && p[2] == 0)                // multi-level wildcard at the end: the level itself plus any children
+      return regexAdd(buf, bufSize, lenP, "(/.*)?$", 7);
+
+    if (*p == '+')                                              // single-level wildcard: one path segment
+      ok = regexAdd(buf, bufSize, lenP, "[^/]+", 5);
+    else if (strchr(".()[]{}\\^$|?*", *p) != NULL)             // regex metacharacters are escaped ('/' is literal)
+      ok = regexAdd(buf, bufSize, lenP, "\\", 1) && regexAdd(buf, bufSize, lenP, p, 1);
+    else
+      ok = regexAdd(buf, bufSize, lenP, p, 1);
+
+    if (ok == false)
+      return false;
+  }
+
+  return regexAdd(buf, bufSize, lenP, "$", 1);                  // exact match
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldScopeToRegex - convert a scope pattern to a regex string
 //
 int ldScopeToRegex(const char* pattern, char* buf, int bufSize)
 {
-  // Special case: "/#" matches any entity with a non-empty scope
-  if (strcmp(pattern, "/#") == 0)
-    return snprintf(buf, bufSize, ".+");
+  int len = 0;
 
-  char* out    = buf;
-  char* outEnd = buf + bufSize - 1;
-
-  *out++ = '^';
-
-  const char* p = pattern;
-
-  while (*p != 0 && out < outEnd)
+  if (regexBuild(pattern, buf, bufSize, &len) == true)
   {
-    // Check for "/#" at end (multi-level wildcard)
-    if (p[0] == '/' && p[1] == '#' && p[2] == 0)
-    {
-      // "(/.*)?$" -- matches the level itself plus any children
-      const char* suffix = "(/.*)?$";
-      int suffixLen = strlen(suffix);
-
-      if (out + suffixLen < outEnd)
-      {
-        memcpy(out, suffix, suffixLen);
-        out += suffixLen;
-      }
-
-      *out = 0;
-      return (int)(out - buf);
-    }
-
-    if (*p == '+')
-    {
-      // Single-level wildcard: matches one path segment
-      const char* wc = "[^/]+";
-      int wcLen = 5;
-
-      if (out + wcLen < outEnd)
-      {
-        memcpy(out, wc, wcLen);
-        out += wcLen;
-      }
-
-      p++;
-    }
-    else if (*p == '.' || *p == '(' || *p == ')' || *p == '[' || *p == ']' || *p == '{' || *p == '}' || *p == '\\' || *p == '^' || *p == '$' || *p == '|' || *p == '?' || *p == '*')
-    {
-      // Escape regex metacharacters (except '/' which is literal)
-      if (out + 2 < outEnd)
-      {
-        *out++ = '\\';
-        *out++ = *p;
-      }
-      p++;
-    }
-    else
-    {
-      *out++ = *p++;
-    }
+    buf[len] = 0;
+    return len;
   }
 
-  // Append '$' for exact match
-  if (out < outEnd)
-    *out++ = '$';
+  //
+  // Half a regex matches Scopes that the pattern does not: one that matches nothing instead (a character after the end)
+  //
+  if (bufSize >= 3)
+    strcpy(buf, "$.");
+  else if (bufSize > 0)
+    buf[0] = 0;
 
-  *out = 0;
-  return (int)(out - buf);
+  return -1;
 }
 
 

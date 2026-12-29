@@ -138,9 +138,13 @@ bool ldCheckDateTime(const char* dateTimeStr, double* secondsP)
   {
     // UTC
   }
-  else if ((*tz == '+' || *tz == '-') && strlen(tz) >= 6)
+  else if ((*tz == '+' || *tz == '-') && strlen(tz) == 6)
   {
-    // Timezone offset
+    // Timezone offset: hh:mm, 23:59 at most
+    if (!isdigit(tz[1]) || !isdigit(tz[2]) || (tz[3] != ':') || !isdigit(tz[4]) || !isdigit(tz[5]))
+      return false;
+    if (((tz[1] - '0') * 10 + (tz[2] - '0') > 23) || (tz[4] > '5'))
+      return false;
   }
   else
   {
@@ -153,6 +157,22 @@ bool ldCheckDateTime(const char* dateTimeStr, double* secondsP)
     *secondsP = (double) ldIsoToNanoseconds(dateTimeStr) / 1000000000.0;
 
   return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// secondsToNanoseconds - INT64_MIN or INT64_MAX for what does not fit, with room for a fraction and an offset to be added
+//
+static int64_t secondsToNanoseconds(int64_t seconds)
+{
+  if (seconds > 9222000000LL)                         // 2262-03-26
+    return INT64_MAX;
+  if (seconds < -9222000000LL)                        // 1677-10-06
+    return INT64_MIN;
+
+  return seconds * 1000000000LL;
 }
 
 
@@ -180,12 +200,15 @@ int64_t ldIsoToNanoseconds(const char* iso)
     if ((rest == NULL) || (*rest != 0))
       return 0;
 
-    return (int64_t) timegm(&tm) * 1000000000LL;
+    return secondsToNanoseconds(timegm(&tm));
   }
 
   // Signed: timegm is negative for pre-1970 instants, and epoch-ns is stored and
   // compared as signed int64 (range ~1677..2262) so negatives order correctly.
-  int64_t ns = (int64_t) timegm(&tm) * 1000000000LL;
+  int64_t ns = secondsToNanoseconds(timegm(&tm));
+
+  if ((ns == INT64_MIN) || (ns == INT64_MAX))
+    return ns;
 
   if (*rest == '.' || *rest == ',')  // § 5.2.2.4: '.' canonical, ',' accepted on input
   {

@@ -17,92 +17,92 @@
 
 
 //
-// readNumber - parse a non-negative number (integer or decimal) at *sP.
-// Advances *sP past the number on success. Returns -1 on no digit.
+// readNumber - parse a non-negative number (integer or decimal) at *sP
+//
+// Advances *sP past the number on success. Returns -1 if there is no number: digits, with at most one '.' among them -
+// strtod takes more than that (hexadecimal, exponents), so what it read must be just the digits.
 //
 static double readNumber(const char** sP)
 {
-  const char* p = *sP;
-  if (!isdigit((unsigned char) *p) && *p != '.')
+  const char* p    = *sP;
+  char*       endP = NULL;
+
+  while (isdigit((unsigned char) *p))
+    ++p;
+  if (*p == '.')
+    ++p;
+  while (isdigit((unsigned char) *p))
+    ++p;
+
+  if (p == *sP)
     return -1.0;
 
-  char*  endP = NULL;
-  double v    = strtod(p, &endP);
-  if (endP == p) return -1.0;
-  *sP = endP;
+  double v = strtod(*sP, &endP);
+  if (endP != p)
+    return -1.0;
+
+  *sP = p;
   return v;
 }
 
 
 
+// -----------------------------------------------------------------------------
+//
+// ldIso8601DurationParseNs - see header
+//
 int64_t ldIso8601DurationParseNs(const char* s)
 {
   if (s == NULL || *s != 'P') return -1;
   ++s;
 
-  // 1Y = 365d, 1Mo = 30d — calendar imprecision is fine for expiry math.
-  static const int64_t NS_PER_S    = 1000000000LL;
-  static const int64_t NS_PER_MIN  = 60LL  * NS_PER_S;
-  static const int64_t NS_PER_HR   = 60LL  * NS_PER_MIN;
-  static const int64_t NS_PER_DAY  = 24LL  * NS_PER_HR;
-  static const int64_t NS_PER_WEEK = 7LL   * NS_PER_DAY;
-  static const int64_t NS_PER_MO   = 30LL  * NS_PER_DAY;
-  static const int64_t NS_PER_YR   = 365LL * NS_PER_DAY;
-
-  // PnW (week-only) is mutually exclusive with the others per ISO 8601.
-  // Allow it as a shortcut: "P2W" = 2 weeks.
+  // 1Y = 365d, 1Mo = 30d - calendar imprecision is fine for expiry math.
+  static const int64_t NS_PER_S = 1000000000LL;
+  static const struct
   {
-    const char* probe = s;
-    double      n     = readNumber(&probe);
-    if (n >= 0 && *probe == 'W' && *(probe + 1) == 0)
-      return (int64_t) (n * (double) NS_PER_WEEK);
-  }
-
-  int64_t total    = 0;
-  bool    inTime   = false;
-  bool    sawAny   = false;
+    char    unit;
+    bool    time;      // after the 'T'
+    int64_t ns;
+  } unitV[] =          // the order they come in, each at most once
+  {
+    { 'Y', false, 365LL * 86400LL * NS_PER_S },
+    { 'M', false, 30LL  * 86400LL * NS_PER_S },
+    { 'W', false, 7LL   * 86400LL * NS_PER_S },
+    { 'D', false, 86400LL * NS_PER_S         },
+    { 'H', true,  3600LL  * NS_PER_S         },
+    { 'M', true,  60LL    * NS_PER_S         },
+    { 'S', true,  NS_PER_S                   }
+  };
+  int     units  = sizeof(unitV) / sizeof(unitV[0]);
+  int     ix     = 0;
+  bool    inTime = false;
+  int64_t total  = 0;
 
   while (*s != 0)
   {
     if (*s == 'T')
     {
+      if (inTime)
+        return -1;
       inTime = true;
-      ++s;
-      continue;
+      ++s;             // a number follows - also at the end of the string, where there is none
     }
 
     double n = readNumber(&s);
     if (n < 0) return -1;
-    if (*s == 0) return -1;  // trailing number with no unit
 
-    char unit = *s++;
-    int64_t mul = 0;
-    if (!inTime)
-    {
-      switch (unit)
-      {
-        case 'Y': mul = NS_PER_YR;  break;
-        case 'M': mul = NS_PER_MO;  break;
-        case 'W': mul = NS_PER_WEEK; break;
-        case 'D': mul = NS_PER_DAY; break;
-        default:  return -1;
-      }
-    }
-    else
-    {
-      switch (unit)
-      {
-        case 'H': mul = NS_PER_HR;  break;
-        case 'M': mul = NS_PER_MIN; break;
-        case 'S': mul = NS_PER_S;   break;
-        default:  return -1;
-      }
-    }
-    total += (int64_t) (n * (double) mul);
-    sawAny = true;
+    while ((ix < units) && ((unitV[ix].unit != *s) || (unitV[ix].time != inTime)))
+      ++ix;
+    if (ix == units) return -1;    // no unit, an unknown one, or one that is out of order
+
+    double ns = n * (double) unitV[ix].ns;
+    if (ns >= (double) (INT64_MAX - total))
+      return -1;       // more than an int64 holds
+
+    total += (int64_t) ns;
+    ++ix;
+    ++s;
   }
 
-  if (!sawAny) return -1;
-  if (total <= 0) return -1;
-  return total;
+  return (total > 0) ? total : -1;
 }

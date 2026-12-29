@@ -42,12 +42,7 @@
 //
 static void vocabCompactInPlace(CorNode* valP, CorAlloc* allocP)
 {
-  if (valP == NULL)
-    return;
-
   CorLdContext* ctxP = (corNgsild.contextP != NULL) ? corNgsild.contextP : corLdCoreContext();
-  if (ctxP == NULL)
-    return;
 
   if (valP->type == CorString)
   {
@@ -226,6 +221,91 @@ static void addPair(CorNode*     valuesArray,
 
 // -----------------------------------------------------------------------------
 //
+// Series - the instances of an attribute that share a datasetId
+//
+typedef struct Series
+{
+  struct Series*  next;
+  const char*     datasetId;                        // NULL: the default instance
+  const char*     attrType;
+  CorNode*        valuesP;                          // its pairs
+} Series;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// attrTypeOf -
+//
+static const char* attrTypeOf(CorNode* instP)
+{
+  CorNode* typeP = corTreeLookup(instP, "type");
+
+  return ((typeP != NULL) && (typeP->type == CorString)) ? typeP->value.s : "Property";
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seriesOf - the series of an instance, a new one if it is the first with its datasetId. NULL: no memory
+//
+static Series* seriesOf(Series** listPP, CorNode* instP, CorAlloc* allocP, CorAlloc* faP)
+{
+  CorNode*    datasetIdP = corTreeLookup(instP, "datasetId");
+  const char* datasetId  = ((datasetIdP != NULL) && (datasetIdP->type == CorString)) ? datasetIdP->value.s : NULL;
+
+  while (*listPP != NULL)
+  {
+    const char* id = (*listPP)->datasetId;
+
+    if ((id == datasetId) || ((id != NULL) && (datasetId != NULL) && (strcmp(id, datasetId) == 0)))
+      return *listPP;
+    listPP = &(*listPP)->next;
+  }
+
+  Series* seriesP = (Series*) corAlloc(faP, sizeof(Series));
+  if (seriesP == NULL)
+    return NULL;
+
+  seriesP->next      = NULL;
+  seriesP->datasetId = datasetId;
+  seriesP->attrType  = attrTypeOf(instP);
+
+  //
+  // A user-defined TemporalProperty: dateTimeValues, dateValues or timeValues - its first instance's form - and each pair wrapped as
+  // { dateTimeValue | dateValue | timeValue : value }, the key its own instance's (a PATCH may change the form)
+  //
+  const char* valuesKey = valuesKeyForType(seriesP->attrType);
+  if (strcmp(seriesP->attrType, "TemporalProperty") == 0)
+  {
+    const char* key = temporalKeyOf(instP);
+    valuesKey = (strcmp(key, "dateValue") == 0) ? "dateValues" : (strcmp(key, "timeValue") == 0) ? "timeValues" : "dateTimeValues";
+  }
+  seriesP->valuesP = corTreeArray(allocP, valuesKey);
+
+  *listPP = seriesP;
+  return seriesP;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// seriesFill - the object 'outP' becomes { type, datasetId, <values>: [ [value, time], ... ] }
+//
+static void seriesFill(CorNode* outP, Series* seriesP, CorAlloc* allocP)
+{
+  corTreeChildAdd(outP, corTreeString(allocP, "type", seriesP->attrType));
+  if (seriesP->datasetId != NULL)
+    corTreeChildAdd(outP, corTreeString(allocP, "datasetId", seriesP->datasetId));
+  corTreeChildAdd(outP, seriesP->valuesP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // transformAttr - replace a CorArray-of-instances attr with the simplified
 //                 simplified-temporal shape. The attr's instances are grouped
 //                 by datasetId (§ 8.5: Attribute instances with distinct
@@ -238,116 +318,48 @@ static void addPair(CorNode*     valuesArray,
 //
 static void transformAttr(CorNode* attrP, const char* timeProp, CorAlloc* allocP, CorAlloc* faP)
 {
-  if (attrP == NULL || attrP->type != CorArray)
-    return;
-
-  // Inspect the first instance to learn the attr type and key shape.
-  CorNode* firstP = attrP->value.head;
-  if (firstP == NULL || firstP->type != CorObject)
-  {
-    // Empty or malformed — collapse to a minimal Property/values:[] object.
-    attrP->type = CorObject;
-    attrP->value.head = NULL;
-    attrP->value.tail        = NULL;
-    corTreeChildAdd(attrP, corTreeString(allocP, "type", "Property"));
-    corTreeChildAdd(attrP, corTreeArray(allocP, "values"));
-    return;
-  }
-
-  CorNode* typeP = corTreeLookup(firstP, "type");
-  const char* attrType  = (typeP != NULL && typeP->type == CorString) ? typeP->value.s : "Property";
-  const char* valuesKey = valuesKeyForType(attrType);
-  const char* firstKey  = firstElementKey(attrType);
-  bool        wrapped   = firstElementWrapped(attrType);
-  bool        temporal  = (strcmp(attrType, "TemporalProperty") == 0);
-
   //
-  // A user-defined TemporalProperty: dateTimeValues, dateValues or timeValues - its first instance's form - and each pair wrapped as
-  // { dateTimeValue | dateValue | timeValue : value }, the key its own instance's (a PATCH may change the form)
+  // The series, one per datasetId, in the order of their first instances - whose type is that of the series.
+  // No instance: { type: "Property", values: [] }
   //
-  if (temporal)
-  {
-    const char* key = temporalKeyOf(firstP);
+  Series* seriesList = NULL;
 
-    valuesKey = (strcmp(key, "dateValue") == 0) ? "dateValues" : (strcmp(key, "timeValue") == 0) ? "timeValues" : "dateTimeValues";
-    wrapped   = true;
-  }
-
-  // Group instances by datasetId, lazily — buckets are created only as
-  // instances are seen, so an upstream datasetId filter that excludes
-  // the default-dataset rows doesn't leave an empty default bucket
-  // dangling in the response (§ 8.5).
-  // Cap at 32 distinct series — typical entities have <10.
-  enum { MAX_DATASETS = 32 };
-  const char* dsId[MAX_DATASETS];        // NULL = default-dataset bucket
-  CorNode*    valuesArrV[MAX_DATASETS];
-  int         dsCount = 0;
-
-  for (CorNode* instP = firstP; instP != NULL; instP = instP->next)
+  for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
   {
     if (instP->type != CorObject)
       continue;
 
-    CorNode* dsP = corTreeLookup(instP, "datasetId");
-    const char* ds = (dsP != NULL && dsP->type == CorString) ? dsP->value.s : NULL;
+    Series* seriesP = seriesOf(&seriesList, instP, allocP, faP);
+    if (seriesP == NULL)
+      return;
 
-    // Find or create the bucket for this datasetId.
-    int slot = -1;
-    for (int i = 0; i < dsCount; i++)
-    {
-      const char* a = dsId[i];
-      if (a == NULL && ds == NULL)            { slot = i; break; }
-      if (a != NULL && ds != NULL && strcmp(a, ds) == 0) { slot = i; break; }
-    }
-    if (slot < 0)
-    {
-      if (dsCount >= MAX_DATASETS) continue;   // bail safely on pathological input
-      slot              = dsCount++;
-      dsId[slot]        = ds;
-      valuesArrV[slot]  = corTreeArray(allocP, valuesKey);
-    }
+    const char* attrType = attrTypeOf(instP);                // an instance may be of another type than the first: the attribute was replaced
+    bool        temporal = (strcmp(attrType, "TemporalProperty") == 0);
 
-    addPair(valuesArrV[slot], instP, temporal ? temporalKeyOf(instP) : firstKey, wrapped, timeProp, allocP);
+    addPair(seriesP->valuesP, instP, temporal ? temporalKeyOf(instP) : firstElementKey(attrType), temporal || firstElementWrapped(attrType), timeProp, allocP);
   }
 
-  if (dsCount == 0)
-  {
-    // No instances at all (every one was malformed). Render an empty
-    // single-bucket shape for consistency with the no-instances guard
-    // above.
-    attrP->type              = CorObject;
-    attrP->value.head = NULL;
-    attrP->value.tail        = NULL;
-    corTreeChildAdd(attrP, corTreeString(allocP, "type", attrType));
-    corTreeChildAdd(attrP, corTreeArray(allocP, valuesKey));
-    return;
-  }
-
-  // Determine output shape: single object when one bucket survives,
-  // array of per-datasetId objects when more than one.
-  if (dsCount == 1)
-  {
-    attrP->type              = CorObject;
-    attrP->value.head = NULL;
-    attrP->value.tail        = NULL;
-    corTreeChildAdd(attrP, corTreeString(allocP, "type", attrType));
-    if (dsId[0] != NULL)
-      corTreeChildAdd(attrP, corTreeString(allocP, "datasetId", (char*) dsId[0]));
-    corTreeChildAdd(attrP, valuesArrV[0]);
-    return;
-  }
-
-  // Multi-datasetId: keep attrP as a CorArray, replace its children.
   attrP->value.head = NULL;
-  attrP->value.tail        = NULL;
-  for (int i = 0; i < dsCount; i++)
+  attrP->value.tail = NULL;
+
+  if ((seriesList != NULL) && (seriesList->next != NULL))
   {
-    CorNode* obj = corTreeObject(allocP, NULL);
-    corTreeChildAdd(obj, corTreeString(allocP, "type", attrType));
-    if (dsId[i] != NULL)
-      corTreeChildAdd(obj, corTreeString(allocP, "datasetId", (char*) dsId[i]));
-    corTreeChildAdd(obj, valuesArrV[i]);
-    corTreeChildAdd(attrP, obj);
+    for (Series* seriesP = seriesList; seriesP != NULL; seriesP = seriesP->next)
+    {
+      CorNode* objectP = corTreeObject(allocP, NULL);
+      seriesFill(objectP, seriesP, allocP);
+      corTreeChildAdd(attrP, objectP);
+    }
+    return;
+  }
+
+  attrP->type = CorObject;
+  if (seriesList != NULL)
+    seriesFill(attrP, seriesList, allocP);
+  else
+  {
+    corTreeChildAdd(attrP, corTreeString(allocP, "type", "Property"));
+    corTreeChildAdd(attrP, corTreeArray(allocP, "values"));
   }
 }
 
@@ -364,8 +376,6 @@ static void transformEntity(CorNode* entityP, const char* timeProp, CorAlloc* al
 
   for (CorNode* childP = entityP->value.head; childP != NULL; childP = childP->next)
   {
-    if (childP->name == NULL)
-      continue;
     // § 5.3.2.5: the Scope's temporal evolution is represented as a Property,
     // so it gets the same pair-compression as any attr in simplified-temporal
     // mode (see TS 104-176 § A.3.4.3 for the wire example). Every other

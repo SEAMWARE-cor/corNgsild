@@ -69,7 +69,7 @@ static int langRangesParse(const char* lang, LangRange* rangeV, int rangeMax)
   int         ranges = 0;
   const char* p      = lang;
 
-  while ((*p != 0) && (ranges < rangeMax))
+  while (*p != 0)
   {
     while ((*p == ' ') || (*p == '\t') || (*p == ','))
       ++p;
@@ -93,6 +93,13 @@ static int langRangesParse(const char* lang, LangRange* rangeV, int rangeMax)
       continue;
     if (q < 0)
       q = 0;
+
+    if (ranges == rangeMax)            // no room: the best ones stay
+    {
+      if (rangeV[ranges - 1].q >= q)
+        continue;
+      --ranges;
+    }
 
     int ix = ranges;                   // insertion sort: after every range with q >= this one's
     while ((ix > 0) && (rangeV[ix - 1].q < q))
@@ -179,6 +186,14 @@ static bool langExcluded(const char* tag, LangRange* rangeV, int ranges)
 
 // -----------------------------------------------------------------------------
 //
+// entityLangReduce - every Attribute of an Entity (below)
+//
+static void entityLangReduce(CorNode* entityP, LangRange* rangeV, int ranges, CorAlloc* faP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // attrLangReduce - reduce a single LanguageProperty attribute to Property
 //
 // 1. Find the "languageMap" child
@@ -186,10 +201,17 @@ static bool langExcluded(const char* tag, LangRange* rangeV, int ranges)
 // 3. Change "type" from "LanguageProperty" to "Property"
 // 4. Replace "languageMap" with "value" (the matched string)
 // 5. Add a "lang" sub-property with the chosen language tag
-// 6. Recurse into sub-attributes
+// 6. Recurse into sub-attributes, and into the Linked Entities of a Relationship (join=inline)
 //
 static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAlloc* faP)
 {
+  if (attrP->type == CorArray)           // the instances of an Attribute, or of a sub-attribute
+  {
+    for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
+      attrLangReduce(instP, rangeV, ranges, faP);
+    return;
+  }
+
   if (attrP->type != CorObject)
     return;
 
@@ -248,7 +270,7 @@ static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAll
       const char* chosenLang = ldLanguageTag(matchP->name, corNgsild.contextP, &corRest.kalloc);
 
       // Create "value" node with the matched value
-      CorNode* valueP = corTreeString(corRest.kallocP, "value", matchP->value.s);
+      CorNode* valueP = corTreeString(corRest.kallocP, "value", (matchP->type == CorString) ? matchP->value.s : NULL);
       valueP->type = matchP->type;
       if (matchP->type != CorString)
         valueP->value = matchP->value;
@@ -266,11 +288,40 @@ static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAll
     }
   }
 
-  // Recurse into sub-attributes
+  // Recurse into sub-attributes and Linked Entities
   for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
   {
     if (isAttrKeyword(childP) == false)
       attrLangReduce(childP, rangeV, ranges, faP);
+    else if ((ldTermId(childP) == CorTermEntity) || (ldTermId(childP) == CorTermEntityList))
+      entityLangReduce(childP, rangeV, ranges, faP);
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityLangReduce - every Attribute of an Entity, or of each Entity of an array
+//
+static void entityLangReduce(CorNode* entityP, LangRange* rangeV, int ranges, CorAlloc* faP)
+{
+  if (entityP->type == CorArray)
+  {
+    for (CorNode* itemP = entityP->value.head; itemP != NULL; itemP = itemP->next)
+      entityLangReduce(itemP, rangeV, ranges, faP);
+    return;
+  }
+
+  if (entityP->type != CorObject)
+    return;
+
+  for (CorNode* childP = entityP->value.head; childP != NULL; childP = childP->next)
+  {
+    if (childP->name == NULL || ldIsEntityMember(childP))
+      continue;
+
+    attrLangReduce(childP, rangeV, ranges, faP);
   }
 }
 
@@ -281,8 +332,7 @@ static void attrLangReduce(CorNode* attrP, LangRange* rangeV, int ranges, CorAll
 // ldLangReduce - reduce LanguageProperty attributes to Property with matching language
 //
 // For the temporal API (§ 11.3.2) an attribute is rendered as an array of
-// instance objects rather than a single object. When the entity-level child
-// is an array, walk it and reduce each instance.
+// instance objects rather than a single object: each instance is reduced.
 //
 void ldLangReduce(CorNode* entityP, const char* lang, CorAlloc* faP)
 {
@@ -292,19 +342,5 @@ void ldLangReduce(CorNode* entityP, const char* lang, CorAlloc* faP)
   LangRange rangeV[16];
   int       ranges = langRangesParse(lang, rangeV, 16);
 
-  for (CorNode* childP = entityP->value.head; childP != NULL; childP = childP->next)
-  {
-    if (childP->name == NULL || ldIsEntityMember(childP))
-      continue;
-
-    if (childP->type == CorArray)
-    {
-      for (CorNode* instP = childP->value.head; instP != NULL; instP = instP->next)
-        attrLangReduce(instP, rangeV, ranges, faP);
-    }
-    else
-    {
-      attrLangReduce(childP, rangeV, ranges, faP);
-    }
-  }
+  entityLangReduce(entityP, rangeV, ranges, faP);
 }

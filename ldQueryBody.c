@@ -109,7 +109,7 @@ static char** selectorIdV(CorNode* selP)
 
   int n = (idP->type == CorString) ? 1 : 0;
 
-  if (idP->type == CorArray)
+  if (idP->type == CorArray)              // of strings: selectorsCheck
   {
     for (CorNode* elemP = idP->value.head; elemP != NULL; elemP = elemP->next)
       ++n;
@@ -161,6 +161,42 @@ static const char* selectorType(CorNode* selP)
 
 // -----------------------------------------------------------------------------
 //
+// selectorsCheck - every entity selector is an object, and its id a string or an array of strings
+//
+// ldQueryBodyCheck says so too, but not every Query comes past it (POST /entityMaps).
+//
+static bool selectorsCheck(CorNode* entsArr)
+{
+  for (CorNode* selP = entsArr->value.head; selP != NULL; selP = selP->next)
+  {
+    CorNode* idP = corTreeLookup(selP, "id");
+    bool     ok  = (selP->type == CorObject);
+
+    if ((ok == true) && (idP != NULL) && (idP->type != CorString))
+    {
+      ok = (idP->type == CorArray) && (idP->value.head != NULL);
+
+      for (CorNode* elemP = (ok == true) ? idP->value.head : NULL; elemP != NULL; elemP = elemP->next)
+      {
+        if (elemP->type != CorString)
+          ok = false;
+      }
+    }
+
+    if (ok == false)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Entity selector", "an Entity selector is a JSON object, and its id a URI or an array of URIs");
+      return false;
+    }
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // collectFromEntities - the Query's EntitySelectors (§ 5.2.6.6.3), checked by ldQueryBodyCheck
 //
 // An entity matches a selector when it has one of the selector's ids - or, with no id, an id its idPattern matches:
@@ -175,7 +211,10 @@ static const char* selectorType(CorNode* selP)
 //
 static void collectFromEntities(CorNode* entsArr)
 {
-  if (entsArr == NULL || entsArr->type != CorArray)
+  if (entsArr->type != CorArray)
+    return;
+
+  if (selectorsCheck(entsArr) == false)
     return;
 
   int  n         = 0;
@@ -328,13 +367,38 @@ static void collectFromGeoQ(CorNode* geoQ)
   if (geometry    != NULL && geometry->type    == CorString) ldParamHook("geometry",   geometry->value.s);
   if (geoproperty != NULL && geoproperty->type == CorString) ldParamHook("geoproperty", geoproperty->value.s);
 
-  if (coords != NULL)
+  if ((coords != NULL) && (coords->type == CorString))     // "JSON Array or String": as the URL parameter
+    ldParamHook("coordinates", coords->value.s);
+  else if (coords != NULL)
   {
     int   bufSize = corJsonFastRenderSize(coords) + 1;
     char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
     corJsonFastRender(coords, buf);
     ldParamHook("coordinates", buf);
   }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// numberParam - a number as the URL parameter it stands for; true: it is a number
+//
+// 2.0 is 2, and 1.5 is what the parameter's own check refuses.
+//
+static bool numberParam(CorNode* nodeP)
+{
+  char buf[32];
+
+  if (nodeP->type == CorInt)
+    snprintf(buf, sizeof(buf), "%lld", nodeP->value.i);
+  else if (nodeP->type == CorFloat)
+    snprintf(buf, sizeof(buf), "%.15g", nodeP->value.f);
+  else
+    return false;
+
+  ldParamHook(nodeP->name, buf);
+  return true;
 }
 
 
@@ -411,12 +475,8 @@ bool ldQueryBodyToParams(CorNode* bodyP)
           if (csv != NULL)
             ldParamHook(tP->name, csv);
         }
-        else if (tP->type == CorInt)
-        {
-          char buf[32];
-          snprintf(buf, sizeof(buf), "%lld", tP->value.i);
-          ldParamHook(tP->name, buf);
-        }
+        else
+          numberParam(tP);
       }
       continue;
     }
@@ -436,7 +496,8 @@ bool ldQueryBodyToParams(CorNode* bodyP)
     if (ldTermId(fP) == CorTermAttrs ||
         ldTermId(fP) == CorTermPick ||
         ldTermId(fP) == CorTermOmit ||
-        ldTermId(fP) == CorTermDatasetId)
+        ldTermId(fP) == CorTermDatasetId ||
+        strcmp(fP->name, "containedBy") == 0)
     {
       const char* joined = arrayJoin(fP);
       if (joined != NULL)
@@ -466,13 +527,8 @@ bool ldQueryBodyToParams(CorNode* bodyP)
       continue;
     }
 
-    if (fP->type == CorInt)
-    {
-      char buf[32];
-      snprintf(buf, sizeof(buf), "%lld", fP->value.i);
-      ldParamHook(fP->name, buf);
+    if (numberParam(fP) == true)
       continue;
-    }
 
     // Anything else (temporalQ, aggrParams, ordering, ...) — not yet
     // wired through URL-param-style handling; silently skipped.

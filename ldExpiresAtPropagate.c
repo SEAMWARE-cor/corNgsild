@@ -55,8 +55,7 @@ static bool isAttributeContainer(CorNode* nodeP)
 // 'entityExpP' is the Entity-level node, in one of the two shapes an expiresAt
 // takes: an ISO-8601 string (an Entity fresh off a Context Source, on the read
 // paths) or epoch-nanoseconds as an integer (the DB model, e.g. the Snapshot
-// capture path). An instance inherits the shape of the value it copies, and an
-// instance that already has one keeps its own shape.
+// capture path). An instance inherits the shape of the value it copies.
 //
 static void applyToInstance(CorNode* instP, CorNode* entityExpP, int64_t entityNs, CorAlloc* allocP)
 {
@@ -99,7 +98,10 @@ static void applyToInstance(CorNode* instP, CorNode* entityExpP, int64_t entityN
     return;
 
   if (attrNs > entityNs)
-    dateP->value.s = (char*) entityExpP->value.s;
+  {
+    dateP->type  = entityExpP->type;         // the Entity's value, in the Entity's form
+    dateP->value = entityExpP->value;
+  }
 }
 
 

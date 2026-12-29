@@ -143,7 +143,7 @@ static bool updatedHas(CorNode* updatedP, const char* attrName)
 // own registrationId when they carry one (the failure happened deeper in the remote's
 // own distribution) and otherwise inherit the registration we forwarded to — never
 // deduplicated, since per-registration attribution is the point of the 207. Returns
-// false when there was no body tree to merge.
+// false when there was no UpdateResult to merge.
 //
 static bool mergeRemoteUpdateResult(LdWriteResult* wrP, const char* regId, CorNode* bodyP)
 {
@@ -184,7 +184,7 @@ static bool mergeRemoteUpdateResult(LdWriteResult* wrP, const char* regId, CorNo
     }
   }
 
-  return true;
+  return (up != NULL) || (nu != NULL);
 }
 
 

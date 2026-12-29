@@ -157,23 +157,36 @@ LdTypeExpr* ldTypeExprParse(const char* value, CorAlloc* kaP)
   // semantically identical to `Building|Tower`. Strip them only when
   // they wrap the WHOLE expression (open at index 0, matching close
   // at the last char with depth never returning to 0 in between) —
-  // otherwise `(A;B)|(C;D)` would lose its grouping. Iterate so
-  // `((A|B))` collapses fully.
-  while (true)
+  // otherwise `(A;B)|(C;D)` would lose its grouping. `((A|B))`
+  // collapses fully.
+  //
+  // As many pairs as there are '(' at the start, ')' at the end, and open ones all the way between them.
+  //
+  int len    = (int) strlen(buf);
+  int opens  = 0;
+  int closes = 0;
+
+  while (buf[opens] == '(')
+    opens++;
+  while ((closes < len - opens) && (buf[len - 1 - closes] == ')'))
+    closes++;
+
+  int wraps = (opens < closes) ? opens : closes;
+  int depth = opens;
+
+  for (int ix = opens; ix < len - closes; ix++)
   {
-    int len = (int) strlen(buf);
-    if (len < 2 || buf[0] != '(' || buf[len - 1] != ')') break;
-    int  depth = 0;
-    bool wraps = true;
-    for (int i = 0; i < len - 1; i++)
-    {
-      if      (buf[i] == '(') depth++;
-      else if (buf[i] == ')') depth--;
-      if (depth == 0) { wraps = false; break; }
-    }
-    if (!wraps) break;
-    buf[len - 1] = 0;
-    buf++;
+    if      (buf[ix] == '(')  depth++;
+    else if (buf[ix] == ')')  depth--;
+
+    if (depth < wraps)
+      wraps = depth;
+  }
+
+  if (wraps > 0)
+  {
+    buf[len - wraps] = 0;
+    buf += wraps;
   }
 
   //
@@ -181,7 +194,7 @@ LdTypeExpr* ldTypeExprParse(const char* value, CorAlloc* kaP)
   // at the start of an OR element and closes at its end - nothing nested, nothing unbalanced.
   // The splitting below relies on it: an unclosed '(' kept it from ever seeing the terminating zero.
   //
-  int depth = 0;
+  depth = 0;
 
   for (char* p = buf; *p != 0; p++)
   {

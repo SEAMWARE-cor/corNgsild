@@ -126,4 +126,24 @@ extern bool ldEntityFragmentApply(CorNode*          target,
 //
 extern void ldEntityReplaceReport(CorNode* oldEntityP, CorNode* newEntityP, LdMergeReport* reportP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldFragmentInstanceNull - does this instance of a fragment, in the database's form, ask for the instance to be removed?
+//
+// It is the NGSI-LD Null, or an object whose value is (TS 104-175 § 5.4.1) - a LanguageProperty's Null is
+// {"@none": "urn:ngsi-ld:null"}, and nothing else.
+//
+extern bool ldFragmentInstanceNull(CorNode* instanceP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldFragmentInstanceClone - a copy of an instance of a fragment, to be stored: without the sub-attributes that are the
+// NGSI-LD Null. Its value as it is.
+//
+extern CorNode* ldFragmentInstanceClone(CorNode* instanceP, CorAlloc* allocP);
+
 #endif  // CORNGSILD_LDENTITYMERGE_H_

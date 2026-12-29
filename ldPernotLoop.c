@@ -8,40 +8,21 @@
 //
 #include <stdbool.h>                                   // bool
 #include <stdint.h>                                    // uint64_t
-#include <string.h>                                    // strcmp, strlen, strcpy
-#include <stdio.h>                                     // snprintf
-#include <time.h>                                      // clock_gettime
-#include <stdlib.h>                                    // malloc, free
+#include <string.h>                                    // strlen
 
 #include "corAlloc/CorAlloc.h"                         // CorAlloc, corAlloc
 #include "corTree/CorNode.h"                           // CorNode
-#include "corTree/corTreeBuilder.h"                    // corTreeObject, corTreeString, corTreeArray, corTreeChildAdd
-#include "corJson/corJsonRenderSize.h"                 // corJsonFastRenderSize
-#include "corJson/corJsonRender.h"                     // corJsonFastRender
-#include "corTree/corTreeClone.h"                      // corTreeClone
-#include "corTree/corTreeLookup.h"                     // corTreeLookup
-
-#include "corRest/CorRestState.h"                        // corRest (for thread-local init)
 #include "corRest/corRestClient.h"                       // CorRestClientRequest, corRestClientSend
-#include "corNgsild/ldTenantHeader.h"                    // ldTenantHeaderAdd, ldSnapshotHeaderAdd
-#include "corNgsild/ldReceiverInfoHeaders.h"           // ldReceiverInfoHeadersAdd
-
-#include "corJsonld/corLdCompactTree.h"                  // corLdCompactTree, corLdCompactTreeWith
-#include "corJsonld/corLdDownload.h"                     // corLdContextFromUrl
-#include "corJsonld/corLdInit.h"                         // corLdCoreContext, CorLdContext
-#include "corJsonld/CorLdContext.h"                      // CorLdContext
 
 #include "corNgsild/CorNgsild.h"                         // ldDefaultCooldownNs, corNgsild
-#include "corNgsild/LdVocab.h"                          // LD_VOCAB_*
-#include "corNgsild/ldPernotCache.h"                   // ldPernotCacheRdLock, ldPernotCacheItemPin
-#include "corNgsild/LdPernotCache.h"                    // LdPernotCache, LdPernotItem
-#include "corNgsild/ldLinkedEntitiesHook.h"             // ldLinkedEntitiesHookInvoke
-#include "corNgsild/ldEntityToApi.h"                    // ldEntityToApi
-#include "corNgsild/ldStripSysAttrs.h"                  // ldStripSysAttrs
-#include "corNgsild/ldPeriodicLoop.h"                   // ldPeriodicLoopRegister
-#include "corNgsild/ldSubscriptionNotify.h"            // ldNotifyFilterHook
-#include "corNgsild/ldNotifyStream.h"                  // ldNotifyIsEventStream, ldNotifyStreamHand
-#include "corNgsild/ldNotifyTransport.h"               // ldNotifyIsHttp, ldNotifyTransportSend
+#include "corNgsild/ldTenantHeader.h"                    // ldTenantHeaderAdd, ldSnapshotHeaderAdd
+#include "corNgsild/ldReceiverInfoHeaders.h"             // ldReceiverInfoHeadersAdd
+#include "corNgsild/ldPernotCache.h"                     // ldPernotCacheRdLock, ldPernotCacheItemPin
+#include "corNgsild/LdPernotCache.h"                     // LdPernotCache, LdPernotItem
+#include "corNgsild/ldPeriodicLoop.h"                    // ldPeriodicLoopRegister
+#include "corNgsild/ldSubscriptionNotify.h"              // ldNotificationText
+#include "corNgsild/ldNotifyStream.h"                    // ldNotifyIsEventStream, ldNotifyStreamHand
+#include "corNgsild/ldNotifyTransport.h"                 // ldNotifyIsHttp, ldNotifyTransportSend
 #include "corNgsild/ldPernotLoop.h"                     // Own interface
 
 
@@ -53,32 +34,14 @@ static LdPernotQueryFunc   loopQueryFn  = NULL;
 
 // -----------------------------------------------------------------------------
 //
-// nowNanos -
+// PernotSent - what became of a periodic notification
 //
-static uint64_t nowNanos(void)
+typedef enum PernotSent
 {
-  struct timespec ts;
-  clock_gettime(CLOCK_REALTIME, &ts);
-  return (uint64_t) ts.tv_sec * 1000000000ULL + (uint64_t) ts.tv_nsec;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// isoFromNanos -
-//
-static void isoFromNanos(uint64_t ns, char* buf, int bufLen)
-{
-  time_t secs = (time_t)(ns / 1000000000ULL);
-  int    ms   = (int)((ns % 1000000000ULL) / 1000000ULL);
-  struct tm tm;
-
-  gmtime_r(&secs, &tm);
-  snprintf(buf, bufLen, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-           tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-           tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
-}
+  PernotNothing,           // no entity left that the subscriber may read: not sent
+  PernotOk,
+  PernotFailed
+} PernotSent;
 
 
 
@@ -86,105 +49,27 @@ static void isoFromNanos(uint64_t ns, char* buf, int bufLen)
 //
 // pernotSendNotification - build + send a periodic notification for one sub
 //
-static bool pernotSendNotification(LdPernotItem* itemP, CorNode* entityArray, CorAlloc* kaP)
+// Rendered as a change-driven notification of the same subscription is (ldNotificationText): format, attributes, pick, omit,
+// datasetId, lang, sysAttrs, join, the media type and the @context. Allocated in the arenas of the engine's thread, which
+// resets them before the next tick.
+//
+static PernotSent pernotSendNotification(LdPernotItem* itemP, CorNode* entityArray, CorAlloc* kaP)
 {
-  if (itemP->endpointUri == NULL)
-    return false;
+  if ((itemP->endpointUri == NULL) || (itemP->subP == NULL))
+    return PernotFailed;
 
-  // Build the notification tree in the per-tick engine arena (kaP) — this runs
-  // on the periodic-dispatch thread where corRest.allocP is not our arena. kaP is
-  // reset by the engine after the tick, freeing the whole tree.
-  CorAlloc*  allocP = kaP;
+  LdNotificationText text;
 
-  // Build notification tree
-  CorNode* notification = corTreeObject(allocP, NULL);
+  corNgsild.tenantP    = itemP->tenantP;
+  corNgsild.tenantName = itemP->tenantName;
 
-  char notifId[80];
-  snprintf(notifId, sizeof(notifId), "urn:ngsi-ld:Notification:%08x:%04x",
-           (unsigned)(nowNanos() >> 16), (unsigned)(nowNanos() & 0xFFFF));
-
-  char isoTimeBuf[64];
-  isoFromNanos(nowNanos(), isoTimeBuf, sizeof(isoTimeBuf));
-
-  corTreeChildAdd(notification, corTreeString(allocP, "id", notifId));
-  corTreeChildAdd(notification, corTreeString(allocP, "type", "Notification"));
-  corTreeChildAdd(notification, corTreeString(allocP, "subscriptionId", itemP->subId));
-  corTreeChildAdd(notification, corTreeString(allocP, "notifiedAt", isoTimeBuf));
-
-  // Convert entities from storage to API format
-  CorNode* dataArray = corTreeArray(allocP, "data");
-  for (CorNode* entityP = entityArray->value.head; entityP != NULL; entityP = entityP->next)
-  {
-    CorNode* entityClone = corTreeClone(allocP, entityP);
-    ldEntityToApi(entityClone, kaP);
-    ldStripSysAttrs(entityClone);
-    corTreeChildAdd(dataArray, entityClone);
-  }
-  corTreeChildAdd(notification, dataArray);
-
-  // § 5.2.6.7.3 notification.join — linked-entity retrieval (§ 7.7)
-  if (itemP->notifJoin != NULL && strcmp(itemP->notifJoin, "@none") != 0 &&
-      ((ldNotifyFilterHook == NULL) || (strcmp(itemP->notifJoin, "inline") != 0)))
-  {
-    int level = (itemP->notifJoinLevel > 0) ? itemP->notifJoinLevel : 1;
-    ldLinkedEntitiesHookInvoke(dataArray, itemP->notifJoin, level, false, itemP->tenantP);
-  }
-
-  //
-  // The broker's last word (ldNotifyFilterHook): the entities the subscriber may not read go
-  //
-  if (ldNotifyFilterHook != NULL)
-  {
-    ldNotifyFilterHook(itemP->tenantP, itemP->subId, dataArray, kaP);
-
-    if (dataArray->value.head == NULL)
-      return false;
-  }
-
-  // Compact using the subscription's @context so attribute IRIs (e.g.
-  // `https://ngsi-ld-test-suite/context#airQualityLevel`) come back as
-  // their short names — otherwise notifications ship expanded IRIs as
-  // keys (046_02_01). Falls back to core if the URL can't be resolved.
-  {
-    CorLdContext* notifCtx = NULL;
-    if (itemP->contextUrl != NULL)
-      notifCtx = corLdContextFromUrl(itemP->contextUrl, kaP);
-    if (notifCtx != NULL)
-      corLdCompactTreeWith(notification, notifCtx, kaP);
-    else
-      corLdCompactTree(notification, kaP);
-  }
+  if (ldNotificationText(itemP->subP, entityArray, &text) == false)
+    return PernotNothing;
 
 #if COR_WITH_EVENT_STREAM
-  //
-  // urn:ngsi-ld:self: the Notification to the stream (ldNotifyStream.h) - an event has no Link header,
-  // so the @context goes in each entity (streamLd)
-  //
-  bool onStream = ldNotifyIsEventStream(itemP->endpointUri);
-
-  if (onStream && itemP->streamLd)
-  {
-    const char* ctxUrl = itemP->contextUrl;
-
-    if ((ctxUrl == NULL) && (corLdCoreContext() != NULL))
-      ctxUrl = corLdCoreContext()->url;
-
-    for (CorNode* ep = dataArray->value.head; (ctxUrl != NULL) && (ep != NULL); ep = ep->next)
-    {
-      if ((ep->type == CorObject) && (corTreeLookup(ep, "@context") == NULL))
-        corTreeChildAdd(ep, corTreeString(allocP, "@context", ctxUrl));
-    }
-  }
-#endif
-
-  // Render to JSON
-  int bodySize = corJsonFastRenderSize(notification);
-  char* body = (char*) corAlloc(kaP, bodySize);
-  corJsonFastRender(notification, body);
-
-#if COR_WITH_EVENT_STREAM
-  if (onStream)
-    return ldNotifyStreamHand(itemP->tenantP, itemP->subId, false, body);
+  // urn:ngsi-ld:self: the Notification to the stream (ldNotifyStream.h)
+  if (ldNotifyIsEventStream(itemP->endpointUri))
+    return ldNotifyStreamHand(itemP->tenantP, itemP->subId, false, text.body) ? PernotOk : PernotFailed;
 #endif
 
   //
@@ -193,51 +78,40 @@ static bool pernotSendNotification(LdPernotItem* itemP, CorNode* entityArray, Co
   //
   if (ldNotifyIsHttp(itemP->endpointUri) == false)
   {
-    char          tLink[512] = "";
-    CorLdContext* coreP      = corLdCoreContext();
-    const char*   ctxUrl     = (itemP->contextUrl != NULL) ? itemP->contextUrl : ((coreP != NULL) ? coreP->url : NULL);
-
-    if (ctxUrl != NULL)
-      snprintf(tLink, sizeof(tLink), "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"", ctxUrl);
-
-    corNgsild.tenantName = itemP->tenantName;   // a message header on a transport that has them
-    return ldNotifyTransportSend(itemP->endpointUri, body, "application/json", (tLink[0] != 0) ? tLink : NULL, itemP->receiverInfo, itemP->notifierInfo);
+    bool ok = ldNotifyTransportSend(itemP->endpointUri, text.body, text.contentType, text.link, itemP->receiverInfo, itemP->notifierInfo);
+    return ok ? PernotOk : PernotFailed;
   }
 
   // Send via HTTP
   CorRestClientRequest  req;
   CorRestClientResponse resp;
-  char                  linkBuf[512];   // the Link header - req keeps a pointer to it until the send
 
   corRestClientRequestInit(&req, CorVerbPost, itemP->endpointUri, kaP);
-  corRestClientRequestHeader(&req, "Content-Type", "application/json");
+  corRestClientRequestHeader(&req, "Content-Type", text.contentType);
   ldTenantHeaderAdd(&req, itemP->tenantName);
   ldSnapshotHeaderAdd(&req, corNgsild.snapshotId);   // the visited cache's Snapshot - set by the broker's visitor
 
-  // Link header with @context
-  CorLdContext* ctxP = corLdCoreContext();
-  if (ctxP != NULL && ctxP->url != NULL)
-  {
-    snprintf(linkBuf, sizeof(linkBuf),
-             "<%s>; rel=\"http://www.w3.org/ns/json-ld#context\"; type=\"application/ld+json\"",
-             itemP->contextUrl ? itemP->contextUrl : ctxP->url);
-    corRestClientRequestHeader(&req, "Link", linkBuf);
-  }
+  if (text.format != NULL)
+    corRestClientRequestHeader(&req, "Ngsild-Attribute-Format", text.format);
+
+  if ((text.link != NULL) && (text.ctxInBody == false))
+    corRestClientRequestHeader(&req, "Link", text.link);
 
   // § 5.2.6.6.1 endpoint.receiverInfo (ldReceiverInfoHeaders.h) - a periodic tick has no triggering request
   ldReceiverInfoHeadersAdd(&req, itemP->receiverInfo, false);
 
-  corRestClientRequestBody(&req, body, strlen(body));
+  corRestClientRequestBody(&req, text.body, strlen(text.body));
   // § 5.2.6.6.1 endpoint.timeout — per-sub override; default 10s
   int reqTmoMs = (itemP->timeoutMs > 0) ? itemP->timeoutMs : 10000;
   corRestClientRequestTimeout(&req, 5000, reqTmoMs);
 
-  int rc = corRestClientSend(&req, &resp);
-  corRestClientResponseCleanup(&resp);
+  int  rc = corRestClientSend(&req, &resp);
+  bool ok = (rc == 0) && (resp.statusCode >= 200) && (resp.statusCode < 300);
 
-  if (rc == 0 && resp.statusCode >= 200 && resp.statusCode < 300)
-    return true;
-  return false;
+  corRestClientResponseCleanup(&resp);
+  corRestClientRequestCleanup(&req);     // the header vector, malloc'd when receiverInfo made it outgrow the inline one
+
+  return ok ? PernotOk : PernotFailed;
 }
 
 
@@ -315,35 +189,41 @@ static void pernotTickOne(LdPernotItem* itemP, uint64_t now, CorAlloc* kaP)
     // § 5.2.6.6.1 endpoint.cooldown (else --cooldownMillis) — minimum delay before retrying after a failure.
     // A PATCH ends it: a failure before the subscription's modifiedAt (only a PATCH bumps it) counts not
     uint64_t cool = (itemP->cooldownNs != 0) ? itemP->cooldownNs : ldDefaultCooldownNs;
-    if ((itemP->lastFailure >= itemP->modifiedAt) && (itemP->lastFailure + cool > now))
+    if ((itemP->lastFailure >= itemP->modifiedAt) && ((itemP->lastFailure > now) || (now - itemP->lastFailure < cool)))
       return;
     itemP->state = LdPernotActive;
   }
 
   uint64_t intervalNs = (uint64_t) itemP->timeInterval * 1000000000ULL;
-  if (itemP->lastNotification + intervalNs > now)
+  uint64_t last       = (itemP->lastCheck > itemP->lastNotification) ? itemP->lastCheck : itemP->lastNotification;
+  if (last + intervalNs > now)
     return;
 
-  CorNode* entityArray = loopQueryFn(itemP->tenantP, itemP, kaP);
+  // Atomic: a PATCH takes them over, a GET shows them, the statistics are flushed - from other threads
+  __atomic_store_n(&itemP->lastCheck, now, __ATOMIC_RELAXED);
 
-  itemP->lastNotification = now;
-  itemP->timesSent++;
+  CorNode*   entityArray = loopQueryFn(itemP->tenantP, itemP, kaP);
+  PernotSent sent        = PernotNothing;
 
-  if (entityArray == NULL || entityArray->value.head == NULL)
+  if (entityArray != NULL && entityArray->value.head != NULL)
+    sent = pernotSendNotification(itemP, entityArray, kaP);
+
+  if (sent == PernotNothing)
   {
-    itemP->noMatch++;
+    __atomic_add_fetch(&itemP->noMatch, 1, __ATOMIC_RELAXED);              // § 10.5.7: no matching Entities, no Notification - and none counted
     return;
   }
 
-  bool ok = pernotSendNotification(itemP, entityArray, kaP);
+  __atomic_store_n(&itemP->lastNotification, now, __ATOMIC_RELAXED);
+  __atomic_add_fetch(&itemP->timesSent, 1, __ATOMIC_RELAXED);
 
-  if (ok)
-    itemP->lastSuccess = now;
+  if (sent == PernotOk)
+    __atomic_store_n(&itemP->lastSuccess, now, __ATOMIC_RELAXED);
   else
   {
     // § 5.2.6.6.1: "Once a failure has occurred" - the first failure starts the cooldown
-    itemP->timesFailed++;
-    itemP->lastFailure = now;
+    __atomic_add_fetch(&itemP->timesFailed, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&itemP->lastFailure, now, __ATOMIC_RELAXED);
     itemP->state       = LdPernotErroneous;
   }
 }

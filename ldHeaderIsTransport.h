@@ -22,4 +22,13 @@
 //
 extern bool ldHeaderIsTransport(const char* key);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldHeaderValid - can it be sent as an HTTP header? The name is a token (RFC 9110 § 5.6.2), and the value has no control
+// characters but tabs (§ 5.5)
+//
+extern bool ldHeaderValid(const char* key, const char* value);
+
 #endif  // CORNGSILD_LD_HEADER_IS_TRANSPORT_H_

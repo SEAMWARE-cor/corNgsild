@@ -282,9 +282,10 @@ bool ldParamsValidate(void)
       corRest.in.verb == CorVerbGet &&
       corNgsild.entityMapId == NULL)
   {
-    bool haveSelector = (corNgsild.type != NULL)
-                     || (corNgsild.attrs != NULL)
-                     || (corNgsild.q != NULL)
+    // given but empty (?q=): selects nothing, so it is not given
+    bool haveSelector = (corNgsild.type  != NULL && corNgsild.type[0]  != 0)
+                     || (corNgsild.attrs != NULL && corNgsild.attrs[0] != 0)
+                     || (corNgsild.q     != NULL && corNgsild.q[0]     != 0)
                      || (corNgsild.georel != NULL && corNgsild.geometry != NULL && corNgsild.coordinates != NULL)
                      || (corNgsild.local == true);
     if (!haveSelector)

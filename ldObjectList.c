@@ -11,7 +11,9 @@
 
 #include "corAlloc/CorAlloc.h"                           // CorAlloc
 #include "corTree/CorNode.h"                              // CorNode
-#include "corTree/corTreeBuilder.h"                       // corTreeString
+#include "corTree/corTreeBuilder.h"                       // corTreeObject, corTreeArray, corTreeString, corTreeChildAdd
+#include "corTree/corTreeFree.h"                          // corTreeFree
+#include "corTree/corTreeLookup.h"                        // corTreeLookup
 
 #include "corNgsild/ldTermId.h"                           // ldTermId, CorTerm*
 #include "corNgsild/ldObjectList.h"                       // Own interface
@@ -101,37 +103,138 @@ static void nullListReduce(CorNode* listP)
 
 // -----------------------------------------------------------------------------
 //
-// ldListInputReduce -
+// ownMembers - are the members of this object an Attribute's, so that value, json, objectList, ... are what they say?
 //
-void ldListInputReduce(CorNode* treeP)
+// In an entity a member of such a name is an Attribute like any other. inAttr: the object is below a member of
+// the tree, and so no entity - at the top of the tree it is one if it has an "id".
+//
+static bool ownMembers(CorNode* objectP, bool inAttr)
 {
-  if ((treeP == NULL) || ((treeP->type != CorObject) && (treeP->type != CorArray)))
-    return;
+  return (inAttr == true) || (corTreeLookup(objectP, "id") == NULL);
+}
 
+
+
+// -----------------------------------------------------------------------------
+//
+// inputReduce -
+//
+static void inputReduce(CorNode* treeP, bool inAttr)          // treeP: an object or an array
+{
   for (CorNode* childP = treeP->value.head; childP != NULL; childP = childP->next)
   {
     if (childP->name != NULL)
     {
-      CorTerm t = ldTermId(childP);
+      CorTerm t       = ldTermId(childP);
+      bool    objList = (t == CorTermObjectList) && (childP->type == CorArray);
+      bool    valList = (t == CorTermValueList)  && (childP->type == CorArray);
 
-      if ((t == CorTermObjectList) && (childP->type == CorArray))
+      if ((objList || valList || isDataMember(childP)) && ownMembers(treeP, inAttr))
       {
-        ldObjectListUnwrap(childP);
-        nullListReduce(childP);
+        if (objList)
+          ldObjectListUnwrap(childP);
+        if (objList || valList)
+          nullListReduce(childP);
         continue;
       }
-
-      if ((t == CorTermValueList) && (childP->type == CorArray))
-      {
-        nullListReduce(childP);
-        continue;
-      }
-
-      if (isDataMember(childP))
-        continue;
     }
 
-    ldListInputReduce(childP);
+    if ((childP->type == CorObject) || (childP->type == CorArray))
+      inputReduce(childP, inAttr || (childP->name != NULL));
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldListInputReduce -
+//
+void ldListInputReduce(CorNode* treeP)
+{
+  if ((treeP != NULL) && ((treeP->type == CorObject) || (treeP->type == CorArray)))
+    inputReduce(treeP, false);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// replaceNode - a new node in the place of another, prevP the one before it (NULL: it is the first)
+//
+// A string of the tree heap is too small to become a container where it is (CorNode.h).
+//
+static void replaceNode(CorNode* containerP, CorNode* prevP, CorNode* oldP, CorNode* newP, CorAlloc* allocP)
+{
+  newP->next = oldP->next;
+
+  if (prevP == NULL)
+    containerP->value.head = newP;
+  else
+    prevP->next = newP;
+
+  if (containerP->value.tail == oldP)
+    containerP->value.tail = newP;
+
+  if (allocP == NULL)
+    corTreeFree(oldP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// outputWrap -
+//
+static void outputWrap(CorNode* treeP, CorAlloc* allocP, bool inAttr)          // treeP: an object or an array
+{
+  CorNode* prevP = NULL;
+  CorNode* nextP;
+  for (CorNode* childP = treeP->value.head; childP != NULL; prevP = childP, childP = nextP)
+  {
+    nextP = childP->next;
+
+    if (childP->name != NULL)
+    {
+      CorTerm t       = ldTermId(childP);
+      bool    objList = (t == CorTermObjectList) || (t == CorTermPreviousObjectList);
+      bool    valList = (t == CorTermValueList)  || (t == CorTermPreviousValueList);
+
+      if ((objList || valList || isDataMember(childP)) && ownMembers(treeP, inAttr))
+      {
+        // the NGSI-LD Null of a deleted list: a list, as the member always is - ["urn:ngsi-ld:null"]
+        if ((objList || valList) && (childP->type == CorString) && (strcmp(childP->value.s, "urn:ngsi-ld:null") == 0))
+        {
+          CorNode* listP = corTreeArray(allocP, childP->name);
+
+          corTreeChildAdd(listP, corTreeString(allocP, NULL, childP->value.s));
+          replaceNode(treeP, prevP, childP, listP, allocP);
+          childP = listP;
+        }
+        else if (objList && (childP->type == CorArray))
+        {
+          CorNode* itemPrevP = NULL;
+
+          for (CorNode* itemP = childP->value.head; itemP != NULL; itemPrevP = itemP, itemP = itemP->next)
+          {
+            if (itemP->type != CorString)
+              continue;
+            if (strcmp(itemP->value.s, "urn:ngsi-ld:null") == 0)   // the Null, not a target object
+              continue;
+
+            CorNode* objectP = corTreeObject(allocP, NULL);
+
+            corTreeChildAdd(objectP, corTreeString(allocP, "object", itemP->value.s));
+            replaceNode(childP, itemPrevP, itemP, objectP, allocP);
+            itemP = objectP;
+          }
+        }
+        continue;
+      }
+    }
+
+    if ((childP->type == CorObject) || (childP->type == CorArray))
+      outputWrap(childP, allocP, inAttr || (childP->name != NULL));
   }
 }
 
@@ -143,51 +246,6 @@ void ldListInputReduce(CorNode* treeP)
 //
 void ldObjectListWrap(CorNode* treeP, CorAlloc* allocP)
 {
-  if ((treeP == NULL) || ((treeP->type != CorObject) && (treeP->type != CorArray)))
-    return;
-
-  for (CorNode* childP = treeP->value.head; childP != NULL; childP = childP->next)
-  {
-    if (childP->name != NULL)
-    {
-      CorTerm t       = ldTermId(childP);
-      bool    objList = (t == CorTermObjectList) || (t == CorTermPreviousObjectList);
-      bool    valList = (t == CorTermValueList)  || (t == CorTermPreviousValueList);
-
-      // the NGSI-LD Null of a deleted list: a list, as the member always is - ["urn:ngsi-ld:null"]
-      if ((objList || valList) && (childP->type == CorString) && (strcmp(childP->value.s, "urn:ngsi-ld:null") == 0))
-      {
-        CorNode* nullP = corTreeString(allocP, NULL, childP->value.s);
-
-        childP->type       = CorArray;
-        childP->value.head = nullP;
-        childP->value.tail = nullP;
-        continue;
-      }
-
-      if (objList && (childP->type == CorArray))
-      {
-        for (CorNode* itemP = childP->value.head; itemP != NULL; itemP = itemP->next)
-        {
-          if (itemP->type != CorString)
-            continue;
-
-          if (strcmp(itemP->value.s, "urn:ngsi-ld:null") == 0)   // the Null, not a target object
-            continue;
-
-          CorNode* uriP = corTreeString(allocP, "object", itemP->value.s);
-
-          itemP->type       = CorObject;
-          itemP->value.head = uriP;
-          itemP->value.tail = uriP;
-        }
-        continue;
-      }
-
-      if (valList || isDataMember(childP))
-        continue;
-    }
-
-    ldObjectListWrap(childP, allocP);
-  }
+  if ((treeP != NULL) && ((treeP->type == CorObject) || (treeP->type == CorArray)))
+    outputWrap(treeP, allocP, false);
 }

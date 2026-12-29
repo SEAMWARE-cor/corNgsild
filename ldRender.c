@@ -42,40 +42,6 @@ static bool isAttrKeyword(CorNode* nodeP)
 
 // -----------------------------------------------------------------------------
 //
-// attrTypeCanBeInferred - check if the type can be inferred from the value key
-//
-// GeoProperty shares the "value" key with Property; its type is inferred from the value, a GeoJSON
-// geometry (§ 5.2.6.4 + the Concise-to-Normalized Expansion of § 5.3.2.3, step 2 - ldNormalizeInput).
-//
-static bool attrTypeCanBeInferred(LdAttrType attrType)
-{
-  switch (attrType)
-  {
-  case LdAttrProperty:         return true;    // from hasValue
-  case LdAttrRelationship:     return true;    // from hasObject
-  case LdAttrLanguageProperty: return true;    // from hasLanguageMap
-  case LdAttrVocabProperty:    return true;    // from hasVocab
-  case LdAttrListProperty:     return true;    // from hasValueList
-  case LdAttrListRelationship: return true;    // from hasObjectList
-  case LdAttrJsonProperty:     return true;    // from hasJSON
-  case LdAttrTemporalProperty: return true;    // from dateTimeValue, dateValue, timeValue
-  case LdAttrGeoProperty:      return true;    // from a GeoJSON geometry in hasValue
-  default:                     return false;
-  }
-}
-
-
-
-// =============================================================================
-//
-// toConcise - remove "type" when it can be inferred from the value key
-//
-// =============================================================================
-
-
-
-// -----------------------------------------------------------------------------
-//
 // attrToConcise - inArray: an instance of a multi-attribute - it stays an object, never collapses to its bare
 // value (see the collapse below)
 //
@@ -88,8 +54,10 @@ static void attrToConcise(CorNode* attrP, bool inArray)
   if (attrType == LdAttrNone)
     return;
 
-  // Remove "type" if it can be inferred
-  if (attrTypeCanBeInferred(attrType) == true)
+  //
+  // Remove "type": it can be inferred from the member that holds the value - and a GeoProperty from its value, a GeoJSON
+  // geometry (§ 5.2.6.4 + the Concise-to-Normalized Expansion of § 5.3.2.3, step 2 - ldNormalizeInput).
+  //
   {
     CorNode* prevP = NULL;
     for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
@@ -137,9 +105,7 @@ static void attrToConcise(CorNode* attrP, bool inArray)
 
     for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
     {
-      if (ldTermId(childP) == CorTermType)
-        continue;
-      else if (ldTermId(childP) == CorTermValue)
+      if (ldTermId(childP) == CorTermValue)
         valueP = childP;
       else
         valueOnly = false;
@@ -234,6 +200,67 @@ CorNode* ldAttrValueNode(CorNode* attrP)
 
 // -----------------------------------------------------------------------------
 //
+// attrToSimplified - an instance of an attribute becomes its value in the simplified format (§ 5.3.2.4)
+//
+static void attrToSimplified(CorNode* attrP, CorAlloc* faP)
+{
+  // § 7.7.2 + § 5.3.2.4: join=inline attaches the linked Entity under
+  // `entity` on the Relationship instance. In simplified format with
+  // join, the value of the Relationship is the inlined Entity (itself
+  // simplified) - not the URI in `object`.
+  // A ListRelationship's are under `entityList` (§ 5.2.6.4.9), an array always.
+  // Multivalued join (§ C.2.2.1.2): the ARRAY of inlined Entities, each itself simplified.
+  CorNode* entityValP = NULL;
+  for (CorNode* childP = attrP->value.head; childP != NULL; childP = childP->next)
+  {
+    if (((ldAttrMemberOf(childP) & (LD_AM_ENTITY | LD_AM_ENTITY_LIST)) != 0) && ((childP->type == CorObject) || (childP->type == CorArray)))
+      entityValP = childP;
+  }
+
+  if (entityValP != NULL)
+  {
+    if (entityValP->type == CorObject)
+      ldToSimplified(entityValP, faP);
+    else
+    {
+      for (CorNode* linkedP = entityValP->value.head; linkedP != NULL; linkedP = linkedP->next)
+        ldToSimplified(linkedP, faP);
+    }
+
+    attrP->type  = entityValP->type;
+    attrP->value = entityValP->value;
+    return;
+  }
+
+  CorNode* valueP = ldAttrValueNode(attrP);
+  if (valueP == NULL)
+    return;
+
+  if ((ldTermId(valueP) == CorTermLanguageMap) ||
+      (ldTermId(valueP) == CorTermVocab) ||
+      (ldTermId(valueP) == CorTermJson) ||
+      (ldTemporalForm(valueP) != LdTemporalNone))
+  {
+    // § 5.2.6.4: LanguageProperty / VocabProperty / JsonProperty keep the
+    // { languageMap | vocab | json : value } wrapper in simplified form - and a TemporalProperty its
+    // { dateTimeValue | dateValue | timeValue : value }: a bare string would be a Property's.
+    // Drop "type" and any sub-attrs, keeping just the value node.
+    valueP->next      = NULL;
+    attrP->value.head = valueP;
+    attrP->value.tail = valueP;
+  }
+  else
+  {
+    // Property / GeoProperty / Relationship / List* reduce to the bare value.
+    attrP->type  = valueP->type;
+    attrP->value = valueP->value;
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldToSimplified -
 //
 bool ldToSimplified(CorNode* entityP, CorAlloc* faP)
@@ -241,132 +268,50 @@ bool ldToSimplified(CorNode* entityP, CorAlloc* faP)
   if (entityP == NULL || entityP->type != CorObject)
     return false;
 
-  //
-  // The multi-attribute branch below is the only part of this file that CREATES
-  // nodes, and faP is here for exactly that. It used to pass NULL, which makes
-  // the builders fall back to malloc - so every simplified multi-attribute response
-  // leaked its dataset wrapper for the life of the process.
-  //
-  CorAlloc* allocP = faP;
-
-  CorNode* childP = entityP->value.head;
-
-  while (childP != NULL)
+  for (CorNode* childP = entityP->value.head; childP != NULL; childP = childP->next)
   {
-    CorNode* nextP = childP->next;
-
-    //
-    // § 5.3.2.4 "Multi-Attribute Representation": a multi-attribute does NOT
-    // simplify to its bare value like a single-instance one - it becomes
-    //
-    //     "speed": { "dataset": { "@none": 55, "urn:ngsi-ld:ds:1": 54.5 } }
-    //
-    // keyed by datasetId, with the default instance under the JSON-LD keyword
-    // "@none" (annex C.2.2.4.2). Leaving the array alone shipped the fully
-    // NORMALIZED instances - type, value key and all - in a simplified response.
-    //
-    if (ldIsEntityMember(childP) == false && childP->type == CorArray)
-    {
-      CorNode* datasetMap = corTreeObject(allocP, "dataset");
-
-      for (CorNode* instP = childP->value.head; instP != NULL; instP = instP->next)
-      {
-        if (instP->type != CorObject)
-          continue;
-
-        CorNode* valueP = ldAttrValueNode(instP);
-        if (valueP == NULL)
-          continue;
-
-        CorNode*    dsP   = corTreeLookup(instP, "datasetId");
-        const char* dsKey = (dsP != NULL && dsP->type == CorString) ? dsP->value.s : "@none";
-
-        corTreeChildRemove(instP, valueP);
-
-        if ((ldTermId(valueP) == CorTermLanguageMap) ||
-            (ldTermId(valueP) == CorTermVocab) ||
-            (ldTermId(valueP) == CorTermJson) ||
-            (ldTemporalForm(valueP) != LdTemporalNone))
-        {
-          // Same carve-out as the single-instance path below: these three keep
-          // their { languageMap | vocab | json : ... } wrapper in simplified form.
-          CorNode* wrapP = corTreeObject(allocP, dsKey);
-          corTreeChildAdd(wrapP, valueP);
-          corTreeChildAdd(datasetMap, wrapP);
-        }
-        else
-        {
-          ldNodeRename(valueP, (char*) dsKey);
-          corTreeChildAdd(datasetMap, valueP);
-        }
-      }
-
-      childP->type              = CorObject;
-      childP->value.head = NULL;
-      childP->value.tail        = NULL;
-      corTreeChildAdd(childP, datasetMap);
-
-      childP = nextP;
+    if (ldIsEntityMember(childP) == true)
       continue;
-    }
 
-    if (ldIsEntityMember(childP) == false && childP->type == CorObject)
+    if (childP->type == CorObject)
+      attrToSimplified(childP, faP);
+    else if (childP->type == CorArray)
     {
-      // § 7.7.2 + § 5.3.2.4: join=inline attaches the linked Entity under
-      // `entity` on the Relationship instance. In simplified format with
-      // join, the value of the Relationship is the inlined Entity (itself
-      // simplified) — not the URI in `object`.
-      // A ListRelationship's are under `entityList` (§ 5.2.6.4.9), an array always.
-      CorNode* entityValP = corTreeLookup(childP, "entity");
-      if (entityValP == NULL)
-        entityValP = corTreeLookup(childP, "entityList");
-      if (entityValP != NULL && entityValP->type == CorObject)
+      //
+      // § 5.3.2.4 "Multi-Attribute Representation": a multi-attribute does NOT
+      // simplify to its bare value like a single-instance one - it becomes
+      //
+      //     "speed": { "dataset": { "@none": 55, "urn:ngsi-ld:ds:1": 54.5 } }
+      //
+      // keyed by datasetId, each value simplified as that of a single instance, with the
+      // default instance under the JSON-LD keyword "@none" (annex C.2.2.4.2).
+      //
+      CorNode* datasetMap = corTreeObject(faP, "dataset");
+      CorNode* instP      = childP->value.head;
+
+      while (instP != NULL)
       {
-        ldToSimplified(entityValP, faP);
-        childP->type  = entityValP->type;
-        childP->value = entityValP->value;
-        childP = nextP;
-        continue;
-      }
-      if (entityValP != NULL && entityValP->type == CorArray)
-      {
-        // Multivalued join (§ C.2.2.1.2): the Relationship's value becomes the
-        // ARRAY of inlined Entities, each itself simplified — not the object URIs.
-        for (CorNode* linkedP = entityValP->value.head; linkedP != NULL; linkedP = linkedP->next)
-          ldToSimplified(linkedP, faP);
-        childP->type  = entityValP->type;
-        childP->value = entityValP->value;
-        childP = nextP;
-        continue;
+        CorNode* nextP = instP->next;
+
+        if (ldAttrValueNode(instP) != NULL)
+        {
+          CorNode*    dsP   = corTreeLookup(instP, "datasetId");
+          const char* dsKey = (dsP != NULL && dsP->type == CorString) ? dsP->value.s : "@none";
+
+          attrToSimplified(instP, faP);
+          ldNodeRename(instP, (char*) dsKey);
+          instP->next = NULL;
+          corTreeChildAdd(datasetMap, instP);
+        }
+
+        instP = nextP;
       }
 
-      CorNode* valueP = ldAttrValueNode(childP);
-
-      if (valueP != NULL)
-      {
-        if ((ldTermId(valueP) == CorTermLanguageMap) ||
-            (ldTermId(valueP) == CorTermVocab) ||
-            (ldTermId(valueP) == CorTermJson) ||
-            (ldTemporalForm(valueP) != LdTemporalNone))
-        {
-          // § 5.2.6.4: LanguageProperty / VocabProperty / JsonProperty keep the
-          // { languageMap | vocab | json : value } wrapper in simplified form - and a TemporalProperty its
-          // { dateTimeValue | dateValue | timeValue : value }: a bare string would be a Property's.
-          // Drop "type" and any sub-attrs, keeping just the value node.
-          valueP->next              = NULL;
-          childP->value.head = valueP;
-          childP->value.tail        = valueP;
-        }
-        else
-        {
-          // Property / GeoProperty / Relationship / List* reduce to the bare value.
-          childP->type  = valueP->type;
-          childP->value = valueP->value;
-        }
-      }
+      childP->type       = CorObject;
+      childP->value.head = NULL;
+      childP->value.tail = NULL;
+      corTreeChildAdd(childP, datasetMap);
     }
-
-    childP = nextP;
   }
 
   COR_LIB_T(LdTRender, "Entity converted to simplified format");

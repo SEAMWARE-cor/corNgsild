@@ -27,10 +27,12 @@
 // ldQRender - render an LdQNode tree to a q-filter string
 //
 // contextP:      @context to compact attribute IRIs (NULL = no compaction)
-// allocP:        allocator for the output string (NULL = malloc)
+// allocP:        allocator for the output string
 // qGrammarOnly:  true when rendering into a response BODY — encode only the
 //                q-grammar-significant chars of an uncompactable IRI, leaving
 //                URL-reserved chars raw. false for a forward URL (full encoding).
+//
+// NULL if there is no memory for all of the text.
 //
 extern char* ldQRender(LdQNode* nodeP, CorLdContext* contextP, CorAlloc* allocP, bool qGrammarOnly);
 
@@ -50,7 +52,7 @@ extern char* ldQRenderStored(LdQNode* nodeP, CorAlloc* allocP);
 // carries, so compact against THAT context; when the IRI has no short form
 // there, %-encode it so the syntax survives. qGrammarOnly=true encodes only the
 // q-grammar chars (response body); false encodes everything but RFC 3986
-// unreserved (forward URL). NULL contextP returns the IRI untouched.
+// unreserved (forward URL). NULL contextP returns the IRI untouched. NULL if out of memory.
 //
 extern const char* ldCompactOrEncode(const char* iri, CorLdContext* contextP, CorAlloc* allocP, bool qGrammarOnly);
 

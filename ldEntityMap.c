@@ -92,6 +92,35 @@ static uint64_t nowNanos(void)
 
 // -----------------------------------------------------------------------------
 //
+// expiryGet, expiresAfter - when a map is over: set by a request while others look at it; at the latest INT64_MAX
+//
+static uint64_t expiryGet(LdEntityMap* mapP)
+{
+  return __atomic_load_n(&mapP->expiresAt, __ATOMIC_RELAXED);
+}
+
+static uint64_t expiresAfter(uint64_t now, uint64_t lifetimeNs)
+{
+  return (lifetimeNs < (uint64_t) INT64_MAX - now) ? now + lifetimeNs : (uint64_t) INT64_MAX;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// isExpired -
+//
+static bool isExpired(LdEntityMap* mapP, uint64_t now)
+{
+  uint64_t expiresAt = expiryGet(mapP);
+
+  return (expiresAt > 0) && (expiresAt <= now);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldEntityMapSetStoredQ - the bound q in its resolved (stored) form - see LdEntityMap.boundQStored
 //
 void ldEntityMapSetStoredQ(LdEntityMap* mapP, const char* storedQ)
@@ -169,7 +198,7 @@ LdEntityMap* ldEntityMapCreate(LdEntityMapStore* storeP, uint64_t lifetimeNs, vo
   // Default lifetime: 5 minutes if not specified
   if (lifetimeNs == 0)
     lifetimeNs = 5ULL * 60 * 1000000000ULL;
-  mapP->expiresAt  = now + lifetimeNs;
+  mapP->expiresAt  = expiresAfter(now, lifetimeNs);
   mapP->lifetimeNs = lifetimeNs;
   mapP->lastUsed   = now;
   mapP->tenantP    = tenantP;
@@ -242,13 +271,22 @@ void ldEntityMapAddEntry(LdEntityMap* mapP, const char* entityId,
 
   entryP->entityId    = (char*) (entryP + 1);
   memcpy(entryP->entityId, entityId, idLen + 1);
-  entryP->sourceCount = sourceCount;
 
   if ((sourceCount == 1) && (sourceIdV != NULL) && (strcmp(sourceIdV[0], noneSource) == 0))
-    entryP->sourceIdV = noneSourceV;
+  {
+    entryP->sourceIdV   = noneSourceV;
+    entryP->sourceCount = 1;
+  }
   else if (sourceCount > 0 && sourceIdV != NULL)
   {
     entryP->sourceIdV = (char**) malloc((sourceCount + 1) * sizeof(char*));
+
+    if (entryP->sourceIdV == NULL)
+    {
+      free(entryP);
+      return;
+    }
+
     bytes += (sourceCount + 1) * sizeof(char*) + MALLOC_OVERHEAD;
 
     for (int i = 0; i < sourceCount; i++)
@@ -256,6 +294,7 @@ void ldEntityMapAddEntry(LdEntityMap* mapP, const char* entityId,
       entryP->sourceIdV[i] = strdup(sourceIdV[i]);
       bytes += strlen(sourceIdV[i]) + 1 + MALLOC_OVERHEAD;
     }
+    entryP->sourceCount            = sourceCount;
     entryP->sourceIdV[sourceCount] = NULL;
   }
 
@@ -282,7 +321,7 @@ const char* ldEntityMapLinkedMapLookup(LdEntityMap* mapP, const char* csrId)
 
   if (mapP == NULL || csrId == NULL) return NULL;
 
-  for (LdEntityMapLink* p = mapP->linkedHead; p != NULL; p = __atomic_load_n(&p->next, __ATOMIC_ACQUIRE))
+  for (LdEntityMapLink* p = __atomic_load_n(&mapP->linkedHead, __ATOMIC_ACQUIRE); p != NULL; p = __atomic_load_n(&p->next, __ATOMIC_ACQUIRE))
     if (p->csrId != NULL && strcmp(p->csrId, csrId) == 0)
       remoteMapId = p->remoteMapId;
 
@@ -343,6 +382,7 @@ void ldEntityMapAddLinkedMap(LdEntityMap* mapP, const char* csrId, const char* r
   {
     if (p->csrId != NULL && strcmp(p->csrId, csrId) == 0)
     {
+      mapBytesAdd(mapP, (int64_t) strlen(remoteMapId) - (int64_t) strlen(p->remoteMapId));
       free(p->remoteMapId);
       p->remoteMapId = strdup(remoteMapId);
       return;
@@ -350,6 +390,10 @@ void ldEntityMapAddLinkedMap(LdEntityMap* mapP, const char* csrId, const char* r
   }
 
   LdEntityMapLink* linkP = (LdEntityMapLink*) calloc(1, sizeof(LdEntityMapLink));
+
+  if (linkP == NULL)
+    return;
+
   linkP->csrId       = strdup(csrId);
   linkP->remoteMapId = strdup(remoteMapId);
 
@@ -368,7 +412,7 @@ void ldEntityMapAddLinkedMap(LdEntityMap* mapP, const char* csrId, const char* r
 void ldEntityMapSetExpiresAt(LdEntityMap* mapP, uint64_t expiresAtNs)
 {
   if (mapP == NULL) return;
-  mapP->expiresAt = expiresAtNs;
+  __atomic_store_n(&mapP->expiresAt, expiresAtNs, __ATOMIC_RELAXED);
 }
 
 
@@ -387,7 +431,7 @@ LdEntityMap* ldEntityMapLookup(LdEntityMapStore* storeP, const char* mapId)
   for (LdEntityMap* p = storeP->head; p != NULL; p = p->next)
   {
     if (p->mapId != NULL && strcmp(p->mapId, mapId) == 0)
-      return ((p->expiresAt > 0) && (p->expiresAt <= now)) ? NULL : p;
+      return (isExpired(p, now) == true) ? NULL : p;
   }
 
   return NULL;
@@ -483,11 +527,15 @@ bool ldEntityMapRemove(LdEntityMapStore* storeP, const char* mapId)
   }
   pthread_rwlock_unlock(&storeP->lock);
 
-  // The store's reference - freed now, or by whoever still pages it, when done
-  if (found != NULL)
-    ldEntityMapUnpin(found);
+  if (found == NULL)
+    return false;
 
-  return (found != NULL);
+  bool expired = isExpired(found, nowNanos());
+
+  // The store's reference - freed now, or by whoever still pages it, when done
+  ldEntityMapUnpin(found);
+
+  return (expired == false);
 }
 
 
@@ -503,7 +551,7 @@ CorNode* ldEntityMapToTree(LdEntityMap* mapP)
   corTreeChildAdd(treeP, corTreeString(corRest.kallocP, "type", "EntityMap"));
 
   char isoBuf[64];
-  isoFromNanos(mapP->expiresAt, isoBuf, sizeof(isoBuf));
+  isoFromNanos(expiryGet(mapP), isoBuf, sizeof(isoBuf));
   corTreeChildAdd(treeP, corTreeString(corRest.kallocP, "expiresAt", isoBuf));
 
   // entityMap: { "urn:e1": ["@none", "urn:CSR:1"], "urn:e2": ["urn:CSR:2"], ... }
@@ -522,7 +570,7 @@ CorNode* ldEntityMapToTree(LdEntityMap* mapP)
 
   // linkedMaps: { "<csrId>": "<remoteMapId>", ... }  (§ 14.5.4)
   CorNode* linkedObj = corTreeObject(corRest.kallocP, "linkedMaps");
-  for (LdEntityMapLink* linkP = mapP->linkedHead; linkP != NULL; linkP = __atomic_load_n(&linkP->next, __ATOMIC_ACQUIRE))
+  for (LdEntityMapLink* linkP = __atomic_load_n(&mapP->linkedHead, __ATOMIC_ACQUIRE); linkP != NULL; linkP = __atomic_load_n(&linkP->next, __ATOMIC_ACQUIRE))
   {
     if (linkP->csrId == NULL || linkP->remoteMapId == NULL)
       continue;
@@ -555,7 +603,7 @@ void ldEntityMapPurgeExpired(LdEntityMapStore* storeP)
   while (p != NULL)
   {
     LdEntityMap* next = p->next;
-    if (p->expiresAt > 0 && p->expiresAt <= now)
+    if (isExpired(p, now) == true)
     {
       if (prev == NULL) storeP->head = next;
       else              prev->next   = next;
@@ -647,10 +695,10 @@ void ldEntityMapTouch(LdEntityMap* mapP)
 
   uint64_t now = nowNanos();
 
-  mapP->lastUsed = now;
+  __atomic_store_n(&mapP->lastUsed, now, __ATOMIC_RELAXED);
 
   if (mapP->automatic)
-    mapP->expiresAt = now + mapP->lifetimeNs;
+    ldEntityMapSetExpiresAt(mapP, expiresAfter(now, mapP->lifetimeNs));
 }
 
 
@@ -683,14 +731,16 @@ bool ldEntityMapAdmit(LdEntityMapStore* storeP, LdEntityMap* mapP)
   {
     LdEntityMap* lruP     = NULL;
     LdEntityMap* lruPrevP = NULL;
+    uint64_t     lruUsed  = 0;
     LdEntityMap* prevP    = NULL;
 
     pthread_rwlock_wrlock(&storeP->lock);
     for (LdEntityMap* p = storeP->head; p != NULL; p = p->next)
     {
-      if ((p != mapP) && (p->automatic == true) && ((lruP == NULL) || (p->lastUsed < lruP->lastUsed)))
+      if ((p != mapP) && (p->automatic == true) && ((lruP == NULL) || (__atomic_load_n(&p->lastUsed, __ATOMIC_RELAXED) < lruUsed)))
       {
         lruP     = p;
+        lruUsed  = __atomic_load_n(&p->lastUsed, __ATOMIC_RELAXED);
         lruPrevP = prevP;
       }
       prevP = p;
