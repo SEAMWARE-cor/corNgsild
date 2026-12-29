@@ -96,6 +96,8 @@ COR_TEST(parenthesesThatMatter)
   testRequest("/");
   COR_CHECK_STR(rendered("a;(b|c)"), "a;(b|c)");
   COR_CHECK_STR(rendered("((speed>50|rpm>3000);brandName==\"Mercedes\")"), "(speed>50|rpm>3000);brandName==\"Mercedes\"");
+  COR_CHECK_STR(rendered("(a;b);c"), "a;b;c");
+  COR_CHECK_STR(rendered("a|(b|(c;(d;e)))"), "a|b|(c;d;e)");
   roundTrip("a;(b|c)");
   roundTrip("(a|b);(c|d;e)");
   roundTrip("a{b;(c|d)};e");

@@ -471,12 +471,12 @@ static void renderNode(QRender* rP, LdQNode* nodeP)
   for (int ix = 0; ix < nodeP->group.count; ix++)
   {
     LdQNode* childP = nodeP->group.childV[ix];
-    bool     group  = (childP->type == LdQAndNode) || (childP->type == LdQOrNode);
+    bool     group  = ((childP->type == LdQAndNode) || (childP->type == LdQOrNode)) && (childP->type != nodeP->type);
 
     if (ix > 0)
       add(rP, (nodeP->type == LdQAndNode) ? ";" : "|", 1);
 
-    // A group inside a group: a;(b|c) is not a;b|c
+    // A group of the other operator: a;(b|c) is not a;b|c - while (a;b);c is a;b;c
     if (group == true)
       add(rP, "(", 1);
     renderNode(rP, childP);
