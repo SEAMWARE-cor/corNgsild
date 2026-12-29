@@ -22,7 +22,6 @@
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corTree/CorNode.h"                            // CorNode
 #include "corTree/corTreeBuilder.h"                     // corTreeObject
-#include "corTree/corTreeChildReplace.h"                // corTreeChildReplace
 #include "corTree/corTreeLookup.h"                      // corTreeLookup
 
 #include "corJsonld/corLdExpand.h"                          // KJF_CORE_TERM
@@ -319,33 +318,41 @@ static void addTypeField(CorNode* attrP, const char* typeName, CorAlloc* kaP)
 
 // -----------------------------------------------------------------------------
 //
-// wrapAsProperty - wrap a scalar/array node inside a Property object
+// wrapAs - wrap an attribute's bare value: it becomes the hasValue of an attribute of type attrType
 //
-// Input:   entityP has child  "attrName": <value>
-// Output:  entityP has child  "attrName": { "type": "Property", LD_VOCAB_HAS_VALUE: <value> }
+// Input:   "attrName": <value>
+// Output:  "attrName": { "type": <attrType>, LD_VOCAB_HAS_VALUE: <value> }
 //
-static void wrapAsProperty(CorNode* entityP, CorNode* childP, CorAlloc* kaP)
+// The node itself becomes the object, where it stands among its siblings: to replace it by another would be a walk
+// from the first of them, for each attribute of the entity. With no memory for the two new nodes it is left as it was.
+//
+static void wrapAs(CorNode* childP, const char* attrType, CorAlloc* kaP)
 {
-  CorNode* wrapperP = corTreeObject(corRest.kallocP, childP->name);
-  if (wrapperP == NULL)
-    return;
-
-  // Create a value node that copies the original's type+value
   CorNode* valueNodeP = (CorNode*) corAlloc(kaP, sizeof(CorNode));
   if (valueNodeP == NULL)
     return;
 
+  CorNode* typeNodeP = corTreeString(corRest.kallocP, "type", attrType);
+  if (typeNodeP == NULL)
+    return;
+
+  // The value node has the original's type+value
   memset(valueNodeP, 0, sizeof(CorNode));
   ldNodeRename(valueNodeP, (char*) LD_VOCAB_HAS_VALUE);
   valueNodeP->type  = childP->type;
   valueNodeP->value = childP->value;
-  valueNodeP->next  = NULL;
   valueNodeP->flags = KJF_CORE_TERM | KJF_ATTR_TERM | (KJF_VK_VALUE << KJF_VK_SHIFT);
 
-  corTreeChildAdd(wrapperP, valueNodeP);
-  addTypeField(wrapperP, "Property", kaP);
+  // Made here, after expansion: stamped, so the sub-attribute checks (KJF_ATTR_TERM) don't take it for a sub-attribute
+  typeNodeP->flags |= KJF_CORE_TERM | KJF_ATTR_TERM;
+  typeNodeP->next   = valueNodeP;
 
-  corTreeChildReplace(entityP, childP, wrapperP);
+  childP->type       = CorObject;
+  childP->flags      = 0;
+  childP->kind       = 0;
+  childP->termId     = 0;
+  childP->value.head = typeNodeP;
+  childP->value.tail = valueNodeP;
 }
 
 
@@ -361,26 +368,9 @@ static void wrapAsProperty(CorNode* entityP, CorNode* childP, CorAlloc* kaP)
 //
 void ldWrapAsGeoProperty(CorNode* entityP, CorNode* childP, CorAlloc* kaP)
 {
-  CorNode* wrapperP = corTreeObject(corRest.kallocP, childP->name);
-  if (wrapperP == NULL)
-    return;
+  (void) entityP;  // childP is wrapped where it stands
 
-  // Create hasValue node pointing to the GeoJSON object's children
-  CorNode* valueNodeP = (CorNode*) corAlloc(kaP, sizeof(CorNode));
-  if (valueNodeP == NULL)
-    return;
-
-  memset(valueNodeP, 0, sizeof(CorNode));
-  ldNodeRename(valueNodeP, (char*) LD_VOCAB_HAS_VALUE);
-  valueNodeP->type  = childP->type;
-  valueNodeP->value = childP->value;
-  valueNodeP->next  = NULL;
-  valueNodeP->flags = KJF_CORE_TERM | KJF_ATTR_TERM | (KJF_VK_VALUE << KJF_VK_SHIFT);
-
-  corTreeChildAdd(wrapperP, valueNodeP);
-  addTypeField(wrapperP, "GeoProperty", kaP);
-
-  corTreeChildReplace(entityP, childP, wrapperP);
+  wrapAs(childP, "GeoProperty", kaP);
 }
 
 
@@ -393,7 +383,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
 //
 // normalizeAttr - normalize a single attribute (may be object, scalar, or array)
 //
-// containerP: the parent node (entity or attribute object) — needed for corTreeChildReplace
+// containerP: the parent node (entity or attribute object)
 // attrP:      the attribute node to normalize
 //
 static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bool mergeMode, bool simplified)
@@ -417,7 +407,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
     if (simplified)
       return true;
 
-    wrapAsProperty(containerP, attrP, kaP);
+    wrapAs(attrP, "Property", kaP);
     return true;
   }
 
@@ -453,7 +443,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
           // default instance of a multi-attribute, so refusing it here made the
           // concise form un-round-trippable: we would not accept what we print.
           //
-          wrapAsProperty(attrP, elemP, kaP);
+          wrapAs(elemP, "Property", kaP);
         }
 
         elemP = elemNextP;
@@ -470,7 +460,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
       if (simplified)
         return true;
 
-      wrapAsProperty(containerP, attrP, kaP);
+      wrapAs(attrP, "Property", kaP);
     }
     return true;
   }
@@ -489,7 +479,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
   // merge modes, so a merge replaces the target value instead of splicing @type/@value.
   if (isJsonLiteral(attrP))
   {
-    wrapAsProperty(containerP, attrP, kaP);
+    wrapAs(attrP, "Property", kaP);
     return true;
   }
 
@@ -646,7 +636,7 @@ static bool normalizeAttr(CorNode* containerP, CorNode* attrP, CorAlloc* kaP, bo
     return true;
   }
 
-  wrapAsProperty(containerP, attrP, kaP);
+  wrapAs(attrP, "Property", kaP);
 
   return true;
 }

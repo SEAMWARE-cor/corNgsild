@@ -18,7 +18,6 @@
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corTree/CorNode.h"                            // CorNode
 #include "corTree/corTreeBuilder.h"                     // corTreeArray
-#include "corTree/corTreeChildReplace.h"                // corTreeChildReplace
 #include "corNgsild/ldTemporalValue.h"                    // ldTemporalFormFromStore, ldTemporalKeyName, ldTemporalValueRender
 #include "corNgsild/ldTermClass.h"                      // ldTermClass, LD_TC_*
 #include "corNgsild/LdVocab.h"                            // LD_VOCAB_DATASET_ID, LD_VOCAB_SCOPE
@@ -288,18 +287,14 @@ void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
   //
   ldTreeStampCanonical(entityP);
 
-  CorNode* childP = entityP->value.head;
-
-  while (childP != NULL)
+  // linkP: what points at the member - to replace one needs no walk to find it
+  for (CorNode** linkP = &entityP->value.head; *linkP != NULL; linkP = &(*linkP)->next)
   {
-    CorNode* nextP = childP->next;
+    CorNode* childP = *linkP;
 
     // Skip entity keywords (id, type, scope, ...).
     if (childP->name == NULL || ldIsEntityMember(childP))
-    {
-      childP = nextP;
       continue;
-    }
 
     // Temporal attribute: CorArray of instance objects (not the
     // dataset-keyed CorObject wrapper). ldEntityToApi's unwrap logic
@@ -310,16 +305,12 @@ void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
     {
       for (CorNode* instP = childP->value.head; instP != NULL; instP = instP->next)
         restoreValueKey(instP, false, faP);  // temporal: keep raw array values for aggregation
-      childP = nextP;
       continue;
     }
 
     // Otherwise must be the dataset-keyed wrapper (CorObject).
     if (childP->type != CorObject)
-    {
-      childP = nextP;
       continue;
-    }
 
     int nInstances = childCount(childP);
 
@@ -329,10 +320,7 @@ void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
       CorNode* instP = childP->value.head;
 
       if (instP == NULL || instP->type != CorObject)
-      {
-        childP = nextP;
         continue;
-      }
 
       // Restore normalized "value" key to correct expanded IRI
       restoreValueKey(instP, true, faP);
@@ -346,8 +334,11 @@ void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
 
       // Unwrap: replace wrapper with the instance, keeping the attribute name
       ldNodeRename(instP, childP->name);
-      instP->next = nextP;
-      corTreeChildReplace(entityP, childP, instP);
+      instP->next = childP->next;
+      *linkP      = instP;
+
+      if (entityP->value.tail == childP)
+        entityP->value.tail = instP;
     }
     else if (nInstances > 1)
     {
@@ -376,11 +367,12 @@ void ldEntityToApiTimesKept(CorNode* entityP, CorAlloc* faP)
         instP = instNextP;
       }
 
-      arrayP->next = nextP;
-      corTreeChildReplace(entityP, childP, arrayP);
-    }
+      arrayP->next = childP->next;
+      *linkP       = arrayP;
 
-    childP = nextP;
+      if (entityP->value.tail == childP)
+        entityP->value.tail = arrayP;
+    }
   }
 }
 
