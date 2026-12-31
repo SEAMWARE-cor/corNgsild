@@ -12,14 +12,14 @@
 // Boolean (totalCount/distinctCount only) and string (totalCount/distinct-
 // Count) — those land later. Non-numeric attrs are left as-is.
 //
-#define _GNU_SOURCE                                      // strptime, timegm (_XOPEN_SOURCE hides timegm on macOS)
+#define _GNU_SOURCE                                      // strptime
 #include <math.h>                                        // sqrt
 #include <stdbool.h>                                     // bool
 #include <stdint.h>                                      // uint64_t
 #include <stdio.h>                                       // snprintf
 #include <stdlib.h>                                      // strtoll, qsort
 #include <string.h>                                      // strcmp, strcpy, strchr, memset
-#include <time.h>                                        // strptime, timegm, gmtime_r
+#include <time.h>                                        // strptime, gmtime_r
 
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corAlloc/corAlloc.h"                          // corAlloc
@@ -32,7 +32,7 @@
 
 #include "corNgsild/ldIsEntityKeyword.h"                // ldIsEntityKeyword
 #include "corNgsild/ldTermId.h"                         // ldTermId, CorTermScope
-#include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds
+#include "corNgsild/ldCheckDateTime.h"                    // ldIsoToNanoseconds, ldUtcSeconds
 #include "corNgsild/ldToAggregatedValues.h"               // Own interface
 
 
@@ -159,7 +159,7 @@ static int daysInMonth(int year, int mon)
 //
 // Calendar months are added on the broken-down date, then the fixed part in ns.
 // The day-of-month is CLAMPED to the target month's length, so 2026-01-31 + P1M
-// is 2026-02-28 and not 2026-03-03 (which is what letting timegm() normalise an
+// is 2026-02-28 and not 2026-03-03 (which is what letting ldUtcSeconds count on from an
 // overflowing mday would produce). That clamp is why P1M cannot be expressed as
 // a constant nanosecond width, and it keeps boundaries monotonic.
 //
@@ -184,7 +184,7 @@ static int64_t periodAdvance(int64_t ns, uint32_t months, uint64_t fixedNs)
     if (tmv.tm_mday > dim)
       tmv.tm_mday = dim;
 
-    int64_t seconds = (int64_t) timegm(&tmv);
+    int64_t seconds = ldUtcSeconds(&tmv);
     if (seconds >= INT64_MAX / 1000000000LL)
       return INT64_MAX;
     out = seconds * 1000000000LL + frac;

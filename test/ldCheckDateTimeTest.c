@@ -10,6 +10,7 @@
 // clause, on purpose: no time zone is UTC, an offset +/-hh:mm is taken, and more than six fractional digits.
 //
 #include <stdint.h>                     // int64_t
+#include <time.h>                       // struct tm, timegm
 
 #include "testNgsild.A.h"               // test*
 
@@ -212,4 +213,40 @@ COR_TEST(farYears)
   COR_CHECK(ldIsoToNanoseconds("2263-01-01") == INT64_MAX);
   COR_CHECK(ldIsoToNanoseconds("1678-01-01T00:00:00Z") == -9214560000LL * 1000000000LL);
   COR_CHECK(ldIsoToNanoseconds("2261-12-31T23:59:59.5Z") == 9214646399LL * 1000000000LL + 500000000LL);
+}
+
+
+// Every day from year 1 to 9999, one after the other - and as timegm has it, where that knows every year
+COR_TEST(utcSeconds)
+{
+  static const int daysV[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+  int64_t          expect  = -62135596800LL;                                      // 0001-01-01
+  int              wrong   = 0;
+
+  for (int year = 1; year <= 9999; year++)
+  {
+    bool leap = ((year % 4) == 0) && (((year % 100) != 0) || ((year % 400) == 0));
+
+    for (int month = 0; month < 12; month++)
+    {
+      int days = daysV[month] + (((month == 1) && leap) ? 1 : 0);
+
+      for (int day = 1; day <= days; day++)
+      {
+        struct tm tm = { .tm_year = year - 1900, .tm_mon = month, .tm_mday = day, .tm_hour = 23, .tm_min = 59, .tm_sec = 58 };
+
+        if (ldUtcSeconds(&tm) != expect + 86398)
+          wrong++;
+#if defined(__linux__)
+        if (ldUtcSeconds(&tm) != (int64_t) timegm(&tm))
+          wrong++;
+#endif
+        expect += 86400;
+      }
+    }
+  }
+  COR_CHECK_INT(wrong, 0);
+
+  struct tm leapSecond = { .tm_year = 116, .tm_mon = 11, .tm_mday = 31, .tm_hour = 23, .tm_min = 59, .tm_sec = 60 };
+  COR_CHECK(ldUtcSeconds(&leapSecond) == 1483228800LL);                           // 2017-01-01T00:00:00Z
 }

@@ -11,7 +11,7 @@
 #include <stdlib.h>                                      // mktime
 #include <string.h>                                      // strlen, memset
 #include <stdint.h>                                      // int64_t
-#include <time.h>                                        // struct tm, timegm, strptime
+#include <time.h>                                        // struct tm, strptime
 
 #include "corRest/corRestOutHeader.h"                       // corRestOutHeaderAdd
 
@@ -74,7 +74,7 @@ bool ldCheckDateTime(const char* dateTimeStr, double* secondsP)
 
   // Day-of-month must be valid for the specific month and year — April has 30
   // days, February 28 (29 in a leap year). A bare 1..31 range check lets
-  // 2023-02-31 / 2023-04-31 / 2023-02-29 through, and timegm() then silently
+  // 2023-02-31 / 2023-04-31 / 2023-02-29 through, and ldUtcSeconds() then silently
   // normalizes them to a different instant which is stored as the timestamp.
   {
     static const int daysInMonth[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
@@ -132,7 +132,7 @@ bool ldCheckDateTime(const char* dateTimeStr, double* secondsP)
 
   if (*tz == 0)
   {
-    // No timezone — defaults to UTC (ISO 8601). timegm() below treats tm as UTC.
+    // No timezone — defaults to UTC (ISO 8601). ldUtcSeconds() below treats tm as UTC.
   }
   else if (*tz == 'Z' && *(tz + 1) == 0)
   {
@@ -179,6 +179,26 @@ static int64_t secondsToNanoseconds(int64_t seconds)
 
 // -----------------------------------------------------------------------------
 //
+// ldUtcSeconds -
+//
+// The days up to a date of the Gregorian calendar, counted in years that start in March: a leap day is then the last
+// day of its year, and the months before one have the same lengths in every year.
+//
+int64_t ldUtcSeconds(const struct tm* tmP)
+{
+  int64_t year  = (int64_t) tmP->tm_year + 1900 - ((tmP->tm_mon < 2) ? 1 : 0);
+  int64_t month = (tmP->tm_mon + 10) % 12;                                             // March: 0
+  int64_t era   = ((year >= 0) ? year : year - 399) / 400;                             // of 146097 days
+  int64_t yoe   = year - era * 400;
+  int64_t days  = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * month + 2) / 5 + tmP->tm_mday - 1 - 719468;
+
+  return days * 86400 + (int64_t) tmP->tm_hour * 3600 + (int64_t) tmP->tm_min * 60 + tmP->tm_sec;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldIsoToNanoseconds - convert ISO 8601 date-time string to epoch nanoseconds
 //
 // A Date alone (YYYY-MM-DD, § 5.2.2.4 - the q language's date, § 7.2.3.2) is its first instant: midnight UTC.
@@ -200,12 +220,12 @@ int64_t ldIsoToNanoseconds(const char* iso)
     if ((rest == NULL) || (*rest != 0))
       return 0;
 
-    return secondsToNanoseconds(timegm(&tm));
+    return secondsToNanoseconds(ldUtcSeconds(&tm));
   }
 
-  // Signed: timegm is negative for pre-1970 instants, and epoch-ns is stored and
+  // Signed: ldUtcSeconds is negative for pre-1970 instants, and epoch-ns is stored and
   // compared as signed int64 (range ~1677..2262) so negatives order correctly.
-  int64_t ns = secondsToNanoseconds(timegm(&tm));
+  int64_t ns = secondsToNanoseconds(ldUtcSeconds(&tm));
 
   if ((ns == INT64_MIN) || (ns == INT64_MAX))
     return ns;
@@ -267,7 +287,7 @@ int64_t ldIsoToNanoseconds(const char* iso)
 
   //
   // Trailing timezone designator: 'Z' (or none) is UTC; '+hh:mm' / '-hh:mm' is
-  // an offset. strptime+timegm above computed the wall-clock as if it were UTC,
+  // an offset. strptime+ldUtcSeconds above computed the wall-clock as if it were UTC,
   // so for an explicit offset convert to true UTC: UTC = local - offset.
   //
   if ((*rest == '+') || (*rest == '-'))
