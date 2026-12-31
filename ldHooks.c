@@ -18,6 +18,7 @@
 #include "corTree/corTreeBuilder.h"                      // corTreeChildRemove, corTreeChildAdd
 #include "corTree/corTreeNodeDecouple.h"                 // corTreeNodeDecouple
 #include "corRest/corRest.h"                             // corRest
+#include "corRest/corRestOutHeader.h"                    // corRestOutHeaderAdd
 #include "corRest/CorRestService.h"                      // CorRestService.ldOp
 #include "corJsonld/corLdInit.h"                         // corLdCoreContext
 #include "corJsonld/corLdCoreLookup.h"                   // corLdCoreLookup
@@ -1790,6 +1791,27 @@ static void ldRenderHook(void)
 static void ldHeadRenderHook(void)
 {
   ldRenderHook();
+
+  // A response that answers 201 by (re)creating an EntityMap carries a Location to the new map, beside the
+  // NGSILD-EntityMap it already sent - the same as every other resource creation. One rule here covers every
+  // route that makes a map and answers 201: GET/POST Query Entities, Retrieve Entity, Retrieve Attribute and
+  // its value, their temporal forms, and a map (re)created because the one the client named had expired (§9.6).
+  // Beyond the current spec, which mandates only NGSILD-EntityMap; a proposal is pending (ts-104-176 #8).
+  //
+  if (corRest.out.httpStatusCode == 201)
+  {
+    const char* mapUrl      = NULL;
+    bool        hasLocation = false;
+
+    for (int ix = 0; ix < corRest.out.headerCount; ix++)
+    {
+      if      (strcmp(corRest.out.headerV[ix].key, "NGSILD-EntityMap") == 0)  mapUrl      = corRest.out.headerV[ix].value;
+      else if (strcmp(corRest.out.headerV[ix].key, "Location")         == 0)  hasLocation = true;
+    }
+
+    if ((mapUrl != NULL) && (hasLocation == false))
+      corRestOutHeaderAdd("Location", mapUrl);
+  }
 
   if ((corRest.in.verb != CorVerbHead) || (corRest.in.urlPath == NULL) || (strncmp(corRest.in.urlPath, "/ngsi-ld/", 9) != 0))
     return;

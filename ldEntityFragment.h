@@ -22,7 +22,7 @@
 
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
 #include "corTree/CorNode.h"                           // CorNode, CorJson
-#include "corNgsild/LdRegCache.h"                       // LdRegInfo
+#include "corNgsild/LdRegCacheStruct.h"                 // LdRegInfo
 
 
 

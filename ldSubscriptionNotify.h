@@ -27,7 +27,7 @@
 #include "corTree/CorNode.h"
 
 #include "corNgsild/ldEntityMerge.h"                    // LdMergeReport
-#include "corNgsild/LdSubCache.h"                       // LdSubCache
+#include "corNgsild/LdSubCacheStruct.h"                 // LdSubCache
 
 
 

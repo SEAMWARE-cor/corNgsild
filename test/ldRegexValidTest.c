@@ -27,9 +27,14 @@ static bool valid(const char* pattern)
 
 COR_TEST(whatPosixDefines)
 {
+  // The empty one is the system's to say: glibc matches everything with it, macOS refuses it
+#if defined(__linux__)
+  COR_CHECK(valid("") == true);
+#endif
+
   const char* okV[] =
   {
-    "", "a", ".*", "^urn:ngsi-ld:Building:.*$", "a+b?c*", "(ab)*", "(a|b)+", "a{2}", "a{2,}b", "a{2,3}|c", "\\*+", "[*+?]*", "[]*]+", "[^]]*",
+    "a", ".*", "^urn:ngsi-ld:Building:.*$", "a+b?c*", "(ab)*", "(a|b)+", "a{2}", "a{2,}b", "a{2,3}|c", "\\*+", "[*+?]*", "[]*]+", "[^]]*",
     "[[:alpha:]]+", "[[.a.]]?", "[[=a=]]{1}", "[a[:digit:]b]*", "a\\{2", "()", "a|b", "$", "[a-z]", "a{1}b{2}", "x[[]y"
   };
 

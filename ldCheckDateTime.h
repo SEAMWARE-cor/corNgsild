@@ -12,6 +12,7 @@
 //
 #include <stdint.h>                                   // int64_t
 #include <stdbool.h>                                  // bool
+#include <time.h>                                     // struct tm
 
 
 
@@ -24,6 +25,17 @@
 // non-NULL it receives the epoch seconds.
 //
 extern bool ldCheckDateTime(const char* dateTimeStr, double* secondsP);
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldUtcSeconds - the seconds from 1970 to a UTC date and time, of any year. tm_mon is 0-11; a day, hour, minute or second
+//                past its last is counted on from there.
+//
+// Not timegm: on macOS it has no year before 1900 (-1).
+//
+extern int64_t  ldUtcSeconds(const struct tm* tmP);
 
 
 

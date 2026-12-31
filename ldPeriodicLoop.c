@@ -52,12 +52,23 @@ static pthread_mutex_t    tickMutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t     tickCond;
 static pthread_once_t     tickOnce  = PTHREAD_ONCE_INIT;
 
+//
+// The clock of the wait: macOS has no pthread_condattr_setclock, its conditions wait on the wall clock
+//
+#ifdef __APPLE__
+static const clockid_t    tickClock = CLOCK_REALTIME;
+#else
+static const clockid_t    tickClock = CLOCK_MONOTONIC;
+#endif
+
 static void tickCondInit(void)
 {
   pthread_condattr_t attr;
 
   pthread_condattr_init(&attr);
-  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+#ifndef __APPLE__
+  pthread_condattr_setclock(&attr, tickClock);
+#endif
   pthread_cond_init(&tickCond, &attr);
   pthread_condattr_destroy(&attr);
 }
@@ -85,6 +96,10 @@ static void* dispatchThread(void* unused)
 
   char            allocBuffer[8192];
   CorAlloc        ka;
+
+#ifdef __APPLE__
+  pthread_setname_np("corPeriodic");
+#endif
 
   // Per-tick scratch allocator — reset before each callback so each
   // consumer starts clean.
@@ -117,7 +132,7 @@ static void* dispatchThread(void* unused)
     //
     struct timespec until;
 
-    clock_gettime(CLOCK_MONOTONIC, &until);
+    clock_gettime(tickClock, &until);
     until.tv_sec += 1;
 
     pthread_mutex_lock(&tickMutex);
@@ -156,8 +171,10 @@ int ldPeriodicLoopStart(void)
   // Named: it waits on a futex and wakes every second, and a tool that looks for "the coraine thread
   // that is waiting for something" (crash_report_request.test, gdb, top -H) must tell it apart
   //
+#ifndef __APPLE__                                        // there, a thread names itself: dispatchThread
   if (threadStarted)
     pthread_setname_np(loopThread, "corPeriodic");
+#endif
   if (!threadStarted)
   {
     loopRunning = false;

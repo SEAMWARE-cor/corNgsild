@@ -23,8 +23,8 @@
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corTree/CorNode.h"                            // CorNode
 
-#include "corNgsild/LdSubCache.h"                        // LdSubCacheItem
-#include "corNgsild/LdRegCache.h"                        // LdRegCache
+#include "corNgsild/LdSubCacheStruct.h"                  // LdSubCacheItem
+#include "corNgsild/LdRegCacheStruct.h"                  // LdRegCache
 
 
 

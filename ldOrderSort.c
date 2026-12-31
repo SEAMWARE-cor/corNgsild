@@ -354,12 +354,26 @@ static CorNode* descendValuePath(CorNode* valP, char** memberV, int memberN)
 
 // -----------------------------------------------------------------------------
 //
-// entityCompare - qsort comparator for entity pointers
+// SortEntity - an entity and its place in the array: equal entities stay in the order they came, which qsort does not promise
+//
+typedef struct SortEntity
+{
+  CorNode*  nodeP;
+  int       ix;
+} SortEntity;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// entityCompare - qsort comparator for SortEntity
 //
 static int entityCompare(const void* pa, const void* pb)
 {
-  CorNode* a = *(CorNode**) pa;
-  CorNode* b = *(CorNode**) pb;
+  const SortEntity* aP = (const SortEntity*) pa;
+  const SortEntity* bP = (const SortEntity*) pb;
+  CorNode*          a  = aP->nodeP;
+  CorNode*          b  = bP->nodeP;
 
   for (int i = 0; i < sortTermCount; i++)
   {
@@ -416,7 +430,7 @@ static int entityCompare(const void* pa, const void* pb)
       return (sortTerms[i].dir == LdOrderDesc) ? -cmp : cmp;
   }
 
-  return 0;
+  return aP->ix - bP->ix;
 }
 
 
@@ -438,10 +452,10 @@ void ldOrderSort(CorNode* arrayP, LdOrderTerm* terms, int termCount, const char*
   if (count < 2)
     return;
 
-  // Build pointer array for qsort
-  CorNode** ptrV = (CorNode**) malloc(count * sizeof(CorNode*));
+  // Build the array for qsort
+  SortEntity* entityV = (SortEntity*) malloc(count * sizeof(SortEntity));
 
-  if (ptrV == NULL)
+  if (entityV == NULL)
   {
     COR_LIB_E("out of memory: %d entities are left in the order they had", count);
     return;
@@ -449,7 +463,11 @@ void ldOrderSort(CorNode* arrayP, LdOrderTerm* terms, int termCount, const char*
 
   int ix = 0;
   for (CorNode* p = arrayP->value.head; p != NULL; p = p->next)
-    ptrV[ix++] = p;
+  {
+    entityV[ix].nodeP = p;
+    entityV[ix].ix    = ix;
+    ix++;
+  }
 
   // Set thread-local sort context
   sortTerms     = terms;
@@ -468,7 +486,7 @@ void ldOrderSort(CorNode* arrayP, LdOrderTerm* terms, int termCount, const char*
     sortCollatorP = NULL;
 #endif
 
-  qsort(ptrV, count, sizeof(CorNode*), entityCompare);
+  qsort(entityV, count, sizeof(SortEntity), entityCompare);
 
 #ifdef COR_WITH_ICU
   if (sortCollatorP != NULL)
@@ -479,11 +497,11 @@ void ldOrderSort(CorNode* arrayP, LdOrderTerm* terms, int termCount, const char*
 #endif
 
   // Re-link the list in sorted order
-  arrayP->value.head = ptrV[0];
+  arrayP->value.head = entityV[0].nodeP;
   for (int i = 0; i < count - 1; i++)
-    ptrV[i]->next = ptrV[i + 1];
-  ptrV[count - 1]->next = NULL;
-  arrayP->value.tail = ptrV[count - 1];
+    entityV[i].nodeP->next = entityV[i + 1].nodeP;
+  entityV[count - 1].nodeP->next = NULL;
+  arrayP->value.tail = entityV[count - 1].nodeP;
 
-  free(ptrV);
+  free(entityV);
 }

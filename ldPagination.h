@@ -14,7 +14,7 @@
 #include <stdbool.h>                                     // bool
 
 #include "corTree/CorNode.h"                            // CorNode
-#include "corNgsild/LdEntityMap.h"                       // LdEntityMap
+#include "corNgsild/LdEntityMapStruct.h"                 // LdEntityMap
 
 
 
