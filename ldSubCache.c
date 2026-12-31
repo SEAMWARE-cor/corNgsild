@@ -28,6 +28,7 @@
 
 #include "corNgsild/ldTypes.h"                          // ldFormatFromString
 #include "corNgsild/ldNotifyStream.h"                   // ldNotifyIsEventStream
+#include "corRest/corRestWait.h"                         // corRestRdLock, corRestWrLock
 #include "corRest/CorRestIn.h"                    // corAcceptParse
 #include "corNgsild/CorNgsild.h"                  // corNgsild (contextP)
 #include "corNgsild/LdVocab.h"                          // LD_VOCAB_*
@@ -318,8 +319,8 @@ LdSubCache* ldSubCacheCreate(void)
 // walk and pin items they use across a notification send; writers (sub CRUD)
 // wrlock the list mutation. LOCK ORDER: reg lock BEFORE sub lock. NULL-safe.
 //
-void ldSubCacheRdLock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_rdlock(&cacheP->lock); }
-void ldSubCacheWrLock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_wrlock(&cacheP->lock); }
+void ldSubCacheRdLock(LdSubCache* cacheP) { if (cacheP != NULL) corRestRdLock(&cacheP->lock); }   // held while subscriptions are forwarded:
+void ldSubCacheWrLock(LdSubCache* cacheP) { if (cacheP != NULL) corRestWrLock(&cacheP->lock); }   // see ldRegCacheRdLock
 void ldSubCacheUnlock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_unlock(&cacheP->lock); }
 
 

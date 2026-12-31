@@ -26,6 +26,7 @@
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corAlloc/corAllocStrdup.h"                    // corAllocStrdup
 #include "corRest/CorRestState.h"                        // corRest (kallocP - the per-request arena)
+#include "corRest/corRestWait.h"                         // corRestRdLock, corRestWrLock
 #include "corJsonld/corLdExpand.h"                       // corLdExpand, corLdAlreadyExpanded
 #include "corJsonld/corLdDownload.h"                     // corLdContextFromUrl
 #include "corJsonld/corLdInit.h"                         // corLdCoreContext
@@ -441,8 +442,11 @@ LdRegCache* ldRegCacheCreate(void)
 // it under the wrlock; readers under the rdlock) so there is no self-deadlock.
 // NULL-safe (some call sites guard a NULL cache).
 //
-void ldRegCacheRdLock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_rdlock(&cacheP->lock); }
-void ldRegCacheWrLock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_wrlock(&cacheP->lock); }
+// Subscriptions are forwarded with the lock held (ldDistSub.c): the request, a coroutine, waits for the Context Source
+// and another request of its thread gets here meanwhile - hence corRestRdLock and corRestWrLock, that do not block the thread.
+//
+void ldRegCacheRdLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestRdLock(&cacheP->lock); }
+void ldRegCacheWrLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestWrLock(&cacheP->lock); }
 void ldRegCacheUnlock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_unlock(&cacheP->lock); }
 
 
