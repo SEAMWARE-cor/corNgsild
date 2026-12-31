@@ -18,7 +18,7 @@
 #include <stdint.h>                                    // uint64_t
 
 #include "corTree/CorNode.h"                           // CorNode
-#include "corNgsild/LdSubCache.h"                       // LdSubCacheItem, LdThrottleEntry
+#include "corNgsild/LdSubCacheStruct.h"                 // LdSubCacheItem, LdThrottleEntry
 
 
 

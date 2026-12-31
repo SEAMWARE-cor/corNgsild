@@ -10,7 +10,7 @@
 //
 #include <stdbool.h>
 #include "corTree/CorNode.h"
-#include "corNgsild/LdRegCache.h"
+#include "corNgsild/LdRegCacheStruct.h"
 
 //
 // ldDiscoveryRegAugmentTypes / ldDiscoveryRegAugmentAttrs -

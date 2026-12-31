@@ -23,7 +23,7 @@
 #include <stdbool.h>                                     // bool
 #include <stdint.h>                                      // uint64_t
 
-#include "corNgsild/LdSubCache.h"                        // LdSubCache
+#include "corNgsild/LdSubCacheStruct.h"                  // LdSubCache
 
 
 

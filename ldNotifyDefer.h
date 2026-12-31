@@ -12,7 +12,7 @@
 #include <stdint.h>                              // uint64_t
 
 #include "corTree/CorNode.h"                     // CorNode
-#include "corNgsild/ldSubCache.h"                 // LdSubCache
+#include "corNgsild/ldSubCacheLib.h"              // LdSubCache
 #include "corNgsild/ldSubscriptionNotify.h"       // LdNotifyOp, LdNotifyPendingEntry
 #include "corNgsild/ldEntityMerge.h"              // LdMergeReport
 #include "corNgsild/LdNotifyOn.h"                 // LdNotifyOn

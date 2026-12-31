@@ -20,9 +20,9 @@
 //
 #include <stdint.h>                                   // uint64_t
 
-#include "corNgsild/LdSubCache.h"                      // LdSubCache
-#include "corNgsild/LdPernotCache.h"                   // LdPernotCache
-#include "corNgsild/LdRegCache.h"                      // LdRegCache
+#include "corNgsild/LdSubCacheStruct.h"                // LdSubCache
+#include "corNgsild/LdPernotCacheStruct.h"             // LdPernotCache
+#include "corNgsild/LdRegCacheStruct.h"                // LdRegCache
 
 
 

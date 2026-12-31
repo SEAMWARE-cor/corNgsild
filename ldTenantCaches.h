@@ -9,8 +9,8 @@
 // Copyright 2026 Seamware
 // SPDX-License-Identifier: Apache-2.0
 //
-#include "corNgsild/LdSubCache.h"                       // LdSubCache
-#include "corNgsild/LdRegCache.h"                       // LdRegCache
+#include "corNgsild/LdSubCacheStruct.h"                 // LdSubCache
+#include "corNgsild/LdRegCacheStruct.h"                 // LdRegCache
 
 
 

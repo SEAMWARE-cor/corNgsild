@@ -24,7 +24,7 @@
 #include "corRest/CorRestKeyValue.h"                     // CorRestKeyValue
 
 #include "corNgsild/LdOp.h"                             // LdOp
-#include "corNgsild/LdRegCache.h"                       // LdRegCacheItem, LdRegInfo
+#include "corNgsild/LdRegCacheStruct.h"                 // LdRegCacheItem, LdRegInfo
 #include "corJsonld/CorLdContext.h"                      // CorLdContext
 
 

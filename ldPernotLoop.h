@@ -12,7 +12,7 @@
 // Background thread for periodic notification subscriptions.
 //
 #include "corTree/CorNode.h"                           // CorNode
-#include "corNgsild/LdPernotCache.h"                    // LdPernotCache
+#include "corNgsild/LdPernotCacheStruct.h"              // LdPernotCache
 
 
 

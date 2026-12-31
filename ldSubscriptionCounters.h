@@ -11,8 +11,8 @@
 //
 
 #include "corTree/CorNode.h"                           // CorNode
-#include "corNgsild/LdSubCache.h"                       // LdSubCacheItem
-#include "corNgsild/LdPernotCache.h"                    // LdPernotItem
+#include "corNgsild/LdSubCacheStruct.h"                 // LdSubCacheItem
+#include "corNgsild/LdPernotCacheStruct.h"              // LdPernotItem
 
 extern void ldSubscriptionCountersInject(CorNode* subP, LdSubCacheItem* itemP);
 extern void ldPernotCountersInject(CorNode* subP, LdPernotItem* itemP);
