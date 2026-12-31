@@ -216,7 +216,8 @@ COR_TEST(theHeaders)
   COR_CHECK(strcasestr(req, "\r\nX-Token: abcd\r\n")                     != NULL);
   COR_CHECK(strcasestr(req, "\r\nX-Mine: v\r\n")                         != NULL);
   COR_CHECK(strcasestr(req, "X-None")                                    == NULL);
-  COR_CHECK(strcasestr(req, "999")                                       == NULL);
+  COR_CHECK(strcasestr(req, "\r\nContent-Length: 2\r\n")                  != NULL);
+  COR_CHECK(strcasestr(req, ": 999\r\n")                               == NULL);    // not "999" alone: the peer's port, in Host, may have it
   COR_CHECK(strcasestr(req, "bad")                                       == NULL);
 
   // The source's own tenant and @context; JSON-LD: the @context in the body, no Link
