@@ -30,12 +30,23 @@ static pthread_mutex_t    loopMutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t     loopCond;
 static pthread_once_t     loopOnce  = PTHREAD_ONCE_INIT;
 
+//
+// The clock of the wait: macOS has no pthread_condattr_setclock, its conditions wait on the wall clock
+//
+#ifdef __APPLE__
+static const clockid_t    loopClock = CLOCK_REALTIME;
+#else
+static const clockid_t    loopClock = CLOCK_MONOTONIC;
+#endif
+
 static void loopCondInit(void)
 {
   pthread_condattr_t attr;
 
   pthread_condattr_init(&attr);
-  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+#ifndef __APPLE__
+  pthread_condattr_setclock(&attr, loopClock);
+#endif
   pthread_cond_init(&loopCond, &attr);
   pthread_condattr_destroy(&attr);
 }
@@ -55,7 +66,7 @@ static void* flushLoopThread(void* vP)
     struct timespec until;
     bool            running;
 
-    clock_gettime(CLOCK_MONOTONIC, &until);
+    clock_gettime(loopClock, &until);
     until.tv_sec += loopIntervalSec;
 
     pthread_mutex_lock(&loopMutex);

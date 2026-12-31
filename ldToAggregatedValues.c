@@ -12,8 +12,7 @@
 // Boolean (totalCount/distinctCount only) and string (totalCount/distinct-
 // Count) — those land later. Non-numeric attrs are left as-is.
 //
-#define _XOPEN_SOURCE 700                              // strptime
-#define _DEFAULT_SOURCE                                // timegm
+#define _GNU_SOURCE                                      // strptime, timegm (_XOPEN_SOURCE hides timegm on macOS)
 #include <math.h>                                        // sqrt
 #include <stdbool.h>                                     // bool
 #include <stdint.h>                                      // uint64_t
