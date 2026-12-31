@@ -65,6 +65,8 @@ jobs:
   macos:
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      COR_HTTP_SERVER: builtin            # libmicrohttpd has no epoll there
     steps:
       - uses: actions/checkout@v5
         with:
@@ -72,8 +74,12 @@ jobs:
 
       - name: The libraries it links
         run: |
+          brew install -q openssl@3
+          SSL=$(brew --prefix openssl@3)
           for lib in corBase corLog corAlloc corTree corJson corHttp corRest corHash corJsonld; do git clone -q --depth 1 https://github.com/SEAMWARE-cor/$lib ../$lib; done
-          for lib in corBase corLog corAlloc corTree corJson corHttp corRest corHash corJsonld; do make -j3 -C ../$lib EXTRA_CFLAGS=-Wno-nonportable-include-path lib$lib.a; done
+          for lib in corBase corLog corAlloc corTree corJson corHttp corRest corHash corJsonld; do make -j3 -C ../$lib EXTRA_CFLAGS="-Wno-nonportable-include-path -I$SSL/include" lib$lib.a; done
 
       - name: Unit tests
-        run: make -j3 EXTRA_CFLAGS=-Wno-nonportable-include-path test
+        run: |
+          SSL=$(brew --prefix openssl@3)
+          make -j3 EXTRA_CFLAGS="-Wno-nonportable-include-path -I$SSL/include" TEST_LDFLAGS=-L$SSL/lib test

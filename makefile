@@ -256,7 +256,15 @@ TEST_SOURCES  = $(wildcard test/*Test.c)
 TEST_OBJECTS  = $(TEST_SOURCES:%.c=$(OBJDIR)/%.o) $(OBJDIR)/test/corUnitTest.o
 TEST_DIRS     = ../corJsonld ../corHash ../corRest ../corHttp ../corJson ../corTree ../corAlloc ../corLog ../corBase
 TEST_ARCHIVES = $(foreach d,$(TEST_DIRS),$(d)/lib$(notdir $(d)).a)
-TEST_LIBS     = -lssl -lcrypto -lmicrohttpd -lm -lpthread $(TEST_LDFLAGS)
+TEST_LIBS     = -lssl -lcrypto $(HTTP_SERVER_LIBS) -lm -lpthread $(TEST_LDFLAGS)
+
+#
+# The HTTP server ../corRest/libcorRest.a was built with (its COR_HTTP_SERVER): the built-in one is in ../corHttp, and
+# needs no libmicrohttpd
+#
+ifneq ($(COR_HTTP_SERVER),builtin)
+HTTP_SERVER_LIBS = -lmicrohttpd
+endif
 
 #
 # The mocks - test/mocks.h names the system's functions that a test can replace: the linker sends the calls to them
