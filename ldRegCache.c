@@ -613,7 +613,15 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   LdRegCacheItem* itemP = (LdRegCacheItem*) calloc(1, sizeof(LdRegCacheItem));
 
   // Clone the registration tree (malloc allocator — persists across requests)
-  itemP->regTree = corTreeClone(NULL, regTree);
+  if (itemP != NULL)
+    itemP->regTree = corTreeClone(NULL, regTree);
+
+  if ((itemP == NULL) || (itemP->regTree == NULL))
+  {
+    COR_E("out of memory for a registration: it is not active here");
+    free(itemP);
+    return NULL;
+  }
 
   // Extract registration ID
   CorNode* idP = corTreeLookup(itemP->regTree, "id");

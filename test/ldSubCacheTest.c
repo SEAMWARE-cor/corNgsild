@@ -724,6 +724,64 @@ COR_TEST(readersWithAWriter)
 
 
 
+//
+// No memory for the index: the subscription is a candidate of every entity, or it is refused - never silently not found
+//
+static __thread int mallocsLeft;
+static __thread bool mallocOneFails;                             // the one after mallocsLeft - or all from there on
+static void* mallocSome(size_t size)
+{
+  int left = mallocsLeft--;
+
+  return ((left > 0) || ((mallocOneFails == true) && (left < 0))) ? __real_malloc(size) : NULL;
+}
+
+COR_TEST(noMemoryForTheIndex)
+{
+  testRequest();
+
+  int refused = 0;
+  int always  = 0;
+
+  for (int ix = 0; ix < 80; ix++)
+  {
+    LdSubCache* cacheP = ldSubCacheCreate();
+    CorNode*    subP   = J("{'id':'urn:S1','type':'Subscription','entities':[{'type':'A'},{'type':'B'},{'id':'urn:E1','type':'C'}],"
+                           "'notification':{'endpoint':{'uri':'http://x.org'}}}");
+
+    mallocsLeft    = ix / 2;
+    mallocOneFails = (ix % 2 == 0);
+    mallocMock     = mallocSome;
+    LdSubCacheItem* itemP = ldSubCacheItemAdd(cacheP, subP, NULL, LdFormatUnset);
+    mallocMock  = NULL;
+
+    LdSubCacheItem** vP;
+
+    if (itemP == NULL)
+    {
+      refused += 1;
+      COR_CHECK_INT(cacheP->itemCount, 0);
+      COR_CHECK_INT(ldSubCacheCandidates(cacheP, "urn:E1", J("'A'"), &corRest.kalloc, &vP), 0);
+    }
+    else
+    {
+      always += (cacheP->always != NULL) ? 1 : 0;
+      COR_CHECK_INT(ldSubCacheCandidates(cacheP, "urn:E1", J("'X'"), &corRest.kalloc, &vP), 1);
+      COR_CHECK_INT(ldSubCacheCandidates(cacheP, "urn:E2", J("['A','B']"), &corRest.kalloc, &vP), 1);
+      ldSubCacheItemRemove(cacheP, "urn:S1");
+      COR_CHECK_INT(ldSubCacheCandidates(cacheP, "urn:E1", J("['A','B']"), &corRest.kalloc, &vP), 0);
+    }
+
+    ldSubCacheRelease(cacheP);
+  }
+
+  COR_CHECK(refused > 0);
+  COR_CHECK(always  > 0);
+  testRequestEnd();
+}
+
+
+
 #if defined(__linux__)    // mocks
 static void* noCalloc(size_t n, size_t size)
 {
