@@ -14,6 +14,7 @@
 #include "corBase/corLibLog.h"                         // COR_LIB_*
 #include "corBase/corLanguageTagWellFormed.h"          // corLanguageTagWellFormed
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
+#include "corHash/corHash.h"                           // corHashTableCreate, corHashItemLookup, corHashItemAdd
 #include "corRest/corRest.h"                            // corRest
 #include "corTree/corTreeBuilder.h"                    // corTreeChildRemove
 #include "corTree/CorNode.h"                            // CorNode
@@ -349,6 +350,27 @@ static bool checkObjectList(CorNode* listP)
 
 // -----------------------------------------------------------------------------
 //
+// datasetIdHash, datasetIdCompare - for the hash table of the datasetIds of one Attribute (its items: the strings)
+//
+static unsigned int datasetIdHash(const char* id)
+{
+  uint32_t h = 2166136261u;                                // FNV-1a
+
+  for (const unsigned char* p = (const unsigned char*) id; *p != 0; p++)
+    h = (h ^ *p) * 16777619u;
+
+  return h;
+}
+
+static int datasetIdCompare(const char* id, void* itemP)
+{
+  return strcmp(id, (const char*) itemP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldCheckAttributeInstances -
 //
 bool ldCheckAttributeInstances(CorNode* arrayP, LdOp op, LdAttrType attrTypeFromDb, CorAlloc* faP)
@@ -373,7 +395,16 @@ bool ldCheckAttributeInstances(CorNode* arrayP, LdOp op, LdAttrType attrTypeFrom
   // (The § 8.5.3 tiebreaker is for conflicting instances assembled from
   // multiple Context Sources, not a single local write — so a conflicting
   // single payload is rejected, not resolved.)
-  bool defaultFound = false;
+  //
+  // A few instances are compared with each other; many, by a hash table: there can be as many as a request has room for.
+  //
+  int instances = 0;
+  for (CorNode* instP = arrayP->value.head; instP != NULL; instP = instP->next)
+    ++instances;
+
+  CorHashTable* datasetIds   = (instances > 16) ? corHashTableCreate(faP, datasetIdHash, datasetIdCompare, instances) : NULL;
+  bool          defaultFound = false;
+
   for (CorNode* instP = arrayP->value.head; instP != NULL; instP = instP->next)
   {
     CorNode* dsP = corTreeLookup(instP, "datasetId");
@@ -391,6 +422,21 @@ bool ldCheckAttributeInstances(CorNode* arrayP, LdOp op, LdAttrType attrTypeFrom
     {
       // Duplicate datasetId among earlier instances of the same attribute?
       // (full datasetId URI validation is done by ldCheckAttribute below)
+      if (datasetIds != NULL)
+      {
+        if (corHashItemLookup(datasetIds, dsP->value.s) != NULL)
+        {
+          ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Multi-Attribute", "Attribute '%s': duplicate datasetId '%s'", arrayP->name, dsP->value.s);
+          return false;
+        }
+
+        if (corHashItemAdd(datasetIds, dsP->value.s, dsP->value.s) == 0)
+          continue;
+
+        ldError(500, LD_ERROR_INTERNAL_ERROR, "Out of memory", "for the datasetIds of Attribute '%s'", arrayP->name);
+        return false;
+      }
+
       for (CorNode* otherP = arrayP->value.head; otherP != instP; otherP = otherP->next)
       {
         CorNode* otherDsP = corTreeLookup(otherP, "datasetId");

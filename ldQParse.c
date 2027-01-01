@@ -164,6 +164,24 @@ static void storedDotsRestore(char* segment)
 
 // -----------------------------------------------------------------------------
 //
+// pathDepthOk - a path of an expression: no deeper than an Entity can be
+//
+// 100 levels is what corJson admits, so a longer path leads nowhere. The text of a path is built again for each of its
+// segments wherever a database's query is made of it: with a path as long as a request can be, that is no small matter.
+//
+static bool pathDepthOk(int segN)
+{
+  if (segN <= 100)
+    return true;
+
+  ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid q parameter", "a path of more than 100 names in a q expression");
+  return false;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // expandAttrPath - split a § 7.2.3 attrPath on raw dots, decode + expand each segment
 //
 // First segment → term.attr, the rest → term.subPathV. All segments are
@@ -178,6 +196,8 @@ static bool expandAttrPath(LdQTerm* termP, const char* start, int len, CorAlloc*
 
   termP->subPathV = NULL;
   termP->subPathN = 0;
+  if (pathDepthOk(segN) == false)
+    return false;
   if (segN > 1)
     termP->subPathV = (char**) corAlloc(kaP, (segN - 1) * sizeof(char*));
 
@@ -806,6 +826,8 @@ static LdQNode* parseTerm(const char** pp, CorAlloc* kaP, QParseMode mode, int d
     int segN = 1;
     for (int i = 0; i < vpLen; i++)
       if (vpStart[i] == '.') segN++;
+    if (pathDepthOk(segN) == false)
+      return NULL;
     nodeP->term.valuePathV    = (char**) corAlloc(kaP, segN * sizeof(char*));
     nodeP->term.valuePathRawV = (char**) corAlloc(kaP, segN * sizeof(char*));
 
