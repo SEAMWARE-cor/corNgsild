@@ -724,6 +724,7 @@ COR_TEST(readersWithAWriter)
 
 
 
+#if defined(__linux__)    // mocks
 //
 // No memory for the index: the subscription is a candidate of every entity, or it is refused - never silently not found
 //
@@ -782,7 +783,6 @@ COR_TEST(noMemoryForTheIndex)
 
 
 
-#if defined(__linux__)    // mocks
 static void* noCalloc(size_t n, size_t size)
 {
   (void) n;
