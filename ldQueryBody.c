@@ -388,14 +388,19 @@ static void collectFromGeoQ(CorNode* geoQ)
 //
 static bool numberParam(CorNode* nodeP)
 {
-  char buf[32];
+  if ((nodeP->type != CorInt) && (nodeP->type != CorFloat))
+    return false;
+
+  const int bufSize = 32;
+  char*     buf     = (char*) corAlloc(&corRest.kalloc, bufSize);      // not on the stack: a parameter that is a string (idPattern) is kept as it is
+
+  if (buf == NULL)
+    return true;
 
   if (nodeP->type == CorInt)
-    snprintf(buf, sizeof(buf), "%lld", nodeP->value.i);
-  else if (nodeP->type == CorFloat)
-    snprintf(buf, sizeof(buf), "%.15g", nodeP->value.f);
+    snprintf(buf, bufSize, "%lld", nodeP->value.i);
   else
-    return false;
+    snprintf(buf, bufSize, "%.15g", nodeP->value.f);
 
   ldParamHook(nodeP->name, buf);
   return true;

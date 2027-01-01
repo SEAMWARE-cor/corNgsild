@@ -38,4 +38,15 @@ extern bool ldCheckAttribute(CorNode* attrP, LdOp op,
 //
 extern bool ldCheckAttributeInstances(CorNode* arrayP, LdOp op, LdAttrType attrTypeFromDb, CorAlloc* faP);
 
+
+
+// -----------------------------------------------------------------------------
+//
+// ldCheckEntityTemporalAttrs - the Attributes of an EntityTemporal (fragment): every instance as an Attribute of an entity
+//
+// An Attribute is one instance, or an array of them - any number of them with the same datasetId, or none: its history.
+// false: the error is raised.
+//
+extern bool ldCheckEntityTemporalAttrs(CorNode* bodyP, CorAlloc* faP);
+
 #endif  // CORNGSILD_LDCHECKATTRIBUTE_H_

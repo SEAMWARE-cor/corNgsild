@@ -948,3 +948,66 @@ bool ldCheckAttribute(CorNode* attrP, LdOp op, LdAttrType attrTypeFromDb, CorAll
   COR_LIB_T(LdTCheckAttr, "Attribute '%s' valid (type: %s)", attrP->name, ldAttrTypeToString(attrType));
   return true;
 }
+
+
+
+// -----------------------------------------------------------------------------
+//
+// temporalInstanceCheck - one instance of an Attribute's history
+//
+static bool temporalInstanceCheck(CorNode* instP, char* attrName, CorAlloc* faP)
+{
+  if (instP->type != CorObject)
+  {
+    ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid Attribute Instance", "Attribute '%s': each instance must be a JSON object", attrName);
+    return false;
+  }
+
+  ldNodeRename(instP, attrName);
+  return ldCheckAttribute(instP, LdOpAppendAttrs, LdAttrNone, faP);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldCheckEntityTemporalAttrs -
+//
+bool ldCheckEntityTemporalAttrs(CorNode* bodyP, CorAlloc* faP)
+{
+  for (CorNode* attrP = bodyP->value.head; attrP != NULL; attrP = attrP->next)
+  {
+    if ((attrP->name == NULL) || (attrP->name[0] == '@'))
+      continue;
+
+    switch (ldTermId(attrP))
+    {
+    case CorTermId:
+    case CorTermType:
+    case CorTermScope:
+    case CorTermCreatedAt:
+    case CorTermModifiedAt:
+    case CorTermDeletedAt:
+    case CorTermExpiresAt:
+      continue;
+    default:
+      break;
+    }
+
+    if (strcmp(attrP->name, "expiresAtHistory") == 0)
+      continue;
+
+    if (attrP->type == CorArray)
+    {
+      for (CorNode* instP = attrP->value.head; instP != NULL; instP = instP->next)
+      {
+        if (temporalInstanceCheck(instP, attrP->name, faP) == false)
+          return false;
+      }
+    }
+    else if (temporalInstanceCheck(attrP, attrP->name, faP) == false)
+      return false;
+  }
+
+  return true;
+}
