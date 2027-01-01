@@ -517,7 +517,7 @@ void ldTemporalPaginationLinkHeader(bool hasMore, int pageLimit)
       bLen += snprintf(buf + bLen, bufSize - bLen, ", ");
 
     bLen += snprintf(buf + bLen, bufSize - bLen, "<%s?%soffsetN=%d>;rel=\"%s\";type=\"%s\"",
-                     corRest.in.urlPath, params, offsetN + pageLimit, deeperRel, mediaType);
+                     corRest.in.urlPath, params, (offsetN > INT_MAX - pageLimit) ? INT_MAX : offsetN + pageLimit, deeperRel, mediaType);
   }
 
   linkHeaderAdd(buf);
