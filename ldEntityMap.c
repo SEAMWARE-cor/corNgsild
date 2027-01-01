@@ -12,6 +12,7 @@
 #include <time.h>                                      // clock_gettime
 #include <strings.h>                                   // strcasecmp
 
+#include "corBase/corMemory.h"                         // corMalloc, corCalloc, corRealloc, corStrdup
 #include "corTree/CorNode.h"                           // CorNode
 #include "corTree/corTreeBuilder.h"                    // corTreeObject, corTreeString, corTreeArray, corTreeChildAdd
 
@@ -134,7 +135,7 @@ void ldEntityMapSetStoredQ(LdEntityMap* mapP, const char* storedQ)
     free(mapP->boundQStored);
   }
 
-  mapP->boundQStored = strdup(storedQ);
+  mapP->boundQStored = corStrdup(storedQ);
   mapBytesAdd(mapP, strlen(storedQ) + 1 + MALLOC_OVERHEAD);
 }
 
@@ -161,7 +162,7 @@ static void isoFromNanos(uint64_t ns, char* buf, int bufLen)
 // ldEntityMapStoreCreate
 LdEntityMapStore* ldEntityMapStoreCreate(void)
 {
-  LdEntityMapStore* storeP = (LdEntityMapStore*) calloc(1, sizeof(LdEntityMapStore));
+  LdEntityMapStore* storeP = (LdEntityMapStore*) corCalloc(1, sizeof(LdEntityMapStore));
 
   if (storeP != NULL)
     pthread_rwlock_init(&storeP->lock, NULL);
@@ -177,7 +178,7 @@ LdEntityMap* ldEntityMapCreate(LdEntityMapStore* storeP, uint64_t lifetimeNs, vo
   if (storeP == NULL)
     return NULL;
 
-  LdEntityMap* mapP = (LdEntityMap*) calloc(1, sizeof(LdEntityMap));
+  LdEntityMap* mapP = (LdEntityMap*) corCalloc(1, sizeof(LdEntityMap));
   if (mapP == NULL)
     return NULL;
 
@@ -193,7 +194,13 @@ LdEntityMap* ldEntityMapCreate(LdEntityMapStore* storeP, uint64_t lifetimeNs, vo
   char            idBuf[80];
 
   snprintf(idBuf, sizeof(idBuf), "urn:ngsi-ld:EntityMap:%08x%04x", (unsigned)(now >> 16), (unsigned)(seq & 0xFFFF));
-  mapP->mapId = strdup(idBuf);
+  mapP->mapId = corStrdup(idBuf);
+
+  if (mapP->mapId == NULL)                       // without an id it could not be found, nor removed
+  {
+    free(mapP);
+    return NULL;
+  }
 
   // Default lifetime: 5 minutes if not specified
   if (lifetimeNs == 0)
@@ -229,13 +236,13 @@ void ldEntityMapSetFilters(LdEntityMap* mapP, const char* type, const char* q,
   if (mapP == NULL)
     return;
 
-  if (type        != NULL) mapP->boundType        = strdup(type);
-  if (q           != NULL) mapP->boundQ           = strdup(q);
-  if (scopeQ      != NULL) mapP->boundScopeQ      = strdup(scopeQ);
-  if (georel      != NULL) mapP->boundGeorel      = strdup(georel);
-  if (geometry    != NULL) mapP->boundGeometry    = strdup(geometry);
-  if (coordinates != NULL) mapP->boundCoordinates = strdup(coordinates);
-  if (geoproperty != NULL) mapP->boundGeoproperty = strdup(geoproperty);
+  if (type        != NULL) mapP->boundType        = corStrdup(type);
+  if (q           != NULL) mapP->boundQ           = corStrdup(q);
+  if (scopeQ      != NULL) mapP->boundScopeQ      = corStrdup(scopeQ);
+  if (georel      != NULL) mapP->boundGeorel      = corStrdup(georel);
+  if (geometry    != NULL) mapP->boundGeometry    = corStrdup(geometry);
+  if (coordinates != NULL) mapP->boundCoordinates = corStrdup(coordinates);
+  if (geoproperty != NULL) mapP->boundGeoproperty = corStrdup(geoproperty);
 
   const char* boundV[] = { type, q, scopeQ, georel, geometry, coordinates, geoproperty };
   int64_t     n        = 0;
@@ -263,7 +270,7 @@ void ldEntityMapAddEntry(LdEntityMap* mapP, const char* entityId,
     return;
 
   size_t            idLen  = strlen(entityId);
-  LdEntityMapEntry* entryP = (LdEntityMapEntry*) calloc(1, sizeof(LdEntityMapEntry) + idLen + 1);
+  LdEntityMapEntry* entryP = (LdEntityMapEntry*) corCalloc(1, sizeof(LdEntityMapEntry) + idLen + 1);
   int64_t           bytes  = sizeof(LdEntityMapEntry) + idLen + 1 + MALLOC_OVERHEAD;
 
   if (entryP == NULL)
@@ -279,7 +286,7 @@ void ldEntityMapAddEntry(LdEntityMap* mapP, const char* entityId,
   }
   else if (sourceCount > 0 && sourceIdV != NULL)
   {
-    entryP->sourceIdV = (char**) malloc((sourceCount + 1) * sizeof(char*));
+    entryP->sourceIdV = (char**) corMalloc((sourceCount + 1) * sizeof(char*));
 
     if (entryP->sourceIdV == NULL)
     {
@@ -291,7 +298,7 @@ void ldEntityMapAddEntry(LdEntityMap* mapP, const char* entityId,
 
     for (int i = 0; i < sourceCount; i++)
     {
-      entryP->sourceIdV[i] = strdup(sourceIdV[i]);
+      entryP->sourceIdV[i] = corStrdup(sourceIdV[i]);
       bytes += strlen(sourceIdV[i]) + 1 + MALLOC_OVERHEAD;
     }
     entryP->sourceCount            = sourceCount;
@@ -349,12 +356,12 @@ void ldEntityMapLinkedMapSet(LdEntityMapStore* storeP, LdEntityMap* mapP, const 
 
   if ((current == NULL) || (strcmp(current, remoteMapId) != 0))
   {
-    LdEntityMapLink* linkP = (LdEntityMapLink*) calloc(1, sizeof(LdEntityMapLink));
+    LdEntityMapLink* linkP = (LdEntityMapLink*) corCalloc(1, sizeof(LdEntityMapLink));
 
     if (linkP != NULL)
     {
-      linkP->csrId       = strdup(csrId);
-      linkP->remoteMapId = strdup(remoteMapId);
+      linkP->csrId       = corStrdup(csrId);
+      linkP->remoteMapId = corStrdup(remoteMapId);
 
       mapBytesAdd(mapP, sizeof(LdEntityMapLink) + strlen(csrId) + strlen(remoteMapId) + 2 + 3 * MALLOC_OVERHEAD);
 
@@ -384,18 +391,18 @@ void ldEntityMapAddLinkedMap(LdEntityMap* mapP, const char* csrId, const char* r
     {
       mapBytesAdd(mapP, (int64_t) strlen(remoteMapId) - (int64_t) strlen(p->remoteMapId));
       free(p->remoteMapId);
-      p->remoteMapId = strdup(remoteMapId);
+      p->remoteMapId = corStrdup(remoteMapId);
       return;
     }
   }
 
-  LdEntityMapLink* linkP = (LdEntityMapLink*) calloc(1, sizeof(LdEntityMapLink));
+  LdEntityMapLink* linkP = (LdEntityMapLink*) corCalloc(1, sizeof(LdEntityMapLink));
 
   if (linkP == NULL)
     return;
 
-  linkP->csrId       = strdup(csrId);
-  linkP->remoteMapId = strdup(remoteMapId);
+  linkP->csrId       = corStrdup(csrId);
+  linkP->remoteMapId = corStrdup(remoteMapId);
 
   mapBytesAdd(mapP, sizeof(LdEntityMapLink) + strlen(csrId) + strlen(remoteMapId) + 2 + 3 * MALLOC_OVERHEAD);
 
@@ -827,7 +834,7 @@ void ldEntityMapSetQueryParams(LdEntityMap* mapP)
   if ((mapP == NULL) || (corRest.in.uriParamCount <= 0))
     return;
 
-  char**  pairV = (char**) calloc(2 * corRest.in.uriParamCount, sizeof(char*));
+  char**  pairV = (char**) corCalloc(2 * corRest.in.uriParamCount, sizeof(char*));
   int     n     = 0;
   int64_t bytes = 2 * corRest.in.uriParamCount * sizeof(char*) + MALLOC_OVERHEAD;
 
@@ -843,8 +850,8 @@ void ldEntityMapSetQueryParams(LdEntityMap* mapP)
         (strcmp(key, "entityMap")         == 0) || (strcmp(key, "entityMapLifetime") == 0))
       continue;
 
-    pairV[2 * n]     = strdup(key);
-    pairV[2 * n + 1] = strdup(value);
+    pairV[2 * n]     = corStrdup(key);
+    pairV[2 * n + 1] = corStrdup(value);
     bytes           += strlen(key) + strlen(value) + 2 + 2 * MALLOC_OVERHEAD;
     n++;
   }
@@ -869,15 +876,15 @@ void ldEntityMapQueryParamAdd(LdEntityMap* mapP, const char* key, const char* va
   if ((mapP == NULL) || (key == NULL) || (value == NULL) || (ldEntityMapQueryParam(mapP, key) != NULL))
     return;
 
-  char** pairV = (char**) realloc(mapP->queryParamV, 2 * (mapP->queryParamCount + 1) * sizeof(char*));
+  char** pairV = (char**) corRealloc(mapP->queryParamV, 2 * (mapP->queryParamCount + 1) * sizeof(char*));
 
   if (pairV == NULL)
     return;
 
   mapP->queryParamV = pairV;
 
-  char* k = strdup(key);
-  char* v = strdup(value);
+  char* k = corStrdup(key);
+  char* v = corStrdup(value);
 
   if ((k == NULL) || (v == NULL))
   {

@@ -11,6 +11,7 @@
 #include <stdio.h>                                      // snprintf
 #include <string.h>                                     // strlen, strcpy
 
+#include "corBase/corMemory.h"                          // corStrdup
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corAlloc/corAllocBufferInit.h"                // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"               // corAllocBufferReset
@@ -146,7 +147,7 @@ char* ldProbeSourceIdentity(const char* endpoint, const char* tenant, int timeou
   // strdup the alias (into process heap) before tearing down the
   // scratch arena — the caller owns the string.
   //
-  char* result = strdup(aliasP->value.s);
+  char* result = corStrdup(aliasP->value.s);
   corAllocBufferReset(&scratchKa, 0);
   return result;
 }

@@ -11,6 +11,7 @@
 #include <stdlib.h>                                      // malloc, free
 #include <string.h>                                      // strcmp
 
+#include "corBase/corMemory.h"                          // corMalloc, corStrdup
 #include "corTree/CorNode.h"                            // CorNode
 #include "corJson/corJsonCreate.h"                      // corJsonCreate
 #include "corJson/corJsonParse.h"                       // corJsonParse
@@ -244,8 +245,8 @@ static bool ringSelfIntersects(CorNode* ringP)
   int n = childCount(ringP);
   if (n < 4)  return false;
 
-  double* xs = (double*) malloc(n * sizeof(double));
-  double* ys = (double*) malloc(n * sizeof(double));
+  double* xs = (double*) corMalloc(n * sizeof(double));
+  double* ys = (double*) corMalloc(n * sizeof(double));
   if (xs == NULL || ys == NULL) { free(xs); free(ys); return false; }
 
   int i = 0;
@@ -448,7 +449,7 @@ bool ldCheckGeoQuery(const char* geometry, const char* coordinates, const char* 
     return true;  // nothing to check; caller's earlier validation handles missing pair
 
   // corJsonParse mutates its input — work on a heap copy.
-  char* dup = strdup(coordinates);
+  char* dup = corStrdup(coordinates);
   if (dup == NULL)
   {
     ldError(500, "https://uri.etsi.org/ngsi-ld/errors/InternalError",

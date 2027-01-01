@@ -13,6 +13,7 @@
 #include <stdlib.h>                                      // calloc, free
 #include <string.h>                                      // strcmp, strdup
 
+#include "corBase/corMemory.h"                           // corCalloc
 #include "corTree/CorNode.h"                             // CorNode
 #include "corTree/corTreeLookup.h"                       // corTreeLookup
 #include "corTree/corTreeClone.h"                        // corTreeClone
@@ -35,7 +36,7 @@ LdSnapshotCache* ldSnapshotCacheCreate(void)
   // Cache items are individually malloc'd (calloc) and their snapshot trees
   // are malloc clones, so deleting a snapshot truly reclaims its memory
   // (ldSnapshotCacheItemDelete). No per-cache arena is needed.
-  LdSnapshotCache* cacheP = (LdSnapshotCache*) calloc(1, sizeof(LdSnapshotCache));
+  LdSnapshotCache* cacheP = (LdSnapshotCache*) corCalloc(1, sizeof(LdSnapshotCache));
 
   if (cacheP != NULL)
     pthread_rwlock_init(&cacheP->lock, NULL);
@@ -84,7 +85,7 @@ LdSnapshotCacheItem* ldSnapshotCacheItemAdd(LdSnapshotCache* cacheP, CorNode* sn
     return NULL;  // already exists
   }
 
-  LdSnapshotCacheItem* itemP = (LdSnapshotCacheItem*) calloc(1, sizeof(LdSnapshotCacheItem));
+  LdSnapshotCacheItem* itemP = (LdSnapshotCacheItem*) corCalloc(1, sizeof(LdSnapshotCacheItem));
   if (itemP == NULL)
   {
     pthread_rwlock_unlock(&cacheP->lock);

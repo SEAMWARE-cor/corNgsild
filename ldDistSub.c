@@ -13,6 +13,7 @@
 #include <stdlib.h>                                    // malloc, calloc
 #include <string.h>                                    // strlen, strcmp, strdup, memcpy
 
+#include "corBase/corMemory.h"                         // corCalloc, corStrdup
 #include "corLog/corLog.h"                             // COR_W
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corAlloc/corAllocStrdup.h"                   // corAllocStrdup
@@ -617,13 +618,13 @@ static void subordinateAppend(LdSubCacheItem* itemP,
                               const char*     regId,
                               int             runNo)
 {
-  LdSubSubordinate* nodeP = (LdSubSubordinate*) calloc(1, sizeof(LdSubSubordinate));
+  LdSubSubordinate* nodeP = (LdSubSubordinate*) corCalloc(1, sizeof(LdSubSubordinate));
 
   if (nodeP == NULL)
     return;
 
-  nodeP->remoteSubId = (remoteSubId != NULL) ? strdup(remoteSubId) : NULL;
-  nodeP->regId       = (regId       != NULL) ? strdup(regId)       : NULL;
+  nodeP->remoteSubId = (remoteSubId != NULL) ? corStrdup(remoteSubId) : NULL;
+  nodeP->regId       = (regId       != NULL) ? corStrdup(regId)       : NULL;
   nodeP->runNo       = runNo;
   nodeP->next        = NULL;
 

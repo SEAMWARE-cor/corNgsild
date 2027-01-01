@@ -13,6 +13,7 @@
 #include <time.h>                                        // time
 #include <regex.h>                                       // regcomp, regfree, REG_EXTENDED
 
+#include "corBase/corMemory.h"                         // corCalloc
 #include "corBase/corLibLog.h"                         // COR_LIB_*
 #include "corBase/corUriHasUserinfo.h"                  // corUriHasUserinfo
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
@@ -980,7 +981,7 @@ static bool checkEntitiesArray(CorNode* entitiesP)
   ldSubEntityTypeExprsRelease();   // drop any leftover from a prior request on this thread
   if (entCount > 0)
   {
-    corNgsild.subEntityTypeExprsV = (LdTypeExpr**) calloc(entCount, sizeof(LdTypeExpr*));
+    corNgsild.subEntityTypeExprsV = (LdTypeExpr**) corCalloc(entCount, sizeof(LdTypeExpr*));
     if (corNgsild.subEntityTypeExprsV == NULL)
     {
       ldError(500, LD_ERROR_INTERNAL_ERROR, "Internal Error", "out of memory checking 'entities'");

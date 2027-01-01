@@ -23,6 +23,7 @@
 #include <string.h>                                    // strcmp, strlen, strcpy, strcat
 #include <time.h>                                      // time
 
+#include "corBase/corMemory.h"                         // corMalloc
 #include "corBase/corLibLog.h"                         // COR_LIB_W
 #include "corBase/corTimeIso.h"                          // corTimeIso
 #include "corBase/corHeaderIsCredential.h"               // corHeaderIsCredential
@@ -1542,7 +1543,7 @@ static void notificationDeliver(LdSubCacheItem* itemP, LdNotificationText* textP
   //
   if (corRestClientAsyncOn() == true)
   {
-    AsyncNotif* anP = (AsyncNotif*) malloc(sizeof(AsyncNotif));
+    AsyncNotif* anP = (AsyncNotif*) corMalloc(sizeof(AsyncNotif));
 
     if (anP != NULL)
     {

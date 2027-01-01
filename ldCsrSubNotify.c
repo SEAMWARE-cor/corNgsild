@@ -32,6 +32,7 @@
 #include <string.h>                                    // strcmp, strlen
 #include <time.h>                                      // clock_gettime
 
+#include "corBase/corMemory.h"                          // corRealloc
 #include "corBase/corUriPasswordMask.h"                 // corUriPasswordMask
 #include "corAlloc/corAlloc.h"                         // corAlloc
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
@@ -591,7 +592,7 @@ static void sendCsourceNotification(LdSubCacheItem* subItemP,
   if (corNgsild.csrPendingN >= corNgsild.csrPendingCap)
   {
     int newCap = (corNgsild.csrPendingCap == 0) ? 8 : corNgsild.csrPendingCap * 2;
-    CsrSubPending* newV = (CsrSubPending*) realloc(corNgsild.csrPendingV, newCap * sizeof(CsrSubPending));
+    CsrSubPending* newV = (CsrSubPending*) corRealloc(corNgsild.csrPendingV, newCap * sizeof(CsrSubPending));
     if (newV == NULL)
       COR_RVE("CSR-sub '%s': out of memory for the pending queue (%d entries) - notification DROPPED",
               subItemP->subId, newCap);

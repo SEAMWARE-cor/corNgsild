@@ -15,6 +15,7 @@
 #include <string.h>                                    // strcmp
 #include <time.h>                                      // clock_gettime
 
+#include "corBase/corMemory.h"                         // corMalloc, corCalloc, corStrdup
 #include "corAlloc/corAllocBufferInit.h"               // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"              // corAllocBufferReset
 #include "corTree/CorNode.h"                           // CorNode
@@ -73,7 +74,7 @@ static void probePendingAdd(LdRegCache* cacheP, LdRegCacheItem* itemP)
     return;  // skip the probe — csourceAlias stays NULL, Via detection covers
 
   corNgsild.probePendingV[corNgsild.probePendingN].cacheP = cacheP;
-  corNgsild.probePendingV[corNgsild.probePendingN].regId  = strdup(itemP->regId);
+  corNgsild.probePendingV[corNgsild.probePendingN].regId  = corStrdup(itemP->regId);
   corNgsild.probePendingN++;
 }
 
@@ -154,7 +155,7 @@ static bool csrScopeMatches(char** csrScopeV, char** entityScopeV)
 //
 static LdRegIdPattern* idPatternCompile(const char* pattern)
 {
-  LdRegIdPattern* ripP = (LdRegIdPattern*) calloc(1, sizeof(LdRegIdPattern));
+  LdRegIdPattern* ripP = (LdRegIdPattern*) corCalloc(1, sizeof(LdRegIdPattern));
 
   if (regcomp(&ripP->regex, pattern, REG_EXTENDED | REG_NOSUB) != 0)
   {
@@ -202,7 +203,7 @@ static LdRegEntityInfo* entityInfoExtract(CorNode* entP)
     if (tValP->type != CorString)
       continue;
 
-    LdRegEntityInfo* eiP = (LdRegEntityInfo*) calloc(1, sizeof(LdRegEntityInfo));
+    LdRegEntityInfo* eiP = (LdRegEntityInfo*) corCalloc(1, sizeof(LdRegEntityInfo));
     eiP->type = tValP->value.s;   // borrowed pointer into cloned regTree
     eiP->id   = idVal;            // borrowed
 
@@ -243,7 +244,7 @@ static char** stringArrayExtract(CorNode* arrP)
   if (count == 0)
     return NULL;
 
-  char** v = (char**) malloc((count + 1) * sizeof(char*));
+  char** v = (char**) corMalloc((count + 1) * sizeof(char*));
   int    ix = 0;
 
   for (CorNode* sP = arrP->value.head; sP != NULL; sP = sP->next)
@@ -307,7 +308,7 @@ static LdRegInfo* infoListExtract(CorNode* infoArrayP, CorAlloc* allocP)
     if (infoP->type != CorObject)
       continue;
 
-    LdRegInfo* riP = (LdRegInfo*) calloc(1, sizeof(LdRegInfo));
+    LdRegInfo* riP = (LdRegInfo*) corCalloc(1, sizeof(LdRegInfo));
 
     CorNode* entitiesP  = corTreeLookup(infoP, LD_VOCAB_ENTITIES);
     CorNode* attrNamesP = corTreeLookup(infoP, "attributeNames");
@@ -416,7 +417,7 @@ static void infoListFree(LdRegInfo* head)
 //
 LdRegCache* ldRegCacheCreate(void)
 {
-  LdRegCache* cacheP = (LdRegCache*) calloc(1, sizeof(LdRegCache));
+  LdRegCache* cacheP = (LdRegCache*) corCalloc(1, sizeof(LdRegCache));
 
   if (cacheP == NULL)
     return NULL;
@@ -624,7 +625,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
 
   cacheReapRetired(cacheP);   // caller holds the wrlock (or single-threaded at load)
 
-  LdRegCacheItem* itemP = (LdRegCacheItem*) calloc(1, sizeof(LdRegCacheItem));
+  LdRegCacheItem* itemP = (LdRegCacheItem*) corCalloc(1, sizeof(LdRegCacheItem));
 
   // Clone the registration tree (malloc allocator — persists across requests)
   if (itemP != NULL)
@@ -639,7 +640,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
 
   // Extract registration ID
   CorNode* idP = corTreeLookup(itemP->regTree, "id");
-  itemP->regId = (idP != NULL && idP->type == CorString) ? strdup(idP->value.s) : NULL;
+  itemP->regId = (idP != NULL && idP->type == CorString) ? corStrdup(idP->value.s) : NULL;
 
   // Pre-parse RegistrationInfo[] for matching
   CorNode* infoP = corTreeLookup(itemP->regTree, LD_VOCAB_INFORMATION);
@@ -749,7 +750,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   {
     if (scopeP->type == CorString)
     {
-      itemP->scopeV = (char**) malloc(2 * sizeof(char*));
+      itemP->scopeV = (char**) corMalloc(2 * sizeof(char*));
       itemP->scopeV[0] = scopeP->value.s;
       itemP->scopeV[1] = NULL;
     }
@@ -760,7 +761,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
         if (sP->type == CorString) n++;
       if (n > 0)
       {
-        itemP->scopeV = (char**) malloc((n + 1) * sizeof(char*));
+        itemP->scopeV = (char**) corMalloc((n + 1) * sizeof(char*));
         int ix = 0;
         for (CorNode* sP = scopeP->value.head; sP != NULL; sP = sP->next)
           if (sP->type == CorString)
@@ -782,7 +783,7 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
 
     if (n > 0)
     {
-      itemP->contextSourceInfoKV = (char**) malloc((n * 2 + 1) * sizeof(char*));
+      itemP->contextSourceInfoKV = (char**) corMalloc((n * 2 + 1) * sizeof(char*));
       int ix = 0;
       for (CorNode* kvP = csiP->value.head; kvP != NULL; kvP = kvP->next)
       {
@@ -1114,7 +1115,7 @@ int ldRegCacheMatchForRetrieveScoped(LdRegCache*       cacheP,
     return 0;
   }
 
-  LdRegCacheItem** v = (LdRegCacheItem**) malloc(count * sizeof(LdRegCacheItem*));
+  LdRegCacheItem** v = (LdRegCacheItem**) corMalloc(count * sizeof(LdRegCacheItem*));
   int ix = 0;
 
   for (LdRegCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
@@ -1259,7 +1260,7 @@ int ldRegCacheMatchForQuery(LdRegCache*       cacheP,
     {
       if (count == 0)
         break;
-      v = (LdRegCacheItem**) malloc(count * sizeof(LdRegCacheItem*));
+      v = (LdRegCacheItem**) corMalloc(count * sizeof(LdRegCacheItem*));
     }
 
     for (LdRegCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
@@ -1757,7 +1758,7 @@ int ldRegCacheMatchForDiscovery(LdRegCache*       cacheP,
     return 0;
   }
 
-  LdRegCacheItem** v = (LdRegCacheItem**) malloc(count * sizeof(LdRegCacheItem*));
+  LdRegCacheItem** v = (LdRegCacheItem**) corMalloc(count * sizeof(LdRegCacheItem*));
   int ix = 0;
 
   for (LdRegCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)

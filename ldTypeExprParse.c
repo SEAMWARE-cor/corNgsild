@@ -10,6 +10,7 @@
 #include <stdlib.h>                                      // malloc, free, calloc
 #include <string.h>                                      // strlen, strchr, strdup
 
+#include "corBase/corMemory.h"                          // corCalloc, corStrdup
 #include "corAlloc/corAllocBufferInit.h"                // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"               // corAllocBufferReset
 #include "corAlloc/CorAlloc.h"                         // corAlloc
@@ -37,12 +38,12 @@
 //
 static void* memAlloc(CorAlloc* kaP, unsigned long long size)
 {
-  return (kaP != NULL) ? corAlloc(kaP, size) : calloc(1, (size_t) size);
+  return (kaP != NULL) ? corAlloc(kaP, size) : corCalloc(1, (size_t) size);
 }
 
 static char* memStrdup(CorAlloc* kaP, const char* s)
 {
-  return (kaP != NULL) ? corAllocStrdup(kaP, s) : strdup(s);
+  return (kaP != NULL) ? corAllocStrdup(kaP, s) : corStrdup(s);
 }
 
 
@@ -70,7 +71,7 @@ static char* expandType(const char* name, CorAlloc* kaP)
   corAllocBufferInit(&scratch, scratchBuf, sizeof(scratchBuf), 1024, NULL, "typeExpr");
 
   char* expanded = corLdExpand(corNgsild.contextP, name, &scratch, NULL, NULL);
-  char* leaf     = strdup((expanded != NULL) ? expanded : name);
+  char* leaf     = corStrdup((expanded != NULL) ? expanded : name);
 
   corAllocBufferReset(&scratch, false);    // teardown: frees what overflowed the stack buffer
 
@@ -100,6 +101,9 @@ static bool parseGroup(char* str, LdTypeGroup* group, CorAlloc* kaP)
   group->typeV = (char**) memAlloc(kaP, (count + 1) * sizeof(char*));
   group->count = count;
 
+  if (group->typeV == NULL)
+    return false;
+
   // Split on ';'
   int ix = 0;
   char* start = str;
@@ -118,7 +122,10 @@ static bool parseGroup(char* str, LdTypeGroup* group, CorAlloc* kaP)
         return false;
       }
 
-      group->typeV[ix++] = expandType(start, kaP);
+      group->typeV[ix] = expandType(start, kaP);
+
+      if (group->typeV[ix++] == NULL)            // no memory
+        return false;
 
       if (end)
         break;
@@ -152,6 +159,9 @@ LdTypeExpr* ldTypeExprParse(const char* value, CorAlloc* kaP)
   // tree holds independent copies of each leaf type string.
   char* bufOrig = memStrdup(kaP, value);
   char* buf     = bufOrig;
+
+  if (bufOrig == NULL)
+    return NULL;
 
   // § 7.2.2 allows superfluous outer parens — `(Building|Tower)` is
   // semantically identical to `Building|Tower`. Strip them only when
@@ -236,9 +246,21 @@ LdTypeExpr* ldTypeExprParse(const char* value, CorAlloc* kaP)
   //
   // Allocate result
   //
-  LdTypeExpr* expr = (LdTypeExpr*) memAlloc(kaP, sizeof(LdTypeExpr));
+  LdTypeExpr*  expr   = (LdTypeExpr*) memAlloc(kaP, sizeof(LdTypeExpr));
+  LdTypeGroup* groupV = (LdTypeGroup*) memAlloc(kaP, groupCount * sizeof(LdTypeGroup));
 
-  expr->groupV     = (LdTypeGroup*) memAlloc(kaP, groupCount * sizeof(LdTypeGroup));
+  if ((expr == NULL) || (groupV == NULL))
+  {
+    if (kaP == NULL)
+    {
+      free(expr);
+      free(groupV);
+      free(bufOrig);
+    }
+    return NULL;
+  }
+
+  expr->groupV     = groupV;
   expr->groupCount = groupCount;
   expr->isSimple   = true;
 
