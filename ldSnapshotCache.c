@@ -97,6 +97,13 @@ LdSnapshotCacheItem* ldSnapshotCacheItemAdd(LdSnapshotCache* cacheP, CorNode* sn
   // details, patchSnapshot fragments) must likewise use NULL=malloc to keep
   // the tree a single clean all-malloc tree that corTreeFree can release whole.
   itemP->tree   = corTreeClone(NULL, snapshotTree);
+  if (itemP->tree == NULL)
+  {
+    pthread_rwlock_unlock(&cacheP->lock);
+    free(itemP);
+    return NULL;
+  }
+
   itemP->id     = corTreeLookup(itemP->tree, "id")->value.s;
   itemP->status = LdSnapshotPreparing;
 

@@ -28,6 +28,7 @@
 
 #include "corNgsild/ldTypes.h"                          // ldFormatFromString
 #include "corNgsild/ldNotifyStream.h"                   // ldNotifyIsEventStream
+#include "corRest/corRestWait.h"                         // corRestRdLock, corRestWrLock
 #include "corRest/CorRestIn.h"                    // corAcceptParse
 #include "corNgsild/CorNgsild.h"                  // corNgsild (contextP)
 #include "corNgsild/LdVocab.h"                          // LD_VOCAB_*
@@ -318,8 +319,8 @@ LdSubCache* ldSubCacheCreate(void)
 // walk and pin items they use across a notification send; writers (sub CRUD)
 // wrlock the list mutation. LOCK ORDER: reg lock BEFORE sub lock. NULL-safe.
 //
-void ldSubCacheRdLock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_rdlock(&cacheP->lock); }
-void ldSubCacheWrLock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_wrlock(&cacheP->lock); }
+void ldSubCacheRdLock(LdSubCache* cacheP) { if (cacheP != NULL) corRestRdLock(&cacheP->lock); }   // held while subscriptions are forwarded:
+void ldSubCacheWrLock(LdSubCache* cacheP) { if (cacheP != NULL) corRestWrLock(&cacheP->lock); }   // see ldRegCacheRdLock
 void ldSubCacheUnlock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_unlock(&cacheP->lock); }
 
 
@@ -330,7 +331,7 @@ void ldSubCacheUnlock(LdSubCache* cacheP) { if (cacheP != NULL) pthread_rwlock_u
 // the wrlock; readers ever only atomic-increment (pin, under rdlock) / decrement
 // (unpin, lock-free after the send).
 //
-static void indexAdd(LdSubCache* cacheP, LdSubCacheItem* itemP);       // fwd decl (defined below)
+static bool indexAdd(LdSubCache* cacheP, LdSubCacheItem* itemP);       // fwd decl (defined below)
 static void indexRemove(LdSubCache* cacheP, LdSubCacheItem* itemP);    // fwd decl (defined below)
 
 void ldSubCacheItemPin(LdSubCacheItem* itemP)
@@ -450,6 +451,12 @@ LdSubCacheItem* ldSubCacheItemBuild(CorNode* subTree, LdQNode* qExpr, LdFormat f
   // Clone the subscription tree (malloc allocator — persists across requests)
   //
   itemP->subTree = corTreeClone(NULL, subTree);
+  if (itemP->subTree == NULL)
+  {
+    pthread_mutex_destroy(&itemP->dirtyLock);
+    free(itemP);
+    return NULL;
+  }
 
   //
   // Extract subscription ID
@@ -1039,11 +1046,22 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 
   LdSubCacheItem* itemP = ldSubCacheItemBuild(subTree, qExpr, format, &cacheP->alloc);
   if (itemP == NULL)
+  {
+    COR_E("out of memory for a subscription: it is not active here");
     return NULL;
+  }
 
   //
-  // Append to cache linked list, and into the candidate index
+  // Into the candidate index, and the cache's linked list. Not in the index, no entity would ever find it
   //
+  if (indexAdd(cacheP, itemP) == false)
+  {
+    COR_E("out of memory for subscription '%s': it is not active here", (itemP->subId != NULL) ? itemP->subId : "?");
+    indexRemove(cacheP, itemP);
+    ldSubCacheItemFree(itemP);
+    return NULL;
+  }
+
   if (cacheP->last == NULL)
     cacheP->itemList = itemP;
   else
@@ -1051,7 +1069,6 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
   cacheP->last = itemP;
 
   itemP->seq = cacheP->nextSeq++;
-  indexAdd(cacheP, itemP);
   cacheP->itemCount++;
 
   return itemP;
@@ -1061,13 +1078,13 @@ LdSubCacheItem* ldSubCacheItemAdd(LdSubCache* cacheP, CorNode* subTree, LdQNode*
 
 // -----------------------------------------------------------------------------
 //
-// indexHash - FNV-1a of a key, into the index's buckets
+// indexHash - FNV-1a of a key - its kind and its name - into the index's buckets
 //
-static unsigned int indexHash(const char* key)
+static unsigned int indexHash(char kind, const char* name)
 {
-  uint32_t h = 2166136261u;
+  uint32_t h = (2166136261u ^ (unsigned char) kind) * 16777619u;
 
-  for (const unsigned char* p = (const unsigned char*) key; *p != 0; p++)
+  for (const unsigned char* p = (const unsigned char*) name; *p != 0; p++)
     h = (h ^ *p) * 16777619u;
 
   return h % LD_SUB_INDEX_BUCKETS;
@@ -1077,60 +1094,61 @@ static unsigned int indexHash(const char* key)
 
 // -----------------------------------------------------------------------------
 //
-// indexKey - "i:<entity id>" or "t:<type>" - the two kinds of key never meet
+// indexKeyIs - is the entry's key this one: "i<entity id>" or "t<type>" - the two kinds of key never meet
 //
-static char* indexKey(char kind, const char* name)
+static bool indexKeyIs(const char* key, char kind, const char* name)
 {
-  size_t len = strlen(name);
-  char*  key = (char*) malloc(len + 3);
-
-  key[0] = kind;
-  key[1] = ':';
-  memcpy(&key[2], name, len + 1);
-
-  return key;
+  return (key[0] == kind) && (strcmp(&key[1], name) == 0);
 }
 
 
 
 // -----------------------------------------------------------------------------
 //
-// indexEntryAdd - the item under a key (NULL: always a candidate), once
+// indexEntryAdd - the item under a key (kind 0: always a candidate), once
 //
 // Two of an item's selectors may have the same key ({type A, idPattern 1}, {type A, idPattern 2}). ldSubCacheCandidates
 // counts on each item being at most once under a key. The entries of the item being added are the first of their list.
 //
-static void indexEntryAdd(LdSubCache* cacheP, char* key, LdSubCacheItem* itemP)
+// false: no memory for it.
+//
+static bool indexEntryAdd(LdSubCache* cacheP, char kind, const char* name, LdSubCacheItem* itemP)
 {
-  unsigned int b = (key != NULL) ? indexHash(key) : 0;
+  LdSubIndexEntry** headP = (kind != 0) ? &cacheP->indexV[indexHash(kind, name)] : &cacheP->always;
 
-  if (key != NULL)
+  for (LdSubIndexEntry* oldP = *headP; (oldP != NULL) && (oldP->itemP == itemP); oldP = oldP->next)
   {
-    for (LdSubIndexEntry* oldP = cacheP->indexV[b]; (oldP != NULL) && (oldP->itemP == itemP); oldP = oldP->next)
-    {
-      if (strcmp(oldP->key, key) == 0)
-      {
-        free(key);
-        return;
-      }
-    }
+    if ((kind == 0) || (indexKeyIs(oldP->key, kind, name) == true))
+      return true;
   }
 
   LdSubIndexEntry* entryP = (LdSubIndexEntry*) malloc(sizeof(LdSubIndexEntry));
+  char*            key    = NULL;
+
+  if (entryP == NULL)
+    return false;
+
+  if (kind != 0)
+  {
+    size_t len = strlen(name);
+
+    key = (char*) malloc(len + 2);
+    if (key == NULL)
+    {
+      free(entryP);
+      return false;
+    }
+
+    key[0] = kind;
+    memcpy(&key[1], name, len + 1);
+  }
 
   entryP->key   = key;
   entryP->itemP = itemP;
+  entryP->next  = *headP;
+  *headP        = entryP;
 
-  if (key == NULL)
-  {
-    entryP->next   = cacheP->always;
-    cacheP->always = entryP;
-  }
-  else
-  {
-    entryP->next      = cacheP->indexV[b];
-    cacheP->indexV[b] = entryP;
-  }
+  return true;
 }
 
 
@@ -1163,29 +1181,27 @@ static bool selectorIndexable(LdSubEntitySelector* selP)
 //
 // indexAdd - the item into the candidate index: under each of its selectors' keys, or always
 //
-static void indexAdd(LdSubCache* cacheP, LdSubCacheItem* itemP)
+// Always too if there is no memory for one of its keys: looked at for every entity, it misses none. false: not even that.
+//
+static bool indexAdd(LdSubCache* cacheP, LdSubCacheItem* itemP)
 {
   bool indexable = (itemP->entitySelectors != NULL);
 
   for (LdSubEntitySelector* selP = itemP->entitySelectors; (selP != NULL) && indexable; selP = selP->next)
     indexable = selectorIndexable(selP);
 
-  if (indexable == false)
-  {
-    indexEntryAdd(cacheP, NULL, itemP);
-    return;
-  }
-
-  for (LdSubEntitySelector* selP = itemP->entitySelectors; selP != NULL; selP = selP->next)
+  for (LdSubEntitySelector* selP = itemP->entitySelectors; (selP != NULL) && indexable; selP = selP->next)
   {
     if (selP->id != NULL)
-      indexEntryAdd(cacheP, indexKey('i', selP->id), itemP);
+      indexable = indexEntryAdd(cacheP, 'i', selP->id, itemP);
     else
     {
-      for (int g = 0; g < selP->typeExpr->groupCount; g++)
-        indexEntryAdd(cacheP, indexKey('t', selP->typeExpr->groupV[g].typeV[0]), itemP);
+      for (int g = 0; (g < selP->typeExpr->groupCount) && indexable; g++)
+        indexable = indexEntryAdd(cacheP, 't', selP->typeExpr->groupV[g].typeV[0], itemP);
     }
   }
+
+  return (indexable == true) || (indexEntryAdd(cacheP, 0, NULL, itemP) == true);
 }
 
 
@@ -1224,11 +1240,7 @@ static void indexRemove(LdSubCache* cacheP, LdSubCacheItem* itemP)
   for (LdSubEntitySelector* selP = itemP->entitySelectors; selP != NULL; selP = selP->next)
   {
     if (selP->id != NULL)
-    {
-      char* key = indexKey('i', selP->id);
-      indexListRemove(&cacheP->indexV[indexHash(key)], itemP);
-      free(key);
-    }
+      indexListRemove(&cacheP->indexV[indexHash('i', selP->id)], itemP);
     else if (selP->typeExpr != NULL)
     {
       for (int g = 0; g < selP->typeExpr->groupCount; g++)
@@ -1236,9 +1248,7 @@ static void indexRemove(LdSubCache* cacheP, LdSubCacheItem* itemP)
         if ((selP->typeExpr->groupV[g].count < 1) || (selP->typeExpr->groupV[g].typeV[0] == NULL))
           continue;
 
-        char* key = indexKey('t', selP->typeExpr->groupV[g].typeV[0]);
-        indexListRemove(&cacheP->indexV[indexHash(key)], itemP);
-        free(key);
+        indexListRemove(&cacheP->indexV[indexHash('t', selP->typeExpr->groupV[g].typeV[0])], itemP);
       }
     }
   }
@@ -1262,13 +1272,13 @@ static int seqCompare(const void* a, const void* b)
 
 // -----------------------------------------------------------------------------
 //
-// candidatesFromList - the items of one index list under the key (NULL: all of them), appended
+// candidatesFromList - the items of one index list under the key (kind 0: all of them), appended
 //
-static int candidatesFromList(LdSubIndexEntry* listP, const char* key, LdSubCacheItem** vP, int n)
+static int candidatesFromList(LdSubIndexEntry* listP, char kind, const char* name, LdSubCacheItem** vP, int n)
 {
   for (LdSubIndexEntry* entryP = listP; entryP != NULL; entryP = entryP->next)
   {
-    if ((key == NULL) || (strcmp(entryP->key, key) == 0))
+    if ((kind == 0) || (indexKeyIs(entryP->key, kind, name) == true))
       vP[n++] = entryP->itemP;
   }
 
@@ -1296,6 +1306,9 @@ int ldSubCacheCandidates(LdSubCache* cacheP, const char* entityId, CorNode* type
     LdSubCacheItem** vP = (LdSubCacheItem**) corAlloc(kaP, cacheP->itemCount * sizeof(LdSubCacheItem*));
     int              n  = 0;
 
+    if (vP == NULL)
+      return 0;
+
     for (LdSubCacheItem* itemP = cacheP->itemList; itemP != NULL; itemP = itemP->next)
       vP[n++] = itemP;
 
@@ -1319,11 +1332,13 @@ int ldSubCacheCandidates(LdSubCache* cacheP, const char* entityId, CorNode* type
 
   int              max = cacheP->itemCount * (2 + typeN);    // an item at most once per key (one per selector kind)
   LdSubCacheItem** vP  = (LdSubCacheItem**) corAlloc(kaP, max * sizeof(LdSubCacheItem*));
-  int              n   = candidatesFromList(cacheP->always, NULL, vP, 0);
-  char*            key = indexKey('i', entityId);
 
-  n = candidatesFromList(cacheP->indexV[indexHash(key)], key, vP, n);
-  free(key);
+  if (vP == NULL)
+    return 0;
+
+  int n = candidatesFromList(cacheP->always, 0, NULL, vP, 0);
+
+  n = candidatesFromList(cacheP->indexV[indexHash('i', entityId)], 'i', entityId, vP, n);
 
   CorNode* oneP = ((typeP != NULL) && (typeP->type == CorString)) ? typeP : NULL;
   CorNode* tP   = (oneP != NULL) ? oneP : (((typeP != NULL) && (typeP->type == CorArray)) ? typeP->value.head : NULL);
@@ -1333,9 +1348,7 @@ int ldSubCacheCandidates(LdSubCache* cacheP, const char* entityId, CorNode* type
     if (tP->type != CorString)
       continue;
 
-    key = indexKey('t', tP->value.s);
-    n   = candidatesFromList(cacheP->indexV[indexHash(key)], key, vP, n);
-    free(key);
+    n = candidatesFromList(cacheP->indexV[indexHash('t', tP->value.s)], 't', tP->value.s, vP, n);
   }
 
   if (n > 1)

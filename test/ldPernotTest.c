@@ -651,6 +651,7 @@ COR_TEST(patchedWhileItNotifies)
   {
     tickAt(NOW + 2 * i * SECOND);
     corAllocBufferReset(&corRest.kalloc, true);
+    usleep(50);                                            // not holding the cache's lock: back to back, under valgrind (one thread at a time), the ticks kept the patcher out of it
   }
   pthread_join(tid, NULL);
   tickAt(2 * NOW);

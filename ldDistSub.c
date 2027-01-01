@@ -8,12 +8,14 @@
 //
 // Distributed-subscription fan-out — NGSI-LD § 10.5.2.4.
 //
+#include <pthread.h>                                   // pthread_mutex_t, pthread_mutex_lock, pthread_mutex_unlock
 #include <stdio.h>                                     // snprintf
 #include <stdlib.h>                                    // malloc, calloc
 #include <string.h>                                    // strlen, strcmp, strdup, memcpy
 
 #include "corLog/corLog.h"                             // COR_W
 #include "corAlloc/corAlloc.h"                         // corAlloc
+#include "corAlloc/corAllocStrdup.h"                   // corAllocStrdup
 #include "corAlloc/CorAlloc.h"                         // CorAlloc
 #include "corTree/CorNode.h"                           // CorNode
 #include "corJson/CorJson.h"                           // CorJson
@@ -569,6 +571,45 @@ static char* derivedSubBody(LdSubCacheItem* itemP,
 
 // -----------------------------------------------------------------------------
 //
+// subordinatesMutex - the links of every list of subordinates
+//
+// The lists change under LdRegCache.subordinatesLock, held while a Context Source is waited for. A notification from one
+// needs the list meanwhile (ldDistSubNotifierRegId) - it may come before the answer to the POST - and waits for this only.
+//
+static pthread_mutex_t subordinatesMutex = PTHREAD_MUTEX_INITIALIZER;
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldDistSubNotifierRegId - the registration whose Context Source has the subordinate 'remoteSubId', copied into allocP
+//
+const char* ldDistSubNotifierRegId(LdSubCacheItem* itemP, const char* remoteSubId, CorAlloc* allocP)
+{
+  const char* regId = NULL;
+
+  if (remoteSubId == NULL)
+    return NULL;
+
+  pthread_mutex_lock(&subordinatesMutex);
+
+  for (LdSubSubordinate* subP = itemP->subordinateP; subP != NULL; subP = subP->next)
+  {
+    if ((subP->remoteSubId != NULL) && (strcmp(subP->remoteSubId, remoteSubId) == 0))
+    {
+      regId = (subP->regId != NULL) ? corAllocStrdup(allocP, subP->regId) : NULL;
+      break;
+    }
+  }
+
+  pthread_mutex_unlock(&subordinatesMutex);
+  return regId;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // subordinateAppend - append a (remoteSubId, regId, runNo) entry on itemP
 //
 static void subordinateAppend(LdSubCacheItem* itemP,
@@ -586,14 +627,14 @@ static void subordinateAppend(LdSubCacheItem* itemP,
   nodeP->runNo       = runNo;
   nodeP->next        = NULL;
 
-  if (itemP->subordinateP == NULL)
-  {
-    itemP->subordinateP = nodeP;
-    return;
-  }
-  LdSubSubordinate* tail = itemP->subordinateP;
-  while (tail->next != NULL) tail = tail->next;
-  tail->next = nodeP;
+  pthread_mutex_lock(&subordinatesMutex);
+
+  LdSubSubordinate** lastP = &itemP->subordinateP;
+  while (*lastP != NULL)
+    lastP = &(*lastP)->next;
+  *lastP = nodeP;
+
+  pthread_mutex_unlock(&subordinatesMutex);
 }
 
 
@@ -689,7 +730,10 @@ static LdSubSubordinate* subordinateUnlink(LdSubSubordinate** prevP)
 {
   LdSubSubordinate* gone = *prevP;
 
+  pthread_mutex_lock(&subordinatesMutex);
   *prevP = gone->next;
+  pthread_mutex_unlock(&subordinatesMutex);
+
   free(gone->remoteSubId);
   free(gone->regId);
   free(gone);
@@ -755,6 +799,11 @@ static bool fanoutToReg(LdSubCacheItem* itemP, LdRegCacheItem* regP, const char*
 
 
 
+// Forward decl — definition is below, alongside the OnReg* helpers.
+static bool hasSubordinateForReg(LdSubCacheItem* itemP, const char* regId);
+
+
+
 // -----------------------------------------------------------------------------
 //
 // ldDistSubFanout -
@@ -785,13 +834,19 @@ int ldDistSubFanout(LdSubCacheItem*      itemP,
   // caller has already pinned its sub item and released the sub lock).
   // Inline forwards (fanoutToReg → remote POST) stay inside the shared
   // rdlock; it only delays the rare CSR writers.
+  ldRegCacheSubordinatesRdLock(regCacheP);
   ldRegCacheRdLock(regCacheP);
   for (LdRegCacheItem* regP = regCacheP->itemList; regP != NULL; regP = regP->next)
   {
-    if (regSubordinateTarget(regP, ownAlias) && fanoutToReg(itemP, regP, ownAlias))
+    if (!regSubordinateTarget(regP, ownAlias))
+      continue;
+    if (hasSubordinateForReg(itemP, regP->regId))      // the write of the registration found the subscription first
+      continue;
+    if (fanoutToReg(itemP, regP, ownAlias))
       forwarded++;
   }
   ldRegCacheUnlock(regCacheP);
+  ldRegCacheSubordinatesUnlock(regCacheP);
 
   if (forwarded > 0 && persistFunc != NULL)
     persistFunc(itemP, persistUserData);
@@ -822,6 +877,7 @@ int ldDistSubCascadeDelete(LdSubCacheItem* itemP, LdRegCache* regCacheP, const c
   // Whole subordinate loop under the reg rdlock — each iteration does a
   // ldRegCacheItemLookup and then a remote DELETE using the looked-up
   // item's endpoint; the rdlock keeps regP alive across the I/O.
+  ldRegCacheSubordinatesRdLock(regCacheP);
   ldRegCacheRdLock(regCacheP);
   for (LdSubSubordinate* sub = itemP->subordinateP; sub != NULL; sub = sub->next)
   {
@@ -840,6 +896,7 @@ int ldDistSubCascadeDelete(LdSubCacheItem* itemP, LdRegCache* regCacheP, const c
       deleted++;
   }
   ldRegCacheUnlock(regCacheP);
+  ldRegCacheSubordinatesUnlock(regCacheP);
 
   return deleted;
 }
@@ -889,11 +946,6 @@ static char* patchBody(LdSubCacheItem* itemP, LdRegCacheItem* regP, CorNode* fra
 
 
 
-// Forward decl — definition is below, alongside the OnReg* helpers.
-static bool hasSubordinateForReg(LdSubCacheItem* itemP, const char* regId);
-
-
-
 // -----------------------------------------------------------------------------
 //
 // ldDistSubReconcile -
@@ -926,6 +978,7 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
   // itemList walk) and do inline remote I/O against the looked-up items;
   // hold the reg rdlock across both. Top-level reg lock — the sub-side
   // caller has pinned its sub item and released the sub lock.
+  ldRegCacheSubordinatesRdLock(regCacheP);
   ldRegCacheRdLock(regCacheP);
 
   //
@@ -1003,6 +1056,7 @@ int ldDistSubReconcile(LdSubCacheItem*      itemP,
     }
   }
   ldRegCacheUnlock(regCacheP);
+  ldRegCacheSubordinatesUnlock(regCacheP);
 
   if (touched && persistFunc != NULL)
     persistFunc(itemP, persistUserData);
@@ -1054,7 +1108,7 @@ int ldDistSubOnRegCreate(LdSubCache*          subCacheP,
   int forwarded = 0;
 
   // Entity-sub cache walk under its rdlock (reg->sub — the reg writer holds
-  // the reg-wrlock). Inline fanout + persist stay inside the shared rdlock.
+  // the subordinates' lock for writing). Inline fanout + persist stay inside the shared rdlock.
   ldSubCacheRdLock(subCacheP);
   for (LdSubCacheItem* itemP = subCacheP->itemList; itemP != NULL; itemP = itemP->next)
   {
@@ -1101,7 +1155,7 @@ int ldDistSubOnRegDelete(LdSubCache*          subCacheP,
   int         cleaned = 0;
 
   // Entity-sub cache walk under its rdlock (reg->sub — the reg writer holds
-  // the reg-wrlock). Inline remote DELETEs + persist stay inside the rdlock.
+  // the subordinates' lock for writing). Inline remote DELETEs + persist stay inside the rdlock.
   ldSubCacheRdLock(subCacheP);
   for (LdSubCacheItem* itemP = subCacheP->itemList; itemP != NULL; itemP = itemP->next)
   {
@@ -1227,7 +1281,7 @@ int ldDistSubOnRegUpdate(LdSubCache*          subCacheP,
   bool moved     = !sameString(oldRegP->endpoint, newRegP->endpoint) || !sameString(oldRegP->tenant, newRegP->tenant);
   int  changes   = 0;
 
-  // Entity-sub cache walk under its rdlock (reg->sub — the reg writer holds the reg-wrlock), as ldDistSubOnRegCreate
+  // Entity-sub cache walk under its rdlock (reg->sub — the reg writer holds the subordinates' lock for writing), as ldDistSubOnRegCreate
   ldSubCacheRdLock(subCacheP);
   for (LdSubCacheItem* itemP = subCacheP->itemList; itemP != NULL; itemP = itemP->next)
   {

@@ -26,6 +26,7 @@
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corAlloc/corAllocStrdup.h"                    // corAllocStrdup
 #include "corRest/CorRestState.h"                        // corRest (kallocP - the per-request arena)
+#include "corRest/corRestWait.h"                         // corRestRdLock, corRestWrLock
 #include "corJsonld/corLdExpand.h"                       // corLdExpand, corLdAlreadyExpanded
 #include "corJsonld/corLdDownload.h"                     // corLdContextFromUrl
 #include "corJsonld/corLdInit.h"                         // corLdCoreContext
@@ -422,6 +423,7 @@ LdRegCache* ldRegCacheCreate(void)
 
   corAllocBufferInit(&cacheP->alloc, cacheP->allocBuf, sizeof(cacheP->allocBuf), 4096, NULL, "regCache");
   pthread_rwlock_init(&cacheP->lock, NULL);
+  pthread_rwlock_init(&cacheP->subordinatesLock, NULL);
 
   return cacheP;
 }
@@ -441,9 +443,25 @@ LdRegCache* ldRegCacheCreate(void)
 // it under the wrlock; readers under the rdlock) so there is no self-deadlock.
 // NULL-safe (some call sites guard a NULL cache).
 //
-void ldRegCacheRdLock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_rdlock(&cacheP->lock); }
-void ldRegCacheWrLock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_wrlock(&cacheP->lock); }
+// Subscriptions are forwarded with the lock held (ldDistSub.c): the request, a coroutine, waits for the Context Source
+// and another request of its thread gets here meanwhile - hence corRestRdLock and corRestWrLock, that do not block the thread.
+//
+void ldRegCacheRdLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestRdLock(&cacheP->lock); }
+void ldRegCacheWrLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestWrLock(&cacheP->lock); }
 void ldRegCacheUnlock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_unlock(&cacheP->lock); }
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegCacheSubordinatesRdLock / ldRegCacheSubordinatesWrLock / ldRegCacheSubordinatesUnlock - see LdRegCache.subordinatesLock
+//
+// A write of a registration holds it from its conflict check until the Context Sources have answered; the cache's own
+// lock only while the cache changes - else every distributed request of the tenant waited for a slow Context Source.
+//
+void ldRegCacheSubordinatesRdLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestRdLock(&cacheP->subordinatesLock); }
+void ldRegCacheSubordinatesWrLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestWrLock(&cacheP->subordinatesLock); }
+void ldRegCacheSubordinatesUnlock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_unlock(&cacheP->subordinatesLock); }
 
 
 
@@ -609,7 +627,15 @@ LdRegCacheItem* ldRegCacheItemAdd(LdRegCache* cacheP, CorNode* regTree, CorAlloc
   LdRegCacheItem* itemP = (LdRegCacheItem*) calloc(1, sizeof(LdRegCacheItem));
 
   // Clone the registration tree (malloc allocator — persists across requests)
-  itemP->regTree = corTreeClone(NULL, regTree);
+  if (itemP != NULL)
+    itemP->regTree = corTreeClone(NULL, regTree);
+
+  if ((itemP == NULL) || (itemP->regTree == NULL))
+  {
+    COR_E("out of memory for a registration: it is not active here");
+    free(itemP);
+    return NULL;
+  }
 
   // Extract registration ID
   CorNode* idP = corTreeLookup(itemP->regTree, "id");
@@ -1786,6 +1812,7 @@ void ldRegCacheRelease(LdRegCache* cacheP)
 
   corAllocBufferReset(&cacheP->alloc, false);          // the expanded names and the parsed trees of every item
   pthread_rwlock_destroy(&cacheP->lock);
+  pthread_rwlock_destroy(&cacheP->subordinatesLock);
   free(cacheP);
 }
 

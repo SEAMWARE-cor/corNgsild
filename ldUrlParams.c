@@ -569,6 +569,8 @@ void ldParamHook(const char* name, const char* value)
     // TS 104-176 § 6.4.7: non-negative. limit=0 is valid only with count=true — that
     // cross-param dependency is checked in ldParamsValidate.
     if (!intParam("limit", value, &corNgsild.limit, 0)) return;
+    if (corNgsild.limit == INT_MAX)              // a query asks the store for one more than the page: limit + 1 is an int
+      corNgsild.limit = INT_MAX - 1;
   }
   else if (strcmp(name, "lastN") == 0)
   {

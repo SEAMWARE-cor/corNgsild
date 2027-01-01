@@ -238,6 +238,13 @@ typedef struct LdRegCache
   // the borrowed LdRegCacheItem pointers. Caller-held — the cache primitives
   // do NOT self-lock, so a read-modify-write (PATCH) is one atomic section.
   pthread_rwlock_t       lock;
+
+  //
+  // The subordinate subscriptions of the tenant (ldDistSub.c). Held while they are forwarded, for as long as the Context
+  // Sources take - a write of a registration for writing, one of a subscription for reading. Nothing else waits for it.
+  // Taken BEFORE 'lock'.
+  //
+  pthread_rwlock_t       subordinatesLock;
 } LdRegCache;
 
 #endif  // CORNGSILD_LDREGCACHE_H_
