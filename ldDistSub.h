@@ -58,6 +58,16 @@ extern CorNode* ldDistSubSubordinatesFragment(LdSubCacheItem* itemP, struct CorA
 
 // -----------------------------------------------------------------------------
 //
+// ldDistSubNotifierRegId - the registration whose Context Source has the subordinate 'remoteSubId', copied into allocP
+//
+// NULL if the subscription has no such subordinate.
+//
+extern const char* ldDistSubNotifierRegId(LdSubCacheItem* itemP, const char* remoteSubId, struct CorAlloc* allocP);
+
+
+
+// -----------------------------------------------------------------------------
+//
 // ldDistSubFanout - forward a freshly-cached local sub to every matching CSR
 //
 // itemP      - the local LdSubCacheItem just added to the tenant's subCacheP.

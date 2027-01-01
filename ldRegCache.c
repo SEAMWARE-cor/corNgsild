@@ -423,6 +423,7 @@ LdRegCache* ldRegCacheCreate(void)
 
   corAllocBufferInit(&cacheP->alloc, cacheP->allocBuf, sizeof(cacheP->allocBuf), 4096, NULL, "regCache");
   pthread_rwlock_init(&cacheP->lock, NULL);
+  pthread_rwlock_init(&cacheP->subordinatesLock, NULL);
 
   return cacheP;
 }
@@ -448,6 +449,19 @@ LdRegCache* ldRegCacheCreate(void)
 void ldRegCacheRdLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestRdLock(&cacheP->lock); }
 void ldRegCacheWrLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestWrLock(&cacheP->lock); }
 void ldRegCacheUnlock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_unlock(&cacheP->lock); }
+
+
+
+// -----------------------------------------------------------------------------
+//
+// ldRegCacheSubordinatesRdLock / ldRegCacheSubordinatesWrLock / ldRegCacheSubordinatesUnlock - see LdRegCache.subordinatesLock
+//
+// A write of a registration holds it from its conflict check until the Context Sources have answered; the cache's own
+// lock only while the cache changes - else every distributed request of the tenant waited for a slow Context Source.
+//
+void ldRegCacheSubordinatesRdLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestRdLock(&cacheP->subordinatesLock); }
+void ldRegCacheSubordinatesWrLock(LdRegCache* cacheP) { if (cacheP != NULL) corRestWrLock(&cacheP->subordinatesLock); }
+void ldRegCacheSubordinatesUnlock(LdRegCache* cacheP) { if (cacheP != NULL) pthread_rwlock_unlock(&cacheP->subordinatesLock); }
 
 
 
@@ -1798,6 +1812,7 @@ void ldRegCacheRelease(LdRegCache* cacheP)
 
   corAllocBufferReset(&cacheP->alloc, false);          // the expanded names and the parsed trees of every item
   pthread_rwlock_destroy(&cacheP->lock);
+  pthread_rwlock_destroy(&cacheP->subordinatesLock);
   free(cacheP);
 }
 
