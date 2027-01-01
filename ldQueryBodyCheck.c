@@ -310,6 +310,91 @@ static bool geoQCheck(CorNode* geoQP)
 
 // -----------------------------------------------------------------------------
 //
+// stringsCheck - each member of an array of the Query (attrs, pick, omit, containedBy) is a non-empty string
+//
+static bool stringsCheck(CorNode* arrayP, const char* what)
+{
+  for (CorNode* itemP = arrayP->value.head; itemP != NULL; itemP = itemP->next)
+  {
+    if (itemP->type != CorString)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Not a JSON String", "%s array member", what);
+      return false;
+    }
+    if (itemP->value.s[0] == 0)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Empty String", "%s array member", what);
+      return false;
+    }
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// orderingCheck - validate the Query 'ordering' (§ 5.2.6.7.5 OrderingParams) sub-object
+//
+// The structure, as for geoQ. The values - the terms of orderBy, the collation, the geometry type - are checked where
+// the URL's are (ldParamHook), and what needs more than one of them in ldParamsValidate.
+//
+static bool orderingCheck(CorNode* orderingP)
+{
+  LdField orderV[] =
+  {
+    { "orderBy",     (1 << CorArray),  PC_MANDATORY, NULL },
+    { "collation",   (1 << CorString), 0,            NULL },
+    { "geometry",    (1 << CorString), 0,            NULL },
+    { "coordinates", (1 << CorArray),  0,            NULL }
+  };
+
+  if (ldFieldsExtract(orderingP, orderV, 4) == false)
+    return false;
+
+  if (stringsCheck(orderV[0].nodeP, "ordering.orderBy") == false)
+    return false;
+
+  //
+  // One member of the Entity per item - the comma is the URL's, where the list is a string
+  //
+  for (CorNode* itemP = orderV[0].nodeP->value.head; itemP != NULL; itemP = itemP->next)
+  {
+    if (strchr(itemP->value.s, ',') != NULL)
+    {
+      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Invalid orderBy", "'%s' - each item of ordering.orderBy is one Entity member", itemP->value.s);
+      return false;
+    }
+  }
+
+  return true;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// aggrParamsCheck - validate the Query 'aggrParams' (§ 5.2.6.7.6 AggregationParams) sub-object
+//
+static bool aggrParamsCheck(CorNode* aggrParamsP)
+{
+  LdField aggrV[] =
+  {
+    { "aggrMethods",        (1 << CorString) | (1 << CorArray), PC_MANDATORY, NULL },
+    { "aggrPeriodDuration", (1 << CorString),                   0,            NULL }
+  };
+
+  if (ldFieldsExtract(aggrParamsP, aggrV, 2) == false)
+    return false;
+
+  return ldNameListCheck(aggrV[0].nodeP, "Invalid field for query", "aggrParams.aggrMethods");
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // uriArrayCheck - every member of a URI array (e.g. datasetId) is a URI
 //
 // The reserved keyword '@none' (instances without the field) is exempt.
@@ -327,31 +412,6 @@ static bool uriArrayCheck(CorNode* arrayP, const char* what)
       continue;
     if (ldCheckUri(memberP->value.s) == false)
       return false;
-  }
-
-  return true;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// stringsCheck - each member of an array of the Query (attrs, pick, omit, containedBy) is a non-empty string
-//
-static bool stringsCheck(CorNode* arrayP, const char* what)
-{
-  for (CorNode* itemP = arrayP->value.head; itemP != NULL; itemP = itemP->next)
-  {
-    if (itemP->type != CorString)
-    {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Not a JSON String", "%s array member", what);
-      return false;
-    }
-    if (itemP->value.s[0] == 0)
-    {
-      ldError(400, LD_ERROR_BAD_REQUEST_DATA, "Empty String", "%s array member", what);
-      return false;
-    }
   }
 
   return true;
@@ -451,11 +511,13 @@ bool ldQueryBodyCheck(void)
     return false;
   }
 
-  CorNode* entitiesP = findField(fieldV, fields, "entities");
-  CorNode* attrsP    = findField(fieldV, fields, "attrs");
-  CorNode* qP        = findField(fieldV, fields, "q");
-  CorNode* geoQP     = findField(fieldV, fields, "geoQ");
-  CorNode* datasetIdP = findField(fieldV, fields, "datasetId");
+  CorNode* entitiesP   = findField(fieldV, fields, "entities");
+  CorNode* attrsP      = findField(fieldV, fields, "attrs");
+  CorNode* qP          = findField(fieldV, fields, "q");
+  CorNode* geoQP       = findField(fieldV, fields, "geoQ");
+  CorNode* datasetIdP  = findField(fieldV, fields, "datasetId");
+  CorNode* orderingP   = findField(fieldV, fields, "ordering");
+  CorNode* aggrParamsP = findField(fieldV, fields, "aggrParams");
 
   if (entitiesP != NULL && entitiesCheck(entitiesP) == false)  return false;
 
@@ -489,6 +551,8 @@ bool ldQueryBodyCheck(void)
 
   if (geoQP      != NULL && geoQCheck(geoQP)                       == false)  return false;
   if (datasetIdP != NULL && uriArrayCheck(datasetIdP, "datasetId") == false)  return false;
+  if ((orderingP   != NULL) && (orderingCheck(orderingP)     == false))  return false;
+  if ((aggrParamsP != NULL) && (aggrParamsCheck(aggrParamsP) == false))  return false;
 
   //
   // The lists of names - expandValues, jsonKeys, langProperties, and the temporalQ's aggrMethods

@@ -227,7 +227,7 @@ bool ldParamsValidate(void)
   // § 10.4.3.4 (Query Entities) and § 11.3.3.4 (Query Temporal Evolution of Entities): "If the ordering
   // parameter is present and the execution of the operation is not limited to the local scope (see clause
   // 8.6) then an error of type BadRequestData shall be raised" - an order over distributed results is not
-  // one the broker can keep while paging. GET and POST alike: orderBy and local are URL parameters of both.
+  // one the broker can keep while paging. GET and POST alike: a POST Query's ordering and local are params too.
   // --orderDistributed (ldOrderDistributed) lifts it: the broker orders the merged results of its sources.
   // A read of a Snapshot (NGSILD-Snapshot) is limited to the local scope by nature: it forwards nothing.
   //
