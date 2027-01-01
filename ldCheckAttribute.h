@@ -45,6 +45,7 @@ extern bool ldCheckAttributeInstances(CorNode* arrayP, LdOp op, LdAttrType attrT
 // ldCheckEntityTemporalAttrs - the Attributes of an EntityTemporal (fragment): every instance as an Attribute of an entity
 //
 // An Attribute is one instance, or an array of them - any number of them with the same datasetId, or none: its history.
+// What the broker maintains itself (instanceId, createdAt, ...) is removed from the instances first - see ldTemporalMembersStrip.
 // false: the error is raised.
 //
 extern bool ldCheckEntityTemporalAttrs(CorNode* bodyP, CorAlloc* faP);

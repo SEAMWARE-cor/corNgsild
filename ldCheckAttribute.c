@@ -963,6 +963,7 @@ static bool temporalInstanceCheck(CorNode* instP, char* attrName, CorAlloc* faP)
     return false;
   }
 
+  ldAttrMembersStrip(instP, LdSourceTemporalRequest, LdAttrNone);       // instanceId & co: ignored here, an error in an entity
   ldNodeRename(instP, attrName);
   return ldCheckAttribute(instP, LdOpAppendAttrs, LdAttrNone, faP);
 }
