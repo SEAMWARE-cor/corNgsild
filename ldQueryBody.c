@@ -10,7 +10,8 @@
 //
 // Scalars are passed through to ldParamHook as strings. Arrays of
 // strings are comma-joined. GeoQuery is exploded into its URL-param
-// constituents (georel/geometry/coordinates/geoproperty). entities[]:
+// constituents (georel/geometry/coordinates/geoproperty), and so are
+// temporalQ, aggrParams and ordering. entities[]:
 // one EntitySelector is the URL's ?id= / ?idPattern= / ?type=; several
 // are kept as selectors, each matched on its own (collectFromEntities).
 //
@@ -351,6 +352,21 @@ void ldEntitySelectorsRequestRelease(void)
 
 // -----------------------------------------------------------------------------
 //
+// jsonParam - a JSON value as the text of a URL parameter (coordinates)
+//
+static void jsonParam(const char* name, CorNode* nodeP)
+{
+  int   bufSize = corJsonFastRenderSize(nodeP) + 1;
+  char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
+
+  corJsonFastRender(nodeP, buf);
+  ldParamHook(name, buf);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // collectFromGeoQ - explode a GeoQuery object (§ 5.2.6.7.2).
 //
 static void collectFromGeoQ(CorNode* geoQ)
@@ -370,12 +386,31 @@ static void collectFromGeoQ(CorNode* geoQ)
   if ((coords != NULL) && (coords->type == CorString))     // "JSON Array or String": as the URL parameter
     ldParamHook("coordinates", coords->value.s);
   else if (coords != NULL)
-  {
-    int   bufSize = corJsonFastRenderSize(coords) + 1;
-    char* buf     = (char*) corAlloc(&corRest.kalloc, bufSize);
-    corJsonFastRender(coords, buf);
-    ldParamHook("coordinates", buf);
-  }
+    jsonParam("coordinates", coords);
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// collectFromOrdering - an OrderingParams object (§ 5.2.6.7.5): orderBy, collation, and the reference geometry of an
+// order by distance - its geometry and coordinates are the URL's orderGeometry and orderFrom (TS 104-176 § 7)
+//
+static void collectFromOrdering(CorNode* orderingP)
+{
+  CorNode*    collationP   = corTreeLookup(orderingP, "collation");
+  CorNode*    geometryP    = corTreeLookup(orderingP, "geometry");
+  CorNode*    coordinatesP = corTreeLookup(orderingP, "coordinates");
+  const char* orderBy      = arrayJoin(corTreeLookup(orderingP, "orderBy"));
+
+  if (orderBy != NULL)
+    ldParamHook("orderBy", orderBy);
+  if ((collationP != NULL) && (collationP->type == CorString))
+    ldParamHook("collation", collationP->value.s);
+  if ((geometryP != NULL) && (geometryP->type == CorString))
+    ldParamHook("orderGeometry", geometryP->value.s);
+  if ((coordinatesP != NULL) && (coordinatesP->type == CorArray))
+    jsonParam("orderFrom", coordinatesP);
 }
 
 
@@ -462,11 +497,18 @@ bool ldQueryBodyToParams(CorNode* bodyP)
       continue;
     }
 
+    if ((ldTermId(fP) == CorTermOrdering) && (fP->type == CorObject))
+    {
+      collectFromOrdering(fP);
+      continue;
+    }
+
     // § 5.2.6.7.4 TemporalQuery sub-object — flatten to URL-style params
     // (timerel, timeAt, endTimeAt, lastN, timeproperty, aggrMethods,
     // aggrPeriodDuration). Used by POST /temporal/entityOperations/query
-    // (§ 11.3.3 / TS 104-176 § 8.7.3.1).
-    if (ldTermId(fP) == CorTermTemporalQ && fP->type == CorObject)
+    // (§ 11.3.3 / TS 104-176 § 8.7.3.1). And § 5.2.6.7.6 AggregationParams,
+    // whose two members are the temporalQ's.
+    if (((ldTermId(fP) == CorTermTemporalQ) || (ldTermId(fP) == CorTermAggrParams)) && fP->type == CorObject)
     {
       for (CorNode* tP = fP->value.head; tP != NULL; tP = tP->next)
       {
@@ -532,11 +574,7 @@ bool ldQueryBodyToParams(CorNode* bodyP)
       continue;
     }
 
-    if (numberParam(fP) == true)
-      continue;
-
-    // Anything else (temporalQ, aggrParams, ordering, ...) — not yet
-    // wired through URL-param-style handling; silently skipped.
+    numberParam(fP);
   }
 
   //

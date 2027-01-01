@@ -87,7 +87,7 @@ COR_TEST(everyMember)
            "'geometryProperty': 'g', 'local': true, 'createEntityMap': true, 'entityMapLifetime': 'PT1M', 'datasetId': ['urn:d:1', '@none'],"
            "'expandValues': 'a', 'jsonKeys': ['a'], 'langProperties': 'l,m', 'pick': ['id', 'a{b}'], 'omit': ['c'],"
            "'temporalQ': {'timerel': 'after', 'timeAt': '2021-01-01T00:00:00Z', 'lastN': 5, 'firstN': 3, 'offsetN': 1, 'aggrMethods': ['min', 'max'], 'timeproperty': 'createdAt'},"
-           "'geoQ': {'georel': 'within', 'geometry': 'Point', 'coordinates': [1, 2.5], 'geoproperty': 'h'}, 'aggrParams': {'x': 1}, 'ordering': {'x': 1}");
+           "'geoQ': {'georel': 'within', 'geometry': 'Point', 'coordinates': [1, 2.5], 'geoproperty': 'h'}, 'ordering': {'orderBy': ['a;desc', 'b'], 'collation': 'sv'}");
   COR_CHECK_STR(corNgsild.qExpr->term.value.s, VOCAB "x");
   COR_CHECK_STR(corNgsild.qExpr->term.valuePathV[0], "k");
   COR_CHECK_STR(corNgsild.scopeQ, "/a");
@@ -114,6 +114,7 @@ COR_TEST(everyMember)
   COR_CHECK_STR(corNgsild.geometry, "Point");
   COR_CHECK_STR(corNgsild.coordinates, "[1,2.5]");
   COR_CHECK_STR(corNgsild.geoproperty, VOCAB "h");
+  COR_CHECK_INT(corNgsild.orderByCount, 2);
 
   accepted("'attrs': ['a', 'b'], 'createEntityMap': false, 'splitEntities': false");
   COR_CHECK_STR(corNgsild.attrsV[1], VOCAB "b");
@@ -213,6 +214,75 @@ COR_TEST(membersRefused)
   refused("'geoQ': {'geometry': 'Point', 'coordinates': [1,2]}",                        "Mandatory field missing", "georel");
   refused("'geoQ': {'geometry': 'Point', 'coordinates': [1,2], 'georel': 'x'}",         NULL, "");
   refused("'geoQ': {'geometry': 'Point', 'coordinates': [1,2], 'georel': 'within', 'x': 1}", "Invalid field for query", "x");
+}
+
+
+// -----------------------------------------------------------------------------
+//
+// § 5.2.6.7.5 OrderingParams: the URL's orderBy, collation, orderGeometry and orderFrom
+//
+COR_TEST(ordering)
+{
+  accepted("'ordering': {'orderBy': ['a;desc', 'b[c.d]', 'id', 'e.f;dist-asc'], 'collation': 'und-u-kn', 'geometry': 'LineString', 'coordinates': [[1, 2.5], [3, 4]]}");
+  COR_CHECK_INT(corNgsild.orderByCount, 4);
+  COR_CHECK_STR(corNgsild.orderByV[0].attrName, VOCAB "a");
+  COR_CHECK_INT(corNgsild.orderByV[0].dir, LdOrderDesc);
+  COR_CHECK_INT(corNgsild.orderByV[0].byDistance, false);
+  COR_CHECK_STR(corNgsild.orderByV[1].pathSegV[0], VOCAB "b");
+  COR_CHECK_INT(corNgsild.orderByV[1].dir, LdOrderAsc);
+  COR_CHECK_INT(corNgsild.orderByV[1].valuePathN, 2);
+  COR_CHECK_STR(corNgsild.orderByV[2].attrName, "id");
+  COR_CHECK_INT(corNgsild.orderByV[3].pathSegN, 2);
+  COR_CHECK_INT(corNgsild.orderByV[3].byDistance, true);
+  COR_CHECK_STR(corNgsild.collation, "und-u-kn");
+  COR_CHECK_STR(corNgsild.orderGeometry, "LineString");
+  COR_CHECK_STR(corNgsild.orderFrom, "[[1,2.5],[3,4]]");
+
+  accepted("'ordering': {'orderBy': ['a']}");
+  COR_CHECK_INT(corNgsild.orderByCount, 1);
+  COR_CHECK(corNgsild.collation == NULL);
+  COR_CHECK(corNgsild.orderGeometry == NULL);
+  COR_CHECK(corNgsild.orderFrom == NULL);
+
+  refused("'ordering': 'a'",                                            "Not a JSON Object",       "ordering");
+  refused("'ordering': {}",                                             "Empty Object",            "ordering");
+  refused("'ordering': {'collation': 'sv'}",                            "Mandatory field missing", "orderBy");
+  refused("'ordering': {'orderBy': 'a'}",                               "Not a JSON Array",        "orderBy");
+  refused("'ordering': {'orderBy': []}",                                "Empty Array",             "orderBy");
+  refused("'ordering': {'orderBy': [5]}",                               "Not a JSON String",       "ordering.orderBy array member");
+  refused("'ordering': {'orderBy': ['']}",                              "Empty String",            "ordering.orderBy array member");
+  refused("'ordering': {'orderBy': ['a,b']}",                           "Invalid orderBy",         "'a,b'");
+  refused("'ordering': {'orderBy': ['a;up']}",                          "Invalid orderBy",         "direction 'up'");
+  refused("'ordering': {'orderBy': ['a[b']}",                           "Invalid orderBy",         "malformed trailing path");
+  refused("'ordering': {'orderBy': ['a'], 'collation': '!invalid!'}",   "Invalid collation",       "!invalid!");
+  refused("'ordering': {'orderBy': ['a'], 'collation': 'abcdefghij'}",  "Invalid collation",       "abcdefghij");
+  refused("'ordering': {'orderBy': ['a'], 'collation': 5}",             "Not a JSON String",       "collation");
+  refused("'ordering': {'orderBy': ['a'], 'geometry': 'GeometryCollection'}", "Invalid orderBy",   "GeometryCollection");
+  refused("'ordering': {'orderBy': ['a'], 'coordinates': '[1,2]'}",     "Not a JSON Array",        "coordinates");
+  refused("'ordering': {'orderBy': ['a'], 'x': 1}",                     "Invalid field for query", "x");
+}
+
+
+// -----------------------------------------------------------------------------
+//
+// § 5.2.6.7.6 AggregationParams: the URL's aggrMethods and aggrPeriodDuration
+//
+COR_TEST(aggrParams)
+{
+  accepted("'aggrParams': {'aggrMethods': 'min,max', 'aggrPeriodDuration': 'PT1H'}");
+  COR_CHECK_STR(corNgsild.aggrMethodsV[0], "min");
+  COR_CHECK_STR(corNgsild.aggrMethodsV[1], "max");
+  COR_CHECK_STR(corNgsild.aggrPeriodDuration, "PT1H");
+
+  accepted("'aggrParams': {'aggrMethods': ['min', 'max']}");
+  COR_CHECK_STR(corNgsild.aggrMethodsV[1], "max");
+  COR_CHECK(corNgsild.aggrPeriodDuration == NULL);
+
+  refused("'aggrParams': 'min'",                                                "Not a JSON Object",       "aggrParams");
+  refused("'aggrParams': {'aggrPeriodDuration': 'PT1H'}",                       "Mandatory field missing", "aggrMethods");
+  refused("'aggrParams': {'aggrMethods': [5]}",                                 NULL,                      "aggrMethods");
+  refused("'aggrParams': {'aggrMethods': 'min', 'aggrPeriodDuration': 'x'}",    "Invalid temporal query",  "'x'");
+  refused("'aggrParams': {'aggrMethods': 'min', 'x': 1}",                       "Invalid field for query", "x");
 }
 
 
