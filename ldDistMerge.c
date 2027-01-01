@@ -272,6 +272,11 @@ void ldDistMergeSourceInto(CorNode* destP, CorNode* srcP, int64_t nowNs, CorAllo
       destAttrP = corTreeObject(allocP, srcAttrP->name);
       corTreeChildAdd(destP, destAttrP);
     }
+    else if (destAttrP->type != CorObject)           // not an Attribute there: nothing to merge with
+    {
+      srcAttrP = nextSrcAttr;
+      continue;
+    }
 
     CorNode* srcInstP = srcAttrP->value.head;
 

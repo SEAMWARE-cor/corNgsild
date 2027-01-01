@@ -965,6 +965,7 @@ static void responseResultsCount(LdDistOpBatchResult* rP, CorRestKeyValue* heade
     long long n   = strtoll(v, &end, 10);
     while ((end != NULL) && (*end == ' ')) ++end;
     if ((end == NULL) || (*end != 0) || (n < 0))                          return;
+    if (n > 1000000000000LL)                                              return;   // no source has that many: the counts are added
 
     rP->resultsCountGiven = true;
     rP->resultsCount      = (int64_t) n;
@@ -989,6 +990,29 @@ static void responseEntityMap(LdDistOpBatchResult* rP, CorRestKeyValue* headerV,
       rP->entityMap = corAllocStrdup(&corRest.kalloc, headerV[h].value);
       return;
     }
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// distOpTreeCheck - a response that is no JSON object nor array (a string, a number ...) is no NGSI-LD response
+//
+// Whoever takes the tree adds to it, and looks things up in it: with a 2xx it is an invalid payload, as JSON that does not
+// parse (502); with any other status there is simply no tree.
+//
+static void distOpTreeCheck(LdDistOpBatchResult* rP)
+{
+  if ((rP->responseTree == NULL) || (rP->responseTree->type == CorObject) || (rP->responseTree->type == CorArray))
+    return;
+
+  rP->responseTree = NULL;
+
+  if ((rP->statusCode >= 200) && (rP->statusCode < 300))
+  {
+    rP->statusCode  = 502;
+    rP->errorDetail = "the forwarded response body is no JSON object nor array";
   }
 }
 
@@ -1023,6 +1047,8 @@ static void distOpBodyParse(LdDistOpBatchResult* rP)
     rP->statusCode  = 502;
     rP->errorDetail = "malformed JSON in forwarded response body";
   }
+
+  distOpTreeCheck(rP);
 }
 
 
@@ -1189,7 +1215,10 @@ static void distOpPluginResult(LdDistOpBatchItem* itemP, CorRestVerb verb, int s
   distOpTraceResponse(respP->statusCode, respP->headerV, respP->headerCount);
 
   if (respP->bodyTree != NULL)
+  {
     rP->responseTree = respP->bodyTree;
+    distOpTreeCheck(rP);
+  }
   else
   {
     rP->responseBody    = respP->body;
