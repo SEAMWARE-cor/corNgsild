@@ -11,6 +11,7 @@
 #include <stdlib.h>                              // realloc, free
 #include <string.h>                              // strcmp
 
+#include "corBase/corMemory.h"                   // corRealloc
 #include "corTree/CorNode.h"                     // CorNode
 #include "corTree/corTreeLookup.h"               // corTreeLookup
 
@@ -272,7 +273,7 @@ void ldNotifyDefer(LdSubCache* cacheP, CorNode* entityP, LdNotifyOp op, LdMergeR
   if (corNgsild.pendingN >= corNgsild.pendingCap)
   {
     int newCap = (corNgsild.pendingCap == 0) ? LD_NOTIFY_PENDING_INITIAL_CAP : corNgsild.pendingCap * 2;
-    LdNotifyPendingEntry* newV = (LdNotifyPendingEntry*) realloc(corNgsild.pendingV, newCap * sizeof(LdNotifyPendingEntry));
+    LdNotifyPendingEntry* newV = (LdNotifyPendingEntry*) corRealloc(corNgsild.pendingV, newCap * sizeof(LdNotifyPendingEntry));
     if (newV == NULL)
       return;
     corNgsild.pendingV   = newV;
@@ -321,7 +322,7 @@ void ldNotifyDeferDelete(LdSubCache* cacheP, CorNode* entityP, uint64_t deletedA
   if (corNgsild.pendingN >= corNgsild.pendingCap)
   {
     int newCap = (corNgsild.pendingCap == 0) ? LD_NOTIFY_PENDING_INITIAL_CAP : corNgsild.pendingCap * 2;
-    LdNotifyPendingEntry* newV = (LdNotifyPendingEntry*) realloc(corNgsild.pendingV, newCap * sizeof(LdNotifyPendingEntry));
+    LdNotifyPendingEntry* newV = (LdNotifyPendingEntry*) corRealloc(corNgsild.pendingV, newCap * sizeof(LdNotifyPendingEntry));
     if (newV == NULL)
       return;
     corNgsild.pendingV   = newV;

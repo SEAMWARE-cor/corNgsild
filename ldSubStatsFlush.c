@@ -11,6 +11,7 @@
 #include <stdint.h>                                    // uint64_t
 #include <stdlib.h>                                    // realloc, free
 
+#include "corBase/corMemory.h"                          // corRealloc
 #include "corNgsild/LdSubCache.h"                       // LdSubCache, LdSubCacheItem
 #include "corNgsild/ldSubCache.h"                       // ldSubCacheRdLock, ldSubCacheUnlock, ldSubCacheItemPin/Unpin
 #include "corNgsild/LdPernotCache.h"                    // LdPernotCache, LdPernotItem
@@ -79,7 +80,7 @@ int ldSubStatsFlush(void*              tenantP,
     if (snapN == snapCap)
     {
       int   newCap = (snapCap == 0) ? 16 : 2 * snapCap;
-      Snap* newV   = (Snap*) realloc(snapV, newCap * sizeof(Snap));
+      Snap* newV   = (Snap*) corRealloc(snapV, newCap * sizeof(Snap));
 
       if (newV == NULL)
         break;                         // the rest are flushed next time
@@ -157,7 +158,7 @@ int ldPernotStatsFlush(void*              tenantP,
     if (snapN == snapCap)
     {
       int   newCap = (snapCap == 0) ? 16 : 2 * snapCap;
-      Snap* newV   = (Snap*) realloc(snapV, newCap * sizeof(Snap));
+      Snap* newV   = (Snap*) corRealloc(snapV, newCap * sizeof(Snap));
 
       if (newV == NULL)
         break;

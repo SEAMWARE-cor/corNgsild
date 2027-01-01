@@ -11,6 +11,7 @@
 #include <string.h>                                    // strlen, strcmp, memcpy
 #include <stddef.h>                                    // NULL
 
+#include "corBase/corMemory.h"                         // corMalloc, corRealloc
 #include "corLog/corLog.h"                             // COR_RVE
 #include "corTree/CorNode.h"                           // CorNode
 #include "corTree/corTreeClone.h"                      // corTreeClone
@@ -67,7 +68,7 @@ void ldThrottleDirtyUpsert(LdSubCacheItem* itemP,
     if (itemP->dirtyN == itemP->dirtyAlloc)
     {
       int newAlloc = (itemP->dirtyAlloc == 0) ? 8 : itemP->dirtyAlloc * 2;
-      LdThrottleEntry* newV = (LdThrottleEntry*) realloc(itemP->dirtyV, newAlloc * sizeof(LdThrottleEntry));
+      LdThrottleEntry* newV = (LdThrottleEntry*) corRealloc(itemP->dirtyV, newAlloc * sizeof(LdThrottleEntry));
 
       if (newV == NULL)
       {
@@ -80,7 +81,7 @@ void ldThrottleDirtyUpsert(LdSubCacheItem* itemP,
     }
 
     int   idSize = strlen(entityId) + 1;
-    char* idP    = (char*) malloc(idSize);
+    char* idP    = (char*) corMalloc(idSize);
 
     if (idP == NULL)
     {

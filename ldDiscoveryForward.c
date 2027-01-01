@@ -25,6 +25,7 @@
 #include <stdlib.h>                                   // realloc
 #include <string.h>                                   // strcmp, strchr
 
+#include "corBase/corMemory.h"                        // corRealloc
 #include "corTree/CorNode.h"                          // CorNode
 #include "corTree/corTreeBuilder.h"                   // corTreeArray, corTreeObject, corTreeString, corTreeInteger, corTreeChildAdd
 #include "corTree/corTreeLookup.h"                    // corTreeLookup
@@ -411,7 +412,7 @@ static LdRegCacheItem** regsPinned(LdRegCache* cacheP, int* nP)
     if (n == cap)
     {
       int              newCap = (cap == 0) ? 8 : 2 * cap;
-      LdRegCacheItem** newV   = (LdRegCacheItem**) realloc(v, newCap * sizeof(LdRegCacheItem*));
+      LdRegCacheItem** newV   = (LdRegCacheItem**) corRealloc(v, newCap * sizeof(LdRegCacheItem*));
 
       if (newV == NULL)
         break;                  // forward to the ones collected so far

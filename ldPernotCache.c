@@ -12,6 +12,7 @@
 #include <stdlib.h>                                    // calloc, malloc, free
 #include <string.h>                                    // strcmp, strdup
 
+#include "corBase/corMemory.h"                         // corMalloc, corCalloc, corStrdup
 #include "corAlloc/CorAlloc.h"                         // CorAlloc, corAlloc
 #include "corAlloc/corAllocBufferInit.h"               // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"              // corAllocBufferReset
@@ -53,7 +54,7 @@ static char** stringArrayExtract(CorNode* arrayP)
   if (count == 0)
     return NULL;
 
-  char** v = (char**) malloc((count + 1) * sizeof(char*));
+  char** v = (char**) corMalloc((count + 1) * sizeof(char*));
   int ix = 0;
   for (CorNode* p = arrayP->value.head; p != NULL; p = p->next)
     if (p->type == CorString)
@@ -84,13 +85,13 @@ static LdSubEntitySelector* entitySelectorsExtractPernot(CorNode* entitiesP)
     CorNode* idP       = corTreeLookup(entP, "id");
     CorNode* idPatternP = corTreeLookup(entP, "idPattern");
 
-    LdSubEntitySelector* esP = (LdSubEntitySelector*) calloc(1, sizeof(LdSubEntitySelector));
+    LdSubEntitySelector* esP = (LdSubEntitySelector*) corCalloc(1, sizeof(LdSubEntitySelector));
     esP->type = (typeP != NULL && typeP->type == CorString) ? typeP->value.s : NULL;
     esP->id   = (idP   != NULL && idP->type   == CorString) ? idP->value.s  : NULL;
 
     if (idPatternP != NULL && idPatternP->type == CorString)
     {
-      LdSubIdPattern* ripP = (LdSubIdPattern*) calloc(1, sizeof(LdSubIdPattern));
+      LdSubIdPattern* ripP = (LdSubIdPattern*) corCalloc(1, sizeof(LdSubIdPattern));
       if (regcomp(&ripP->regex, idPatternP->value.s, REG_EXTENDED | REG_NOSUB) == 0)
         esP->idPatternList = ripP;
       else
@@ -203,7 +204,7 @@ LdPernotItem* ldPernotCacheItemLookupPinned(LdPernotCache* cacheP, const char* s
 // ldPernotCacheCreate
 LdPernotCache* ldPernotCacheCreate(void)
 {
-  LdPernotCache* cacheP = (LdPernotCache*) calloc(1, sizeof(LdPernotCache));
+  LdPernotCache* cacheP = (LdPernotCache*) corCalloc(1, sizeof(LdPernotCache));
   if (cacheP == NULL)
     return NULL;
   pthread_rwlock_init(&cacheP->lock, NULL);
@@ -216,14 +217,14 @@ LdPernotCache* ldPernotCacheCreate(void)
 // ldPernotCacheItemAdd
 static LdPernotItem* itemBuild(CorNode* subTree, void* tenantP, const char* tenantName)
 {
-  LdPernotItem* itemP = (LdPernotItem*) calloc(1, sizeof(LdPernotItem));
+  LdPernotItem* itemP = (LdPernotItem*) corCalloc(1, sizeof(LdPernotItem));
   if (itemP == NULL)
     return NULL;
 
   corAllocBufferInit(&itemP->alloc, itemP->allocBuf, sizeof(itemP->allocBuf), 4096, NULL, "pernot-item");
 
   CorNode* idP = corTreeLookup(subTree, "id");
-  itemP->subId   = (idP != NULL && idP->type == CorString) ? strdup(idP->value.s) : NULL;
+  itemP->subId   = (idP != NULL && idP->type == CorString) ? corStrdup(idP->value.s) : NULL;
   itemP->subTree = corTreeClone(NULL, subTree);
 
   // timeInterval

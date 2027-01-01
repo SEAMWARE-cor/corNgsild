@@ -11,6 +11,7 @@
 #include <stdlib.h>                                      // malloc, free
 #include <string.h>                                      // strcmp, strncasecmp, memset
 
+#include "corBase/corMemory.h"                          // corMalloc
 #include "corAlloc/corAlloc.h"                          // corAlloc
 #include "corAlloc/CorAlloc.h"                          // CorAlloc
 #include "corTree/CorNode.h"                             // CorNode
@@ -304,7 +305,7 @@ static const char* duplicateInMany(CorNode* memberP, bool* noMemoryP)
   for (CorNode* p = memberP; p != NULL; p = p->next)
     ++members;
 
-  const char** nameV = (const char**) malloc(members * sizeof(char*));
+  const char** nameV = (const char**) corMalloc(members * sizeof(char*));
 
   if (nameV == NULL)
   {
@@ -1836,7 +1837,7 @@ static void ldHeadRenderHook(void)
 //
 static void* corNgsildStateCreate(void)
 {
-  CorNgsild* p = (CorNgsild*) malloc(sizeof(CorNgsild));
+  CorNgsild* p = (CorNgsild*) corMalloc(sizeof(CorNgsild));
   if (p != NULL)
     memset(p, 0, sizeof(CorNgsild));
   return p;

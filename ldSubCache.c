@@ -13,6 +13,7 @@
 #include <stdlib.h>                                    // malloc, calloc, free
 #include <string.h>                                    // strcmp, strdup
 
+#include "corBase/corMemory.h"                         // corMalloc, corCalloc, corStrdup
 #include "corLog/corLog.h"                             // COR_RE
 #include "corAlloc/corAllocBufferInit.h"               // corAllocBufferInit
 #include "corAlloc/corAllocBufferReset.h"              // corAllocBufferReset
@@ -69,7 +70,10 @@ static LdSubEntitySelector* entitySelectorsExtract(CorNode* entitiesP)
     if (selP->type != CorObject)
       continue;
 
-    LdSubEntitySelector* esP = (LdSubEntitySelector*) calloc(1, sizeof(LdSubEntitySelector));
+    LdSubEntitySelector* esP = (LdSubEntitySelector*) corCalloc(1, sizeof(LdSubEntitySelector));
+
+    if (esP == NULL)
+      break;
 
     // type — raw text kept for diagnostics. The parsed §7.2.2 tree
     // comes from the parse-once side channel populated during
@@ -106,7 +110,7 @@ static LdSubEntitySelector* entitySelectorsExtract(CorNode* entitiesP)
     CorNode* patP = corTreeLookup(selP, LD_VOCAB_ID_PATTERN);
     if (patP != NULL && patP->type == CorString)
     {
-      LdSubIdPattern* ripP = (LdSubIdPattern*) calloc(1, sizeof(LdSubIdPattern));
+      LdSubIdPattern* ripP = (LdSubIdPattern*) corCalloc(1, sizeof(LdSubIdPattern));
 
       if (regcomp(&ripP->regex, patP->value.s, REG_EXTENDED | REG_NOSUB) == 0)
       {
@@ -124,7 +128,7 @@ static LdSubEntitySelector* entitySelectorsExtract(CorNode* entitiesP)
     CorNode* typePatP = corTreeLookup(selP, "x-ngsiv2-typePattern");
     if ((typePatP != NULL) && (typePatP->type == CorString))
     {
-      LdSubIdPattern* tpP = (LdSubIdPattern*) calloc(1, sizeof(LdSubIdPattern));
+      LdSubIdPattern* tpP = (LdSubIdPattern*) corCalloc(1, sizeof(LdSubIdPattern));
 
       if (regcomp(&tpP->regex, typePatP->value.s, REG_EXTENDED | REG_NOSUB) == 0)
       {
@@ -181,7 +185,7 @@ static char** watchedDatasetSplit(char** watchedV, CorAlloc* kaP)
       continue;
 
     if (dsV == NULL)
-      dsV = (char**) calloc(n + 1, sizeof(char*));
+      dsV = (char**) corCalloc(n + 1, sizeof(char*));
 
     int   nameLen = atP - watchedV[i];
     char* nameP   = (char*) corAlloc(kaP, nameLen + 1);
@@ -219,7 +223,7 @@ static char** watchedAttrsExtract(CorNode* watchedP)
   if (count == 0)
     return NULL;
 
-  char** v = (char**) malloc((count + 1) * sizeof(char*));
+  char** v = (char**) corMalloc((count + 1) * sizeof(char*));
   int ix = 0;
 
   for (CorNode* wP = watchedP->value.head; wP != NULL; wP = wP->next)
@@ -297,7 +301,7 @@ static void entitySelectorsFree(LdSubEntitySelector* head)
 //
 LdSubCache* ldSubCacheCreate(void)
 {
-  LdSubCache* cacheP = (LdSubCache*) calloc(1, sizeof(LdSubCache));
+  LdSubCache* cacheP = (LdSubCache*) corCalloc(1, sizeof(LdSubCache));
 
   if (cacheP == NULL)
     return NULL;
@@ -439,7 +443,7 @@ LdSubCacheItem* ldSubCacheItemBuild(CorNode* subTree, LdQNode* qExpr, LdFormat f
   if (subTree == NULL)
     return NULL;
 
-  LdSubCacheItem* itemP = (LdSubCacheItem*) calloc(1, sizeof(LdSubCacheItem));
+  LdSubCacheItem* itemP = (LdSubCacheItem*) corCalloc(1, sizeof(LdSubCacheItem));
   if (itemP == NULL)
     return NULL;
 
@@ -462,13 +466,38 @@ LdSubCacheItem* ldSubCacheItemBuild(CorNode* subTree, LdQNode* qExpr, LdFormat f
   // Extract subscription ID
   //
   CorNode* idP = corTreeLookup(itemP->subTree, "id");
-  itemP->subId = (idP != NULL && idP->type == CorString) ? strdup(idP->value.s) : NULL;
+  itemP->subId = (idP != NULL && idP->type == CorString) ? corStrdup(idP->value.s) : NULL;
 
   //
   // Pre-parse matching fields from the cloned tree
   //
   CorNode* entitiesP = corTreeLookup(itemP->subTree, LD_VOCAB_ENTITIES);
   itemP->entitySelectors = entitySelectorsExtract(entitiesP);
+
+  //
+  // No memory for the id, a selector or its type: refused. A selector without its type expression takes every entity
+  //
+  bool incomplete = (itemP->subId == NULL) && (idP != NULL) && (idP->type == CorString);
+  int  selectors  = 0;
+
+  if ((entitiesP != NULL) && (entitiesP->type == CorArray))
+  {
+    for (CorNode* selP = entitiesP->value.head; selP != NULL; selP = selP->next)
+      selectors += (selP->type == CorObject) ? 1 : 0;
+  }
+
+  for (LdSubEntitySelector* esP = itemP->entitySelectors; esP != NULL; esP = esP->next)
+  {
+    selectors -= 1;
+    if ((esP->type != NULL) && (strcmp(esP->type, "*") != 0) && (esP->typeExpr == NULL))
+      incomplete = true;
+  }
+
+  if ((incomplete == true) || (selectors != 0))
+  {
+    ldSubCacheItemFree(itemP);
+    return NULL;
+  }
 
   CorNode* watchedP = corTreeLookup(itemP->subTree, LD_VOCAB_WATCHED_ATTRS);
   itemP->watchedAttrsV = watchedAttrsExtract(watchedP);
@@ -1001,9 +1030,9 @@ LdSubCacheItem* ldSubCacheItemBuild(CorNode* subTree, LdQNode* qExpr, LdFormat f
         if (idP    == NULL || idP->type    != CorString) continue;
         if (regIdP == NULL || regIdP->type != CorString) continue;
 
-        LdSubSubordinate* node = (LdSubSubordinate*) calloc(1, sizeof(LdSubSubordinate));
-        node->remoteSubId = strdup(idP->value.s);
-        node->regId       = strdup(regIdP->value.s);
+        LdSubSubordinate* node = (LdSubSubordinate*) corCalloc(1, sizeof(LdSubSubordinate));
+        node->remoteSubId = corStrdup(idP->value.s);
+        node->regId       = corStrdup(regIdP->value.s);
         node->runNo       = (runP != NULL && runP->type == CorInt) ? (int) runP->value.i : 0;
         node->next        = NULL;
 
@@ -1122,7 +1151,7 @@ static bool indexEntryAdd(LdSubCache* cacheP, char kind, const char* name, LdSub
       return true;
   }
 
-  LdSubIndexEntry* entryP = (LdSubIndexEntry*) malloc(sizeof(LdSubIndexEntry));
+  LdSubIndexEntry* entryP = (LdSubIndexEntry*) corMalloc(sizeof(LdSubIndexEntry));
   char*            key    = NULL;
 
   if (entryP == NULL)
@@ -1132,7 +1161,7 @@ static bool indexEntryAdd(LdSubCache* cacheP, char kind, const char* name, LdSub
   {
     size_t len = strlen(name);
 
-    key = (char*) malloc(len + 2);
+    key = (char*) corMalloc(len + 2);
     if (key == NULL)
     {
       free(entryP);

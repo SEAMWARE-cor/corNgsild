@@ -783,6 +783,61 @@ COR_TEST(noMemoryForTheIndex)
 
 
 
+//
+// Any one allocation of the item failing: it is refused, or has every selector, each with its type - without the type, or
+// without one of the selectors, it would be notified of what it did not ask for
+//
+static void* callocSome(size_t n, size_t size)
+{
+  int left = mallocsLeft--;
+
+  return ((left > 0) || (left < 0)) ? __real_calloc(n, size) : NULL;
+}
+
+COR_TEST(allSelectorsOrRefused)
+{
+  testRequest();
+
+  int refused = 0;
+  int whole   = 0;
+
+  for (int ix = 0; ix < 60; ix++)
+  {
+    LdSubCache* cacheP = ldSubCacheCreate();
+    CorNode*    subP   = J("{'id':'urn:S1','type':'Subscription','entities':[{'type':'A'},{'type':'(B;C)|D'},{'id':'urn:E1','type':'C'}],"
+                           "'notification':{'endpoint':{'uri':'http://x.org'}}}");
+
+    mallocsLeft    = ix;
+    mallocOneFails = true;
+    mallocMock     = mallocSome;
+    callocMock     = callocSome;
+    LdSubCacheItem* itemP = ldSubCacheItemAdd(cacheP, subP, NULL, LdFormatUnset);
+    mallocMock     = NULL;
+    callocMock     = NULL;
+
+    if (itemP == NULL)
+      refused += 1;
+    else
+    {
+      int n = 0;
+
+      for (LdSubEntitySelector* esP = itemP->entitySelectors; esP != NULL; esP = esP->next)
+        n += (esP->typeExpr != NULL) ? 1 : 0;
+      COR_CHECK_INT(n, 3);
+      COR_CHECK_STR(itemP->subId, "urn:S1");
+      whole += 1;
+    }
+
+    ldSubCacheRelease(cacheP);
+  }
+
+  COR_CHECK(refused > 10);
+  COR_CHECK(whole   > 0);
+  testRequestEnd();
+}
+
+
+
 static void* noCalloc(size_t n, size_t size)
 {
   (void) n;

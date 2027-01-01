@@ -17,6 +17,7 @@
 #include <unicode/ucol.h>                              // UCollator, ucol_open, ucol_strcollUTF8
 #endif
 
+#include "corBase/corMemory.h"                         // corMalloc
 #include "corBase/corLibLog.h"                         // COR_LIB_E
 #include "corBase/corCollate.h"                        // CorCollation, corCollationParse, corCollate
 #include "corTree/CorNode.h"                           // CorNode, CorObject, CorArray
@@ -453,7 +454,7 @@ void ldOrderSort(CorNode* arrayP, LdOrderTerm* terms, int termCount, const char*
     return;
 
   // Build the array for qsort
-  SortEntity* entityV = (SortEntity*) malloc(count * sizeof(SortEntity));
+  SortEntity* entityV = (SortEntity*) corMalloc(count * sizeof(SortEntity));
 
   if (entityV == NULL)
   {
